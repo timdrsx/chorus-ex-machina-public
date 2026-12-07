@@ -1,0 +1,92 @@
+# Liste blanche : tout est ignoré, seul le code est suivi.
+# Jamais dans le dépôt : partitions et enregistrements de la chorale, projets déposés, pistes générées,
+# voix DiffSinger (licence LUNAI), Audiveris embarqué, environnements Python, résultats d'essais.
+*
+
+!.gitignore
+!LICENSE
+!README.md
+!NOTICE.md
+!requirements.txt
+
+# tests automatiques (pytest) et leur action GitHub : code seulement, les PDF de test sont gravés à la volée
+!tests/
+!tests/*.py
+!tests/pytest.ini
+!tests/LISEZ-MOI.md
+!tests/outils/
+!tests/outils/*.py
+!.github/
+!.github/workflows/
+!.github/workflows/*.yml
+
+!appli/
+!appli/LISEZ-MOI.md
+!appli/Lancer.bat
+!appli/Lancer.vbs
+!appli/Arreter.vbs
+!appli/Creer-raccourci.vbs
+!appli/chorus.ico
+!appli/serveur.py
+!appli/reglages.py
+!appli/moteur/
+!appli/moteur/*.py
+# bibliothèque de formes apprise (formes de symboles seulement), nécessaire au lecteur
+!appli/moteur/formes_ref.npz
+# chiffres de n-olet en police de texte (essais/apprend_nolets.py), pour les PDF en contours
+!appli/moteur/formes_nolets.npz
+# fréquences des syllabes et des mots chantés du réglage (pas de texte suivi), pour départager les lectures des scans
+!appli/moteur/paroles_lexique.json
+# coupes de mots isolés du réglage (« glo-ri-a », pas de texte suivi), pour recoller les mots coupés à tort
+!appli/moteur/paroles_syllabations.json
+# lettres de référence (petites images de lettres de polices courantes), pour les polices sans table de caractères
+!appli/moteur/lettres_ref.npz
+# comptes de trigrammes de lettres des paroles (pas de texte suivi), pour départager les lettres hésitantes
+!appli/moteur/lettres_langue.json
+# mots des paroles du réglage et leur fréquence (pas de texte suivi), pour juger les mots entiers
+!appli/moteur/lettres_mots.json
+# textes liturgiques latins du domaine public, pour corriger les paroles lues sur les scans (texte_connu.py)
+!appli/moteur/textes_connus_latin.txt
+# trigrammes de lettres des paroles du réglage par langue (pas de texte suivi), pour reconnaître la langue (langue.py)
+!appli/moteur/langue_ngrammes.json
+!appli/web/
+!appli/web/*.html
+!appli/web/*.js
+!appli/web/*.css
+!appli/web/*.svg
+
+!essais/
+!essais/*.py
+# chantier H : lance un script avec le Python ARM64 natif (.venv-arm64)
+!essais/arm64.cmd
+# Python ARM64 de Linux dans WSL 2 (chantier arm64-deblocage)
+!essais/wsl.cmd
+# chantier Q : banc d'après fusion (référence : chiffres et empreintes de chemins seulement, aucune donnée de la chorale)
+!essais/LISEZ-MOI.md
+!essais/apres_fusion_ref.json
+!essais/autre_appli/
+!essais/autre_appli/sitecustomize.py
+
+# lecteur de scans entraîné (chantier 01) : code seulement ; données et poids dans livraisons/01
+!entrainement/
+!entrainement/*.py
+
+# chantier 04 : prototype dans le navigateur (code seulement ; node_modules, paquets, .outils restent hors git)
+!navigateur/
+!navigateur/*.md
+!navigateur/*.mjs
+!navigateur/*.html
+!navigateur/*.js
+!navigateur/*.css
+!navigateur/package.json
+!navigateur/package-lock.json
+!navigateur/faisabilite/
+!navigateur/faisabilite/*.py
+!navigateur/faisabilite/*.mjs
+!navigateur/faisabilite/*.html
+!navigateur/py/
+!navigateur/py/*.py
+!navigateur/essais/
+!navigateur/essais/*.py
+!navigateur/essais/*.mjs
+!navigateur/essais/*.html

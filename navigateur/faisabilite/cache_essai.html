@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Chorus ex machina — essai de mise en cache</title></head>
+<body>
+<pre id="journal">Mise en cache d'un modèle…</pre>
+<script type="module">
+// Garde un modèle de voix dans le navigateur (Cache API et OPFS), puis recharge la page et le relit sans réseau.
+// ?modele=/livraisons/modeles/llane_acoustic_fp16.onnx
+const q = new URLSearchParams(location.search);
+const URL_MODELE = q.get('modele') ?? '/livraisons/modeles/llane_acoustic_fp16.onnx';
+const NOM = 'chorus-essai-04';
+const s = (t) => +((performance.now() - t) / 1000).toFixed(2);
+const mo = (x) => Math.round(x / 1e6);
+const res = JSON.parse(sessionStorage.getItem(NOM) ?? '{}');
+
+async function etape1() {
+  const est = await navigator.storage.estimate();
+  res.quota_mo = mo(est.quota);
+  res.persistant = await navigator.storage.persist();
+  let t = performance.now();
+  const rep = await fetch(URL_MODELE, { cache: 'no-store' });
+  const octets = await rep.clone().arrayBuffer();
+  res.modele_mo = mo(octets.byteLength);
+  res.reseau_local_s = s(t);
+  t = performance.now();
+  await (await caches.open(NOM)).put(URL_MODELE, rep);
+  res.cache_ecriture_s = s(t);
+  t = performance.now();
+  const racine = await navigator.storage.getDirectory();
+  const w = await (await racine.getFileHandle('modele.onnx', { create: true })).createWritable();
+  await w.write(octets);
+  await w.close();
+  res.opfs_ecriture_s = s(t);
+  res.utilise_apres_mo = mo((await navigator.storage.estimate()).usage);
+  sessionStorage.setItem(NOM, JSON.stringify(res));
+  location.search = q.toString() + '&etape=2';  // nouvelle page : le cache doit avoir survécu
+}
+
+async function etape2() {
+  let t = performance.now();
+  const r = await (await caches.open(NOM)).match(URL_MODELE);
+  res.cache_relu_mo = r ? mo((await r.arrayBuffer()).byteLength) : 0;
+  res.cache_lecture_s = s(t);
+  t = performance.now();
+  const f = await (await (await navigator.storage.getDirectory()).getFileHandle('modele.onnx')).getFile();
+  res.opfs_relu_mo = mo((await f.arrayBuffer()).byteLength);
+  res.opfs_lecture_s = s(t);
+  await caches.delete(NOM);
+  await (await navigator.storage.getDirectory()).removeEntry('modele.onnx');
+  window.__resultat = res;
+}
+
+try {
+  await (q.get('etape') === '2' ? etape2() : etape1());
+} catch (e) {
+  res.erreur = String(e && e.stack || e);
+  window.__resultat = res;
+}
+document.getElementById('journal').textContent = JSON.stringify(res, null, 1);
+</script>
+</body>
+</html>

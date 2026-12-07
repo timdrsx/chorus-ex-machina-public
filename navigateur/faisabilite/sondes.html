@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Chorus ex machina — sondes WebGPU</title></head>
+<body>
+<pre id="journal">Sondes…</pre>
+<script type="module">
+// Compare chaque sonde de sondes.py (Python, processeur) à son calcul dans le navigateur. ?fixture=locus&ep=webgpu
+import * as ort from '/node_modules/onnxruntime-web/dist/ort.all.min.mjs';
+
+const q = new URLSearchParams(location.search);
+const FIX = `/livraisons/fixtures/${q.get('fixture') ?? 'locus'}/`;
+const EP = q.get('ep') ?? 'webgpu';
+ort.env.wasm.numThreads = 3;
+ort.env.wasm.wasmPaths = '/node_modules/onnxruntime-web/dist/';
+const TYPES = { float32: Float32Array, int64: BigInt64Array, int32: Int32Array, bool: Uint8Array };
+const lit = async (nom, m) => new TYPES[m.dtype](await (await fetch(FIX + nom + '.bin')).arrayBuffer());
+const res = { ep: EP, sondes: [] };
+try {
+  const man = await (await fetch(FIX + 'manifeste.json')).json();
+  const so = await (await fetch(FIX + 'sondes.json')).json();
+  const ph = man.phrases[so.phrase];
+  const feed = {};
+  for (const [k, m] of Object.entries(ph.acoustique)) feed[k] = new ort.Tensor(m.dtype, await lit(`p${so.phrase}_a_${k}`, m), m.shape);
+  for (const [j, m] of Object.values(ph.bruit_acoustique).entries()) feed[m.nom] = new ort.Tensor(m.dtype, await lit(`p${so.phrase}_ba_${j}`, m), m.shape);
+  const s = await ort.InferenceSession.create(so.modele, { executionProviders: EP === 'webgpu' ? ['webgpu', 'wasm'] : ['wasm'] });
+  const out = await s.run(feed);
+  for (const x of so.sondes) {
+    const ref = await lit(x.fichier, x);
+    const v = out[x.nom].data;
+    let max = 0, somme = 0, norme = 0;
+    for (let i = 0; i < ref.length; i++) {
+      const d = Math.abs(Number(v[i]) - Number(ref[i]));
+      max = Math.max(max, d); somme += d; norme += Math.abs(Number(ref[i]));
+    }
+    res.sondes.push({ noeud: x.noeud, op: x.op, nom: x.nom, max: +max.toPrecision(3), relatif: +(somme / (norme || 1)).toPrecision(3),
+                     debut: Array.from(v.slice(0, 3), Number), debut_python: Array.from(ref.slice(0, 3), Number) });
+  }
+} catch (e) { res.erreur = String(e && e.stack || e); }
+document.getElementById('journal').textContent = JSON.stringify(res, null, 1);
+window.__resultat = res;
+</script>
+</body>
+</html>

@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="495 90 1015 490" fill="#14213D" stroke-linejoin="round" stroke-width="8">
+  <!-- Portée vibrante : cinq lignes effilées qui deviennent des ondes -->
+  <path fill="#FCA311" d="M505 207.5 L1030 201 A9 9 0 0 1 1030 219 L505 212.5 A2.5 2.5 0 0 1 505 207.5 Z"/>
+  <path fill="#FCA311" d="M505 269.5 L1128 263 A9 9 0 0 1 1128 281 L505 274.5 A2.5 2.5 0 0 1 505 269.5 Z"/>
+  <path d="M505 332.5 L1150 327 Q1190 325 1206 290 L1206 380 Q1190 345 1150 343 L505 337.5 A2.5 2.5 0 0 1 505 332.5 Z"/>
+  <path d="M505 394.5 L1128 388 A9 9 0 0 1 1128 406 L505 399.5 A2.5 2.5 0 0 1 505 394.5 Z"/>
+  <path d="M505 455.5 L1030 449 A9 9 0 0 1 1030 467 L505 460.5 A2.5 2.5 0 0 1 505 455.5 Z"/>
+  <path stroke="#14213D" d="M1200 240 Q1280 335 1200 430 Q1236 335 1200 240 Z"/>
+  <path fill="#3D5A99" stroke="#3D5A99" d="M1245 195 Q1365 335 1245 475 Q1325 335 1245 195 Z"/>
+  <path fill="#3D5A99" stroke="#3D5A99" d="M1290 150 Q1440 335 1290 520 Q1396 335 1290 150 Z"/>
+  <path fill="#FCA311" stroke="#FCA311" d="M1330 100 Q1540 335 1330 570 Q1490 335 1330 100 Z"/>
+  <path fill="#FF5A4E" stroke="#FF5A4E" d="M1450 190 Q1544 335 1450 480 Q1506 335 1450 190 Z"/>
+</svg>

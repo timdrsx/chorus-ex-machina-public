@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Chorus ex machina — vocodeur WebGPU sur phrases longues</title></head>
+<body>
+<pre id="journal">Vocodeur WebGPU contre WASM selon la longueur de la phrase…</pre>
+<script type="module">
+// Le vocodeur en WebGPU rend du bruit sur une phrase de 4 389 trames (un chant du réglage) et reste juste sur
+// 2 942 trames. On cherche la limite : même entrée (mel et f0 de la fixture « laissez », répétés), même bruit nul,
+// WebGPU contre WASM. ?trames=3000,3500,4000
+import * as ort from '/node_modules/onnxruntime-web/dist/ort.all.min.mjs';
+
+const q = new URLSearchParams(location.search);
+ort.env.wasm.numThreads = 4;
+ort.env.wasm.wasmPaths = '/node_modules/onnxruntime-web/dist/';
+const FIX = '/livraisons/fixtures/laissez/';
+const res = { essais: [] };
+try {
+  const man = await (await fetch(FIX + 'manifeste.json')).json();
+  const ph = man.phrases[0];
+  const mel0 = new Float32Array(await (await fetch(FIX + 'p0_mel.bin')).arrayBuffer());
+  const f00 = new Float32Array(await (await fetch(FIX + 'p0_v_f0.bin')).arrayBuffer());
+  const T0 = ph.mel.shape[1];
+  const url = '/livraisons/modeles/web/vocoder.onnx';
+  const gpu = await ort.InferenceSession.create(url, { executionProviders: ['webgpu'] });
+  const cpu = await ort.InferenceSession.create(url, { executionProviders: ['wasm'] });
+  for (const T of (q.get('trames') ?? '3000,3500,4000').split(',').map(Number)) {
+    const mel = new Float32Array(T * 128), f0 = new Float32Array(T);
+    for (let t = 0; t < T; t++) {
+      mel.set(mel0.subarray((t % T0) * 128, (t % T0) * 128 + 128), t * 128);
+      f0[t] = f00[t % T0];
+    }
+    const feeds = { mel: new ort.Tensor('float32', mel, [1, T, 128]), f0: new ort.Tensor('float32', f0, [1, T]),
+      '/generator/m_source/l_sin_gen/RandomUniform_output_0': new ort.Tensor('float32', new Float32Array(9), [1, 1, 9]),
+      '/generator/m_source/l_sin_gen/RandomNormalLike_output_0': new ort.Tensor('float32', new Float32Array(T * 512 * 9), [1, T * 512, 9]) };
+    const a = (await gpu.run(feeds)).waveform.data, b = (await cpu.run(feeds)).waveform.data;
+    let d = 0, n = 0;
+    for (let i = 0; i < b.length; i++) { d += Math.abs(a[i] - b[i]); n += Math.abs(b[i]); }
+    res.essais.push({ trames: T, relatif: +(d / n).toPrecision(3) });
+    document.getElementById('journal').textContent += `\n${T} trames : ${(d / n).toPrecision(3)}`;
+  }
+} catch (e) { res.erreur = String(e && e.stack || e); }
+window.__resultat = res;
+</script>
+</body>
+</html>

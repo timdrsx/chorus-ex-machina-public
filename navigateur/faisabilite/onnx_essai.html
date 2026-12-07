@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Chorus ex machina — essai DiffSinger</title></head>
+<body>
+<pre id="journal">Essai DiffSinger dans le navigateur…</pre>
+<script type="module">
+// Rejoue dans le navigateur les phrases fixées par fixture_phrase.py et compare au Python.
+// Paramètres : ?fixture=laissez&ep=wasm|webgpu&fils=4&modele=sans_hasard|coupe|origine
+//  - sans_hasard : modèles dont le bruit est donné de l'extérieur (même bruit qu'en Python) : écart de calcul pur ;
+//  - fp16 : le même, poids en float16 (poids_fp16.py ; téléchargement / 2) ;
+//  - coupe : le même, coupé en deux (coupe_acoustique.py) : l'entrée (fs2) toujours en WASM, la diffusion sur l'EP ;
+//  - origine : les modèles tels quels (bruit tiré par onnxruntime-web).
+import * as ort from '/node_modules/onnxruntime-web/dist/ort.all.min.mjs';
+
+const q = new URLSearchParams(location.search);
+const FIX = `/livraisons/fixtures/${q.get('fixture') ?? 'laissez'}/`;
+const EP = q.get('ep') ?? 'wasm';
+const FILS = Number(q.get('fils') ?? 4);
+const MODELE = q.get('modele') ?? 'sans_hasard';
+const journal = document.getElementById('journal');
+const dit = (s) => { journal.textContent += '\n' + s; console.log(s); };
+const TYPES = { float32: Float32Array, int64: BigInt64Array, int32: Int32Array };
+
+async function tableau(nom, meta) {
+  const buf = await (await fetch(FIX + nom + '.bin')).arrayBuffer();
+  return new ort.Tensor(meta.dtype, new TYPES[meta.dtype](buf), meta.shape);
+}
+
+function ecarts(a, b) {
+  let max = 0, somme = 0, ref = 0;
+  for (let i = 0; i < a.length; i++) {
+    const d = Math.abs(a[i] - b[i]);
+    if (d > max) max = d;
+    somme += d;
+    ref += Math.abs(b[i]);
+  }
+  return { max: +max.toPrecision(4), moyen: +(somme / a.length).toPrecision(4), relatif: +(somme / ref).toPrecision(4) };
+}
+
+async function session(url, ep = EP) {
+  const t = performance.now();
+  const s = await ort.InferenceSession.create(url, {
+    executionProviders: ep === 'webgpu' ? ['webgpu', 'wasm'] : ['wasm'], graphOptimizationLevel: 'all' });
+  return [s, performance.now() - t];
+}
+
+// modèle acoustique coupé : condition en WASM, puis diffusion sur l'EP demandé
+async function acoustiqueCoupe(banque) {
+  const [av, t1] = await session(`/livraisons/modeles/${banque}_acoustic_avant.onnx`, 'wasm');
+  const [di, t2] = await session(`/livraisons/modeles/${banque}_acoustic_diffusion.onnx`);
+  const pick = (feed, s) => Object.fromEntries(s.inputNames.map((k) => [k, feed[k]]));
+  const run = async (feed) => {
+    const condition = (await av.run(pick(feed, av))).condition;
+    return di.run(pick({ ...feed, condition }, di));
+  };
+  return [{ run }, t1 + t2];
+}
+
+const res = { ep: EP, fils: FILS, modele: MODELE, phrases: [] };
+try {
+  ort.env.wasm.numThreads = FILS;
+  ort.env.wasm.wasmPaths = '/node_modules/onnxruntime-web/dist/';
+  res.crossOriginIsolated = crossOriginIsolated;
+  const ad = navigator.gpu ? await navigator.gpu.requestAdapter() : null;
+  res.webgpu = !!ad;
+  if (ad?.info) res.adaptateur = `${ad.info.vendor} ${ad.info.architecture} ${ad.info.description}`.trim();
+  const man = await (await fetch(FIX + 'manifeste.json')).json();
+  dit(`fixture ${man.ligne} (${man.banque}/${man.style}), EP ${EP}, fils ${FILS}, modèle ${MODELE}, isolé ${crossOriginIsolated}, WebGPU ${res.webgpu} ${res.adaptateur ?? ''}`);
+  const fixe = MODELE !== 'origine';
+  const suffixe = MODELE === 'fp16' ? 'fp16' : 'sans_hasard';
+  const urlA = fixe ? `/livraisons/modeles/${man.banque}_acoustic_${suffixe}.onnx`
+    : `/voix/${man.banque}/files/acoustic.onnx`;
+  const urlV = fixe ? `/livraisons/modeles/vocoder_${suffixe}.onnx`
+    : `/voix/${man.banque}/tgm_hifigan/tgm_hifigan_v110.onnx`;
+  const [ac, tac] = MODELE === 'coupe' ? await acoustiqueCoupe(man.banque) : await session(urlA);
+  const [vo, tvo] = await session(urlV);
+  res.chargement_s = { acoustique: +(tac / 1000).toFixed(2), vocodeur: +(tvo / 1000).toFixed(2) };
+  dit(`sessions : acoustique ${res.chargement_s.acoustique} s, vocodeur ${res.chargement_s.vocodeur} s`);
+  for (let i = 0; i < man.phrases.length; i++) {
+    const ph = man.phrases[i];
+    const feed = {};
+    for (const [k, m] of Object.entries(ph.acoustique)) feed[k] = await tableau(`p${i}_a_${k}`, m);
+    const vfeed = { f0: await tableau(`p${i}_v_f0`, ph.vocodeur_f0) };
+    if (fixe) {
+      for (const [j, m] of Object.entries(Object.values(ph.bruit_acoustique))) feed[m.nom] = await tableau(`p${i}_ba_${j}`, m);
+      for (const [j, m] of Object.entries(Object.values(ph.bruit_vocodeur))) vfeed[m.nom] = await tableau(`p${i}_bv_${j}`, m);
+    }
+    const melPy = await tableau(`p${i}_mel`, ph.mel);
+    const melBis = await tableau(`p${i}_mel_bis`, ph.mel_autre_bruit);
+    const ondePy = await tableau(`p${i}_onde`, ph.onde);
+    const trames = ph.acoustique.f0.shape[1];
+    let t = performance.now();
+    const mel = (await ac.run(feed)).mel;
+    const tA = performance.now() - t;
+    // vocodeur sur le mel du Python : l'écart ne vient que du vocodeur
+    t = performance.now();
+    const onde = (await vo.run({ ...vfeed, mel: melPy })).waveform;
+    const tV = performance.now() - t;
+    const r = { trames, secondes_audio: +(trames * 512 / 44100).toFixed(2),
+                acoustique_s: +(tA / 1000).toFixed(2), vocodeur_s: +(tV / 1000).toFixed(2),
+                temps_reel: +((tA + tV) / 1000 / (trames * 512 / 44100)).toFixed(3),
+                mel_vs_python: ecarts(mel.data, melPy.data),
+                mel_python_autre_bruit: ecarts(melBis.data, melPy.data),
+                onde_vs_python: ecarts(onde.data, ondePy.data) };
+    res.phrases.push(r);
+    dit(JSON.stringify(r));
+  }
+  if (performance.measureUserAgentSpecificMemory) {
+    try { res.memoire_mo = Math.round((await performance.measureUserAgentSpecificMemory()).bytes / 1e6); } catch {}
+  }
+} catch (e) {
+  res.erreur = String(e && e.stack || e);
+  dit('ERREUR ' + res.erreur);
+}
+window.__resultat = res;
+dit('fini');
+</script>
+</body>
+</html>

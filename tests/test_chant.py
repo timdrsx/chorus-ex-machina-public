@@ -1,0 +1,257 @@
+"""Synthèse (`chant.py`) sans faire tourner DiffSinger : carte des temps, découpe des phrases aux silences, plan des
+phonèmes (consonnes d'attaque avant le temps, voyelle sur la note) et courbe de hauteur (chaque note reste juste).
+Un dernier test, très court, fait chanter une vraie voix quand elle est installée (`outil/voix`, hors git)."""
+from fractions import Fraction as F
+
+import numpy as np
+import pytest
+
+from moteur import chant
+
+
+def test_carte_des_temps_tempos_et_vitesse():
+    c = chant.CarteTemps(8, [{'t': 0, 'qpm': 60}, {'t': 4, 'qpm': 120}])
+    assert [c(x) for x in (0, 2, 4, 6, 8)] == [0.0, 2.0, 4.0, 5.0, 6.0]
+    assert c.total == 6.0
+    v = chant.CarteTemps(4, [{'t': 0, 'qpm': 60}], vitesse=2.0)
+    assert v(4) == 2.0
+
+
+def test_carte_des_temps_tempo_par_defaut_et_avance():
+    c = chant.CarteTemps(4, [], tempo_defaut=90.0, avance=1.5)
+    assert c(0) == 1.5 and abs(c(3) - 3.5) < 1e-9
+
+
+def test_point_d_orgue_allonge_et_respire():
+    c = chant.CarteTemps(4, [{'t': 0, 'qpm': 60}], points_orgue=[(F(2), F(3))], allonge=2.0, pause_po=0.5)
+    # 2 temps normaux, le temps du point d'orgue doublé, puis une respiration avant le temps suivant
+    assert [c(x) for x in (2, 3, 4)] == [2.0, 4.5, 5.5]
+
+
+def evts():
+    return [{'t': F(0), 'dur': F(1), 'pitch': 60}, {'t': F(1), 'dur': F(1), 'pitch': 62},
+            {'t': F(2), 'dur': F(1), 'pitch': None}, {'t': F(3), 'dur': F(1), 'pitch': 64}]
+
+
+def test_phrases_coupees_aux_silences():
+    c = chant.CarteTemps(4, [{'t': 0, 'qpm': 60}])
+    syl = {0: (['it/l', 'it/a'], 1, {'it/a'}), 1: (['it/a'], 0, {'it/a'}), 3: (['it/i'], 0, {'it/i'})}
+    ph = chant.phrases(evts(), c, 2, syl)
+    assert len(ph) == 2
+    (gap1, n1), (gap2, n2) = ph
+    assert gap1 == 10.0 and abs(gap2 - 1.0) < 1e-9          # silence avant la 2e phrase : 1 s
+    assert [n['midi'] for n in n1] == [62, 64] and [n['midi'] for n in n2] == [66]   # transposé
+    assert (n1[0]['t0'], n1[0]['t1']) == (0.0, 1.0) and n2[0]['ph'] == syl[3]
+
+
+def notes_plan():
+    return [{'t0': 1.0, 't1': 1.5, 'midi': 60, 'ph': (['it/s', 'it/t', 'it/a'], 2, {'it/a'})},
+            {'t0': 1.5, 't1': 2.5, 'midi': 62, 'ph': (['it/l', 'it/u', 'it/s'], 1, {'it/u'})},
+            {'t0': 2.5, 't1': 3.0, 'midi': 64, 'ph': None},   # mélisme : même syllabe
+            {'t0': 3.0, 't1': 4.0, 'midi': 65, 'ph': (['it/m', 'it/i'], 1, {'it/i'})}]
+
+
+def test_plan_consonnes_avant_le_temps_voyelle_sur_la_note():
+    seq = chant.plan_phonemes(notes_plan(), gap=1.0, respirer=False)
+    noms = [p for p, _, _ in seq]
+    assert noms == ['it/s', 'it/t', 'it/a', 'it/l', 'it/u', 'it/s', 'it/m', 'it/i']
+    # chaque voyelle commence exactement sur sa note ; les consonnes d'attaque finissent sur le temps
+    voyelles = {p_: (a, b) for p_, a, b in seq if p_ in ('it/a', 'it/u', 'it/i')}
+    assert voyelles['it/a'][0] == 1.0 and voyelles['it/u'][0] == 1.5 and voyelles['it/i'][0] == 3.0
+    assert seq[1][2] == pytest.approx(1.0) and seq[6][2] == pytest.approx(3.0)
+    # le mélisme prolonge la voyelle ; la consonne finale est chantée en fin de note, avant la suivante
+    assert seq[5][0] == 'it/s' and seq[5][2] <= 3.0 and voyelles['it/u'][1] > 2.5
+
+
+def test_plan_voyelle_garde_l_essentiel_de_la_note():
+    seq = chant.plan_phonemes(notes_plan(), gap=1.0, respirer=False)
+    a, b = next((a, b) for p, a, b in seq if p == 'it/u')
+    assert b - a >= 0.7 * (3.0 - 1.5)
+
+
+def test_plan_consonnes_finales_chantees_en_debit_rapide():
+    # croches à 138 : « Have you heard that they're » ; chaque finale (v, d, t) est suivie d'une attaque consonantique
+    # qui démarre avant la fin de la note : la finale doit être avancée, pas réduite à rien (bug « Ha you hear tha »)
+    mots = [(['en/hh', 'en/ae', 'en/v'], 1), (['en/y', 'en/uw'], 1), (['en/hh', 'en/er', 'en/d'], 1),
+            (['en/dh', 'en/ae', 'en/t'], 1), (['en/dh', 'en/eh', 'en/r'], 1)]
+    d = 60 / 138 / 2
+    notes = [{'t0': 1 + i * d, 't1': 1 + (i + 1) * d, 'midi': 65, 'ph': (ph, n, {ph[n]})}
+             for i, (ph, n) in enumerate(mots)]
+    seq = chant.plan_phonemes(notes, gap=1.0, respirer=False)
+    assert [p for p, _, _ in seq] == [p for ph, _ in mots for p in ph]
+    assert all(b - a >= 0.03 for _, a, b in seq)            # aucun phonème escamoté
+    assert all(b <= a2 + 1e-9 for (_, _, b), (_, a2, _) in zip(seq, seq[1:]))   # dans l'ordre, sans chevauchement
+    voyelles = [(a, b) for p, a, b in seq if p in ('en/ae', 'en/uw', 'en/er', 'en/eh')]
+    assert all(b - a >= 0.4 * d for a, b in voyelles)       # la voyelle garde l'essentiel
+
+
+def test_plan_respiration_avant_une_phrase_apres_un_long_silence():
+    seq = chant.plan_phonemes(notes_plan(), gap=1.0, respirer=True)
+    assert seq[0][0] == 'AP' and seq[0][2] < seq[1][1]
+    assert chant.plan_phonemes(notes_plan(), gap=0.3, respirer=True)[0][0] != 'AP'
+
+
+def test_souffle_a_chaque_phrase_sans_decaler_l_attaque():
+    # chantier voix 3 : respiration à chaque début de phrase quand la place le permet (silence de 0,5 s ici, que
+    # l'ancienne règle laissait sans souffle) ; l'attaque et les voyelles ne bougent pas
+    sans = chant.plan_phonemes(notes_plan(), gap=0.5, respirer=False)
+    seq = chant.plan_phonemes(notes_plan(), gap=0.5, respirer='phrase', avant=3.0)
+    assert seq[0][0] == 'AP' and seq[1:] == sans
+    assert seq[0][2] <= sans[0][1] - chant.SOUFFLE_AVANT_ATTAQUE + 1e-9      # fini avant la première consonne
+    fin_avant = notes_plan()[0]['t0'] - 0.5
+    assert seq[0][1] >= fin_avant + chant.SOUFFLE_MARGE - 1e-9              # n'empiète pas sur la note d'avant
+    assert chant.plan_phonemes(notes_plan(), gap=0.5, respirer=True)[0][0] != 'AP'   # ancienne règle
+
+
+def test_souffle_plus_long_apres_une_longue_phrase():
+    court = chant.plan_phonemes(notes_plan(), gap=1.5, respirer='phrase', avant=1.0)[0]
+    long_ = chant.plan_phonemes(notes_plan(), gap=1.5, respirer='phrase', avant=8.0)[0]
+    assert court[0] == long_[0] == 'AP' and long_[2] - long_[1] > court[2] - court[1] + 0.1
+    assert long_[2] - long_[1] <= chant.SOUFFLE_MAX + 1e-9
+
+
+def test_souffle_absent_si_pas_la_place():
+    assert chant.plan_phonemes(notes_plan(), gap=0.3, respirer='phrase', avant=3.0)[0][0] != 'AP'
+    assert chant.duree_souffle(0.3, 3.0, 0.1) == 0.0
+
+
+def test_souffle_cle_de_cache_selon_la_phrase_d_avant():
+    # deux phrases identiques précédées de phrases de longueurs différentes : rendues à part (souffle différent)
+    syl = {i: (['it/l', 'it/a'], 1, {'it/a'}) for i in range(9)}
+    evts = [{'t': F(0), 'dur': F(1), 'pitch': 60}, {'t': F(1), 'dur': F(1), 'pitch': None},
+            {'t': F(2), 'dur': F(1), 'pitch': 62}, {'t': F(3), 'dur': F(1), 'pitch': None},
+            {'t': F(4), 'dur': F(1), 'pitch': 60}, {'t': F(5), 'dur': F(4), 'pitch': 62},
+            {'t': F(9), 'dur': F(1), 'pitch': None}, {'t': F(10), 'dur': F(1), 'pitch': 62}]
+
+    class Carte:
+        def __call__(self, x):
+            return float(x) * 0.5
+    phs = chant.phrases_ligne(evts, syl, Carte(), {'souffle': 'phrase'})
+    assert phs[1][2][0]['avant'] == pytest.approx(0.5) and phs[3][2][0]['avant'] == pytest.approx(2.5)
+    assert phs[0][2][0]['avant'] is None
+    assert 'avant' not in chant.phrases_ligne(evts, syl, Carte(), {})[1][2][0]
+    # une autre ligne (autre voix à l'unisson) : même dernière phrase, même silence, phrase d'avant plus courte
+    autre = [{'t': F(8), 'dur': F(1), 'pitch': 62}, {'t': F(9), 'dur': F(1), 'pitch': None},
+             {'t': F(10), 'dur': F(1), 'pitch': 62}]
+    phs2 = chant.phrases_ligne(autre, {0: syl[0], 2: syl[0]}, Carte(), {'souffle': 'phrase'})
+    assert [n['t0'] for n in phs2[1][2]] == [n['t0'] for n in phs[3][2]] and phs2[1][1] == phs[3][1]
+    assert phs2[1][0] != phs[3][0]   # rendues à part : le souffle n'est pas le même
+
+
+@pytest.mark.parametrize('vibrato', [0.0, 1.0])
+def test_courbe_de_hauteur_juste_sur_chaque_note(vibrato):
+    notes = [{'t0': 0.0, 't1': 0.5, 'midi': 60}, {'t0': 0.5, 't1': 2.0, 'midi': 67}, {'t0': 2.0, 't1': 3.0, 'midi': 55}]
+    n = int(3.0 * chant.FPS)
+    f0 = chant.f0_courbe(notes, n, 0.0, vibrato=vibrato)
+    demi_tons = 69 + 12 * np.log2(f0 / 440.0)
+    t = np.arange(n) / chant.FPS
+    for x in notes:
+        # milieu de la note, loin des transitions : la hauteur moyenne est celle de la partition
+        m = (t > x['t0'] + 0.1) & (t < x['t1'] - 0.1)
+        assert abs(float(demi_tons[m].mean()) - x['midi']) < 0.05
+
+
+@pytest.mark.voix
+def test_une_phrase_chantee_par_une_vraie_voix():
+    """Très court (deux notes, 4 passes) : la voix se charge, chante, et la hauteur entendue est celle demandée."""
+    voix = sorted(chant.banques())
+    if not voix:
+        pytest.skip('aucune voix DiffSinger installée (outil/voix, hors git : licence LUNAI)')
+    bank = chant.Banque(voix[0], threads=1)
+    langue = next(iter(bank.langs))
+    voy = f'{langue}/a' if f'{langue}/a' in bank.phonemes else next(p for p in bank.phonemes if p.endswith('/a'))
+    notes = [{'t0': 0.3, 't1': 0.9, 'midi': 57, 'ph': ([voy], 0, {voy})},
+             {'t0': 0.9, 't1': 1.5, 'midi': 62, 'ph': ([voy], 0, {voy})}]
+    t0, wav = chant.rend_phrase(bank, notes, 1.0, {'steps': 4, 'vibrato': 0.0})
+    assert np.isfinite(wav).all() and np.abs(wav).max() > 0.01
+    for x in notes:
+        a = int((x['t0'] + 0.15 - t0) * chant.SR)
+        b = int((x['t1'] - 0.1 - t0) * chant.SR)
+        assert abs(_hauteur(wav[a:b], chant.SR) - x['midi']) < 0.5
+
+
+def _hauteur(x, sr):
+    """Hauteur (demi-tons MIDI) d'un son voisé par autocorrélation, entre 60 et 800 Hz."""
+    x = x - x.mean()
+    ac = np.correlate(x, x, 'full')[len(x) - 1:]
+    lo, hi = int(sr / 800), int(sr / 60)
+    k = lo + int(np.argmax(ac[lo:hi]))
+    return 69 + 12 * np.log2(sr / k / 440.0)
+
+
+def test_note_repetee_sans_syllabe_nouvelle_attaque():
+    # chantier L : « san- » sur trois la répétés : la voyelle est rechantée sur chaque note, séparée par une brève
+    # fermeture ; la consonne finale va à la dernière note ; une note d'une autre hauteur reste un mélisme lié
+    notes = [{'t0': 0.0, 't1': 0.5, 'midi': 57, 'ph': (['it/s', 'it/a', 'it/n'], 1, {'it/a'})},
+             {'t0': 0.5, 't1': 1.0, 'midi': 57, 'ph': None},
+             {'t0': 1.0, 't1': 1.5, 'midi': 59, 'ph': None},
+             {'t0': 1.5, 't1': 2.0, 'midi': 59, 'ph': None}]
+    seq = chant.plan_phonemes(notes, gap=1.0, respirer=False)
+    assert [p for p, _, _ in seq] == ['it/s', 'it/a', 'cl', 'it/a', 'cl', 'it/a', 'it/n']
+    debuts = [a for p, a, _ in seq if p == 'it/a']
+    assert debuts == [0.0, 0.5, 1.5]            # pas de nouvelle attaque sur le si (autre hauteur)
+    assert all(b > a for _, a, b in seq)
+    assert abs([b for p, _, b in seq if p == 'cl'][0] - 0.5) < 1e-9
+
+
+# --- chantier voix 4 : consonnes selon la note, transitions de hauteur hors des consonnes ------------------------
+
+def _plan_note(duree, attaque_avant=0.3, **p):
+    """Deux syllabes : « la » (attaque_avant s) puis « mal » (duree s) ; plan avec les réglages p."""
+    notes = [{'t0': 1.0, 't1': 1.0 + attaque_avant, 'midi': 60, 'ph': (['it/l', 'it/a'], 1, {'it/a'})},
+             {'t0': 1.0 + attaque_avant, 't1': 1.0 + attaque_avant + duree, 'midi': 62,
+              'ph': (['it/m', 'it/a', 'it/l'], 1, {'it/a'})}]
+    return chant.plan_phonemes(notes, gap=1.0, respirer=False, p=p)
+
+
+def _duree(seq, k):
+    return seq[k][2] - seq[k][1]
+
+
+def test_finales_selon_la_note():
+    # note brève : durée fixe d'avant ; note longue : finale plus nette ; voyelles toujours sur le temps
+    for d in (0.3, 0.4):
+        assert _plan_note(d, finales='note') == _plan_note(d)
+    court, long_ = _plan_note(0.7, finales='note'), _plan_note(1.5, finales='note')
+    assert abs(_duree(long_, -1) - chant.FINALE_LONGUE) < 1e-9
+    assert chant.FINALE_COURTE < _duree(court, -1) < chant.FINALE_LONGUE
+    assert _duree(_plan_note(1.5), -1) == pytest.approx(0.06)
+    for seq in (court, long_):
+        assert seq[3][1] == 1.3 and seq[-1][2] == pytest.approx(1.3 + (0.7 if seq is court else 1.5))
+
+
+def test_attaques_selon_la_voyelle_d_avant():
+    # après une voyelle brève : durée fixe ; après une voyelle tenue : attaque plus longue, finie sur le temps ;
+    # en début de phrase, après un long silence (1 s) : attaque plus longue aussi
+    bref = _plan_note(1.0, 0.3, attaques='note')
+    assert bref[2:] == _plan_note(1.0, 0.3)[2:]
+    assert _duree(bref, 0) == pytest.approx(chant.ATTAQUE_LONGUE) and bref[0][2] == 1.0
+    seq = _plan_note(1.0, 1.5, attaques='note')
+    m = next(x for x in seq if x[0] == 'it/m')
+    assert m[2] == pytest.approx(2.5) and m[2] - m[1] == pytest.approx(chant.ATTAQUE_LONGUE)
+    assert _duree(_plan_note(1.0, 1.5), 2) == pytest.approx(0.07)
+
+
+def test_transition_de_hauteur_avant_les_consonnes():
+    notes = [{'t0': 0.0, 't1': 0.5, 'midi': 60, 'ph': (['it/l', 'it/a'], 1, {'it/a'})},
+             {'t0': 0.5, 't1': 1.0, 'midi': 65, 'ph': (['it/m', 'it/a'], 1, {'it/a'})},
+             {'t0': 1.0, 't1': 1.5, 'midi': 65, 'ph': (['it/s', 'it/a'], 1, {'it/a'})},
+             {'t0': 1.5, 't1': 2.0, 'midi': 67, 'ph': (['it/a'], 0, {'it/a'})}]
+    seq = chant.plan_phonemes(notes, 1.0, False)
+    nh = chant.notes_hauteur(notes, seq)
+    m = next(x for x in seq if x[0] == 'it/m')
+    # la note qui change de hauteur commence (pour la hauteur) au début de sa consonne, la note d'avant y finit
+    assert nh[1]['t0'] == pytest.approx(m[1]) and nh[0]['t1'] == pytest.approx(m[1])
+    # même hauteur (pas de saut) ou sans consonne d'attaque : rien ne bouge ; les notes d'origine restent intactes
+    assert (nh[2]['t0'], nh[3]['t0']) == (1.0, 1.5) and notes[1]['t0'] == 0.5
+
+
+def test_ecart_entre_souffle_et_attaque():
+    # p['souffle_ecart'] : la respiration finit plus tôt avant la première consonne ; rien d'autre ne bouge
+    base = chant.plan_phonemes(notes_plan(), gap=1.5, respirer='phrase', avant=3.0)
+    seq = chant.plan_phonemes(notes_plan(), gap=1.5, respirer='phrase', avant=3.0, p={'souffle_ecart': 0.12})
+    assert base[0][0] == seq[0][0] == 'AP' and base[1:] == seq[1:]
+    assert seq[1][1] - seq[0][2] == pytest.approx(0.12) and base[1][1] - base[0][2] == pytest.approx(0.03)
+    # moins de place : souffle plus court, jamais sur la note d'avant
+    court = chant.plan_phonemes(notes_plan(), gap=0.5, respirer='phrase', avant=3.0, p={'souffle_ecart': 0.12})
+    assert court[0][0] != 'AP' or court[0][1] >= notes_plan()[0]['t0'] - 0.5 + chant.SOUFFLE_MARGE - 1e-9

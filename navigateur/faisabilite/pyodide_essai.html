@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Chorus ex machina — essai Pyodide</title></head>
+<body>
+<pre id="journal">Essai : le lecteur de PDF Python dans le navigateur…</pre>
+<script type="module">
+// Charge Pyodide et le moteur (appli/moteur, sans modification), lit des PDF de la base dans le navigateur et
+// vérifie qu'un appel asynchrone JavaScript (onnxruntime-web) peut être attendu depuis du Python synchrone (JSPI).
+// ?pdf=<chemin relatif à la base>[|<autre>] (séparateur « | » : les noms de chants contiennent des virgules)
+import { loadPyodide } from '/node_modules/pyodide/pyodide.mjs';
+
+const journal = document.getElementById('journal');
+const dit = (s) => { journal.textContent += '\n' + s; console.log(s); };
+const s = (t) => +((performance.now() - t) / 1000).toFixed(2);
+const MOTEUR = ['__init__.py', 'texte_pdf.py', 'formes.py', 'lettres.py', 'vectoriel.py', 'pdf_vectoriel.py',
+  'lecture.py', 'lignes.py', 'edition.py', 'paroles.py', 'formes_ref.npz', 'lettres_ref.npz', 'lettres_langue.json'];
+const res = {};
+try {
+  let t = performance.now();
+  const py = await loadPyodide({ indexURL: '/node_modules/pyodide/' });
+  res.pyodide_s = s(t);
+  t = performance.now();
+  await py.loadPackage(['micropip', 'numpy', 'scipy', 'pyyaml', 'fonttools'], { messageCallback: () => {} });
+  const roues = await (await fetch('/paquets/liste.json')).json();
+  const mp = py.pyimport('micropip');
+  await mp.install(roues.filter((r) => /pymupdf|music21|chardet|jsonpickle|webcolors/.test(r))
+    .map((r) => location.origin + '/paquets/' + r));
+  res.paquets_s = s(t);
+  t = performance.now();
+  py.FS.mkdirTree('/travail/appli/moteur');
+  for (const f of MOTEUR) {
+    py.FS.writeFile('/travail/appli/moteur/' + f, new Uint8Array(await (await fetch('/appli/moteur/' + f)).arrayBuffer()));
+  }
+  await py.runPythonAsync(`import os, sys; os.chdir('/travail'); sys.path.insert(0, 'appli')
+from moteur import vectoriel, lignes, paroles`);
+  res.import_moteur_s = s(t);
+  // JSPI : du Python synchrone attend une promesse JavaScript
+  res.jspi = typeof WebAssembly.Suspending === 'function';
+  globalThis.attente = () => new Promise((ok) => setTimeout(() => ok(42), 50));
+  try {
+    res.run_sync = await py.runPythonAsync(`from pyodide.ffi import run_sync
+import js
+def synchrone():
+    return run_sync(js.attente())
+synchrone()`);
+  } catch (e) { res.run_sync = 'ERREUR ' + String(e).slice(-200); }
+  res.pdf = [];
+  const q = new URLSearchParams(location.search);
+  for (const f of (q.get('pdf') ?? '').split('|').filter(Boolean)) {
+    t = performance.now();
+    const rep = await fetch('/base/' + f);
+    if (!rep.ok) throw new Error(`PDF introuvable : ${f}`);
+    py.FS.writeFile('/travail/source.pdf', new Uint8Array(await rep.arrayBuffer()));
+    const r = JSON.parse(await py.runPythonAsync(`import json
+m = vectoriel.lire_modele('source.pdf')
+json.dumps({'fiab': vectoriel.fiabilite(m) if m else None, 'portees': len(m['portees']) if m else 0,
+            'notes': sum(len(p['notes']) for p in m['portees']) if m else 0})`));
+    r.f = f;
+    r.secondes = s(t);
+    res.pdf.push(r);
+    dit(JSON.stringify(r));
+  }
+  // ce que la page a téléchargé (hors PDF de la base) : le serveur local ne compresse pas, taille = fichier
+  const ress = performance.getEntriesByType('resource').filter((r) => !r.name.includes('/base/'));
+  res.telecharge_mo = +(ress.reduce((a, r) => a + r.encodedBodySize, 0) / 1e6).toFixed(1);
+  res.plus_gros = ress.sort((a, b) => b.encodedBodySize - a.encodedBodySize).slice(0, 12)
+    .map((r) => `${r.name.split('/').pop()} ${(r.encodedBodySize / 1e6).toFixed(1)}`);
+  if (performance.measureUserAgentSpecificMemory) {
+    try { res.memoire_mo = Math.round((await performance.measureUserAgentSpecificMemory()).bytes / 1e6); } catch {}
+  }
+} catch (e) { res.erreur = String(e && e.stack || e); }
+dit(JSON.stringify(res));
+window.__resultat = res;
+</script>
+</body>
+</html>

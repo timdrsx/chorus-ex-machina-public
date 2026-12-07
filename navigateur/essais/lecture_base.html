@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Chorus ex machina — lecture de la base dans le navigateur</title></head>
+<body>
+<pre id="journal">Lecture des PDF numériques de la base dans le navigateur…</pre>
+<script type="module">
+// Étape 4 du chantier 04 : les PDF numériques de la base (ceux d'essais/eval_vect.py) lus dans Chrome par le moteur
+// Python tel quel (Pyodide), avec les mêmes mesures qu'eval_vect.py et l'empreinte des notes
+// (faisabilite/lecture_empreinte.py). ?part=0&parts=2 : une part de la base (les gros PDF répartis) ; le résultat
+// est déposé dans livraisons/04/synthese/lecture/navigateur_<part>.json (serveur --depot), à comparer au natif
+// avec faisabilite/compare_lecture.py. Adresse : http://127.0.0.1:8643/banc/lecture_base.html?part=0&parts=2
+import { chargePdf, copie, pythonMoteur } from '/synthese.mjs';
+
+const q = new URLSearchParams(location.search);
+const PART = Number(q.get('part') ?? 0), PARTS = Number(q.get('parts') ?? 1);
+const journal = document.getElementById('journal');
+const dit = (s) => { journal.textContent += '\n' + s; console.log(s); };
+const depose = (corps) => fetch(`/depot/lecture/navigateur_${PART}.json`, { method: 'POST', body: corps });
+const res = { part: PART, parts: PARTS };
+try {
+  let t = performance.now();
+  const py = await pythonMoteur({ dit });
+  await chargePdf(py);
+  for (const f of ['essais/eval_vect.py', 'essais/jeux.py', 'essais/inventaire.json']) await copie(py, '/' + f, '/travail/' + f);
+  await copie(py, '/faisabilite/lecture_empreinte.py', '/travail/navigateur/faisabilite/lecture_empreinte.py');
+  py.globals.set('PART', PART);
+  py.globals.set('PARTS', PARTS);
+  const mien = JSON.parse(await py.runPythonAsync(`
+import json, os, sys
+os.chdir('/travail')
+sys.path[:0] = ['appli', 'essais', 'navigateur/faisabilite']
+import lecture_empreinte as L
+fs = L.fichiers()
+ordre = sorted(range(len(fs)), key=lambda i: -fs[i]['pages'])
+MIEN = [fs[i] for k, i in enumerate(ordre) if k % PARTS == PART]
+RES = []
+json.dumps([x['f'] for x in MIEN])`));
+  res.demarrage_s = +((performance.now() - t) / 1000).toFixed(1);
+  t = performance.now();
+  for (let i = 0; i < mien.length; i++) {
+    const f = mien[i];
+    const rep = await fetch('/base/' + f.replace(/^base\//, ''));
+    if (!rep.ok) throw new Error(`PDF introuvable : ${f}`);
+    const dest = '/travail/' + f;
+    py.FS.mkdirTree(dest.slice(0, dest.lastIndexOf('/')));
+    py.FS.writeFile(dest, new Uint8Array(await rep.arrayBuffer()));
+    py.globals.set('I', i);
+    await py.runPythonAsync(`RES.append(L.empreinte(MIEN[I])); os.remove(MIEN[I]['f'])`);
+    if (i % 20 === 19 || i === mien.length - 1) {
+      await depose(py.runPython('json.dumps(RES, ensure_ascii=False)'));
+      dit(`${i + 1}/${mien.length} PDF, ${((performance.now() - t) / 1000).toFixed(0)} s`);
+    }
+  }
+  res.pdf = mien.length;
+  res.lecture_s = +((performance.now() - t) / 1000).toFixed(1);
+} catch (e) {
+  res.erreur = String(e && e.stack || e);
+}
+dit(JSON.stringify(res));
+window.__resultat = res;
+</script>
+</body>
+</html>

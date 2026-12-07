@@ -1,0 +1,33 @@
+# Suite pytest à chaque pull request (et à la demande). Seuls les tests autonomes tournent ici : la base de la chorale
+# et les voix DiffSinger sont hors git, leurs tests se sautent avec leur raison (voir tests/LISEZ-MOI.md).
+# Environ 3 minutes par passage.
+name: tests
+
+on:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  pytest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+          cache: pip
+      - name: Bibliothèques système d'OpenCV
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libgl1 libglib2.0-0
+      - name: Dépendances
+        run: pip install -r requirements.txt pytest
+      - name: Tests
+        # lettres_ref.npz est chargé tel quel (jamais reconstruit sous Linux : test_pieges le vérifie)
+        run: python -X utf8 -m pytest tests -rs

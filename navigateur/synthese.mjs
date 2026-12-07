@@ -1,0 +1,382 @@
+// Synthèse de Chorus ex machina dans le navigateur : le moteur Python (appli/moteur) tourne tel quel sous Pyodide ;
+// ses appuis natifs sont remplacés par du WASM (py/synthese_web.py) :
+//  - modèles DiffSinger sous onnxruntime-web : acoustique coupé à « condition » (entrée toujours en WASM, diffusion
+//    en WebGPU), vocodeur en WebGPU ; modèle de hauteur de la voix (moteur/hauteur.py) : partie linguistique en
+//    WASM (mêmes plongements de phonèmes et de langues que l'entrée de l'acoustique, note d'étude interne), flot en
+//    WebGPU ; tout en WASM si WebGPU manque ou si on le demande ;
+//  - espeak-ng compilé en WASM pour les phonèmes, LAME compilé en WASM pour les MP3.
+// Les modèles (poids float16, sans hasard interne) sont gardés dans le cache du navigateur après le premier
+// téléchargement.
+// ?ort=webgpu : paquet d'onnxruntime-web au moteur WebGPU natif (C++, réglable : storageBufferCacheMode…) au lieu
+// d'ort.all (moteur WebGPU « JSEP » en JavaScript, celui du chantier 04). Dans le Worker, l'adresse de la page lui
+// est transmise (moteur_page.mjs).
+const PAQUET_ORT = { webgpu: 'ort.webgpu.min.mjs' }[new URLSearchParams(self.location.search).get('ort')]
+  ?? 'ort.all.min.mjs';
+// chargé par demarre() (pas d'await au niveau du module : le Worker perdrait son premier message)
+let ort = null;
+import { loadPyodide } from '/node_modules/pyodide/pyodide.mjs';
+import { createMp3Encoder } from '/node_modules/wasm-media-encoders/dist/esnext/index.mjs';
+import EspeakModule from '/node_modules/@echogarden/espeak-ng-emscripten/espeak-ng.js';
+
+const MODELES = '/livraisons/modeles/web/';
+const CACHE = 'chorus-modeles-v3';  // à changer quand un modèle change
+const TYPES = { Float32Array: 'float32', BigInt64Array: 'int64', Int32Array: 'int32', Uint8Array: 'bool' };
+const BLOC_MP3 = 4096;
+// Vocodeur par morceaux au-delà d'une longueur de phrase (essais/vocodeur_morceaux.py) : en WebGPU, il rend du bruit
+// à partir de 4 096 trames (2^21 échantillons, 47,5 s d'un seul souffle ; faisabilite/vocodeur_long.html) ; en
+// WASM, sa mémoire croît avec la phrase (2 Go pour 51 s). Morceaux de 1 024 trames avec 32 trames de marge de part
+// et d'autre, chacun partant de la phase où la source sinusoïdale en est : écart au vocodeur d'un bloc 2 à 5e-4,
+// dix fois sous l'écart naturel d'un tirage de bruit à l'autre.
+const VOCODEUR_TRAMES_MAX = { webgpu: 4095, wasm: 2048 };
+const MORCEAU = 1024;
+const MARGE = 32;
+const HOP = 512;
+const PHASES = '/generator/m_source/l_sin_gen/RandomUniform_output_0';
+const BRUIT = '/generator/m_source/l_sin_gen/RandomNormalLike_output_0';
+// fichiers de voix lus par chant.Banque (le reste du dossier de la voix ne sert pas à la synthèse)
+const FICHIERS_VOIX = (f) => /^configs\/(dsconfig\.yaml|character\.yaml|dsvocoder\/vocoder\.yaml|embeds\/.*\.emb)$/.test(f)
+  || /^configs\/dspitch\/(dsconfig\.yaml|embeds\/.*\.emb)$/.test(f)
+  || /^files\/(phonemes|languages)\.json$/.test(f);
+
+const secondes = (t) => +((performance.now() - t) / 1000).toFixed(2);
+
+async function octetsModele(nom, stats) {
+  const url = MODELES + nom;
+  let cache = null;
+  let rep = null;
+  try {
+    cache = await caches.open(CACHE);
+    rep = await cache.match(url);
+  } catch { cache = null; }  // pas de cache (navigation privée…) : on télécharge à chaque fois
+  stats.depuis_cache[nom] = !!rep;
+  if (!rep) {
+    rep = await fetch(url);
+    if (!rep.ok) throw new Error(`Modèle introuvable : ${nom}`);
+    if (cache) await cache.put(url, rep.clone());
+  }
+  return new Uint8Array(await rep.arrayBuffer());
+}
+
+async function liste(url) {
+  const rep = await fetch(url + '?liste');
+  if (!rep.ok) throw new Error(`Liste introuvable : ${url}`);
+  return rep.json();
+}
+
+async function copie(py, url, dest) {
+  const rep = await fetch(url);
+  if (!rep.ok) throw new Error(`Fichier introuvable : ${url}`);
+  py.FS.mkdirTree(dest.slice(0, dest.lastIndexOf('/')));
+  py.FS.writeFile(dest, new Uint8Array(await rep.arrayBuffer()));
+}
+
+// Phase (en tours) de la fondamentale au début de chaque trame, calculée comme la source l_sin_gen du vocodeur
+// (float32) : avance f0 * 512 / 44100 par trame, ramenée dans [-0,5 ; 0,5[, cumulée, modulo 1.
+function phasesDepart(f0) {
+  const f = Math.fround;
+  const out = new Float64Array(f0.length);
+  let cum = 0;
+  for (let t = 0; t < f0.length; t++) {
+    out[t] = f(cum % 1);
+    const avance = f(f(f0[t] / 44100) * HOP);
+    cum = f(cum + f(f(f(avance + 0.5) % 1) - 0.5));
+  }
+  return out;
+}
+
+// Vocodeur par morceaux (voir VOCODEUR_TRAMES_MAX) : même calcul que essais/vocodeur_morceaux.py.
+async function vocodeParMorceaux(session, feeds) {
+  const T = feeds.f0.dims[1];
+  const mel = feeds.mel.data, f0 = feeds.f0.data, phases = feeds[PHASES].data, bruit = feeds[BRUIT].data;
+  const depart = phasesDepart(f0);
+  const onde = new Float32Array(T * HOP);
+  for (let a = 0; a < T; a += MORCEAU) {
+    const b = Math.min(T, a + MORCEAU);
+    const s = Math.max(0, a - MARGE), e = Math.min(T, b + MARGE);
+    const ph = Float32Array.from(phases, (u, h) => { const x = (u + (h + 1) * depart[s]) % 1; return x < 0 ? x + 1 : x; });
+    const y = (await session.run({
+      mel: new ort.Tensor('float32', mel.slice(s * 128, e * 128), [1, e - s, 128]),
+      f0: new ort.Tensor('float32', f0.slice(s, e), [1, e - s]),
+      [PHASES]: new ort.Tensor('float32', ph, [1, 1, 9]),
+      [BRUIT]: new ort.Tensor('float32', bruit.slice(s * HOP * 9, e * HOP * 9), [1, (e - s) * HOP, 9]),
+    })).waveform.data;
+    onde.set(y.subarray((a - s) * HOP, (b - s) * HOP), a * HOP);
+  }
+  return { data: onde, dims: [1, T * HOP] };
+}
+
+// Le moteur de calcul vu de Python : globalThis.chorus.{onnx, espeak, mp3}
+// voc : EP du vocodeur, ht : EP du flot de hauteur ; 'auto' (le même que la diffusion), 'webgpu' ou 'wasm'
+// cache : storageBufferCacheMode du WebGPU (onnxruntime-web : 'bucket' par défaut, garde tous les tampons d'une
+// taille déjà vue ; 'lazyRelease' les rend à la fin de chaque calcul ; 'disabled' tout de suite). Sur une carte
+// intégrée, la mémoire de la carte est celle de la machine (chantier 04b).
+async function moteurs(stats, ep, voc, ht, cache) {
+  const webgpu = cache ? { name: 'webgpu', storageBufferCacheMode: cache } : 'webgpu';
+  const session = async (nom, e) => {
+    const t = performance.now();
+    const s = await ort.InferenceSession.create(await octetsModele(nom, stats), {
+      executionProviders: e === 'webgpu' ? [webgpu, 'wasm'] : ['wasm'], graphOptimizationLevel: 'all' });
+    stats.ouverture_s[nom] = secondes(t);
+    return s;
+  };
+  const voix = {};
+  const vocodeur = {};
+  // voix.json (prepare_modeles.py) : voix dont le modèle acoustique est le même fichier (Albus et Llane) ; un seul
+  // téléchargement et une seule session pour elles
+  const partage = await fetch(MODELES + 'voix.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
+  const sessionsVoix = (b) => {
+    const p = partage[b] ?? b;
+    return (voix[p] ??= Promise.all([session(`${p}_avant.onnx`, 'wasm'), session(`${p}_diffusion.onnx`, ep)]));
+  };
+  const choisis = (feeds, s) => Object.fromEntries(s.inputNames.map((k) => [k, feeds[k]]));
+  const hauteur = {};
+  const eph = ht === 'auto' ? ep : ht;
+
+  async function calcule(genre, banque, feeds) {
+    const t = performance.now();
+    let sortie;
+    if (genre === 'linguistique') {
+      hauteur.l ??= session('linguistique.onnx', 'wasm');
+      const s = await hauteur.l;
+      sortie = (await s.run(choisis(feeds, s))).encoder_out;
+    } else if (genre === 'hauteur') {
+      hauteur.h ??= session('hauteur.onnx', eph);
+      const s = await hauteur.h;
+      sortie = (await s.run(choisis(feeds, s))).pitch_pred;
+    } else if (genre === 'acoustique') {
+      const [avant, diffusion] = await sessionsVoix(banque);
+      const { condition } = await avant.run(choisis(feeds, avant));
+      sortie = (await diffusion.run(choisis({ ...feeds, condition }, diffusion))).mel;
+    } else {
+      const e = voc === 'auto' ? ep : voc;
+      vocodeur[e] ??= session('vocoder.onnx', e);
+      const s = await vocodeur[e];
+      if (feeds.f0.dims[1] <= VOCODEUR_TRAMES_MAX[e]) {
+        sortie = (await s.run(feeds)).waveform;
+      } else {
+        sortie = await vocodeParMorceaux(s, feeds);
+        stats.vocodeur_morceaux += 1;
+      }
+    }
+    stats.calcul_s[genre] = +(stats.calcul_s[genre] + secondes(t)).toFixed(2);
+    stats.appels[genre] += 1;
+    return { data: sortie.data, dims: sortie.dims };
+  }
+
+  // dans un Worker, Emscripten chercherait espeak-ng.data à côté du script du Worker
+  const esp = await EspeakModule({ locateFile: (f) => '/node_modules/@echogarden/espeak-ng-emscripten/' + f });
+  const travailleur = new esp.eSpeakNGWorker();
+  let voixEspeak = null;
+  const decodeur = new TextDecoder('utf-8');
+  const chaine = (p) => {
+    const ptr = typeof p === 'number' ? p : p.ptr;
+    let fin = ptr;
+    while (esp.HEAPU8[fin] !== 0) fin++;
+    return decodeur.decode(esp.HEAPU8.subarray(ptr, fin));
+  };
+
+  const encodeur = await createMp3Encoder();
+
+  globalThis.chorus = {
+    // appelé par Python : les tableaux numpy sont copiés tout de suite (avant toute attente), car Pyodide
+    // libère ses mandataires au retour de l'appel
+    onnx(genre, banque, noms, tableaux) {
+      const feeds = {};
+      noms.forEach((k, i) => {
+        const a = tableaux.get(i);
+        const b = a.getBuffer();
+        feeds[k] = new ort.Tensor(TYPES[b.data.constructor.name], b.data.slice(), b.shape);
+        b.release();
+        a.destroy();
+      });
+      return calcule(genre, banque, feeds);
+    },
+    // chaîne brute d'espeak_TextToPhonemes (IPA, phonèmes séparés par « _ »), propositions jointes par un espace
+    espeak(mot, v) {
+      if (v !== voixEspeak) {
+        travailleur.set_voice(v, v);
+        voixEspeak = v;
+      }
+      return chaine(travailleur.text_to_phonemes(mot, 1)).split(' | ').join(' ');
+    },
+    // PCM int16 entrelacé (numpy) -> MP3 à débit constant
+    mp3(pcm, sr, canaux, debit) {
+      const b = pcm.getBuffer();
+      const x = b.data;
+      const n = x.length / canaux;
+      const voies = Array.from({ length: canaux }, () => new Float32Array(n));
+      for (let i = 0; i < n; i++) for (let c = 0; c < canaux; c++) voies[c][i] = x[i * canaux + c] / 32768;
+      b.release();
+      encodeur.configure({ sampleRate: sr, channels: canaux, bitrate: debit });
+      const morceaux = [];
+      for (let i = 0; i < n; i += BLOC_MP3) morceaux.push(encodeur.encode(voies.map((v) => v.subarray(i, i + BLOC_MP3))).slice());
+      morceaux.push(encodeur.finalize().slice());
+      const out = new Uint8Array(morceaux.reduce((s, m) => s + m.length, 0));
+      let k = 0;
+      for (const m of morceaux) { out.set(m, k); k += m.length; }
+      return out;
+    },
+    progres: () => {},
+  };
+}
+
+// Pyodide, les paquets Python du moteur (PyMuPDF à part : il ne sert qu'à lire les PDF) et le code d'appli/moteur
+// dans /travail/appli/moteur.
+export async function pythonMoteur({ dit = () => {} } = {}) {
+  dit('Chargement de Python (Pyodide)…');
+  const py = await loadPyodide({ indexURL: '/node_modules/pyodide/' });
+  await py.loadPackage(['micropip', 'numpy', 'pyyaml'], { messageCallback: () => {} });
+  const roues = await (await fetch('/paquets/liste.json')).json();
+  await py.pyimport('micropip').install(roues.filter((r) => !/pymupdf/.test(r)).map((r) => location.origin + '/paquets/' + r));
+  dit('Chargement du moteur…');
+  for (const f of (await liste('/appli/moteur/')).filter((f) => !f.includes('__pycache__'))) {
+    await copie(py, '/appli/moteur/' + f, '/travail/appli/moteur/' + f);
+  }
+  return py;
+}
+
+// PyMuPDF (roue wasm), chargé au premier PDF lu.
+export async function chargePdf(py) {
+  const roues = await (await fetch('/paquets/liste.json')).json();
+  await py.loadPackage(['fonttools', 'scipy', 'opencv-python'], { messageCallback: () => {} });
+  // sans dépendances : la roue wasm de PyMuPDF déclare pytest et pipcl (outils de sa construction), que micropip irait
+  // chercher sur PyPI
+  await py.pyimport('micropip').install.callKwargs(
+    roues.filter((r) => /pymupdf/.test(r)).map((r) => location.origin + '/paquets/' + r), { deps: false });
+}
+
+// Démarre le moteur de synthèse : Python et le moteur, les voix, et les appuis WASM.
+// options : ep 'webgpu' | 'wasm', voc et ht (EP du vocodeur et du flot de hauteur, 'auto' : ep), fils (WASM),
+// graine (bruit), dit(texte) pour suivre le démarrage.
+export async function demarre({ ep = 'webgpu', voc = 'auto', ht = 'auto', cache = null, fils = 4, graine = 0,
+                                 dit = () => {} } = {}) {
+  const stats = { ep_demande: ep, voc, ht, cache, ort: PAQUET_ORT, depuis_cache: {}, ouverture_s: {},
+                  calcul_s: { linguistique: 0, hauteur: 0, acoustique: 0, vocodeur: 0 },
+                  appels: { linguistique: 0, hauteur: 0, acoustique: 0, vocodeur: 0 }, vocodeur_morceaux: 0,
+                  demarrage_s: {} };
+  ort ??= await import('/node_modules/onnxruntime-web/dist/' + PAQUET_ORT);
+  ort.env.wasm.numThreads = fils;
+  ort.env.wasm.wasmPaths = '/node_modules/onnxruntime-web/dist/';
+  if (ep === 'webgpu') {
+    const ad = navigator.gpu ? await navigator.gpu.requestAdapter() : null;
+    if (!ad) {
+      ep = 'wasm';
+      dit('WebGPU indisponible : calcul en WASM (plus lent).');
+    } else {
+      stats.limites = { maxStorageBufferBindingSize: ad.limits.maxStorageBufferBindingSize,
+                        maxBufferSize: ad.limits.maxBufferSize };
+    }
+  }
+  stats.ep = ep;
+  let t = performance.now();
+  const py = await pythonMoteur({ dit });
+  stats.demarrage_s.python = secondes(t);
+  t = performance.now();
+  dit('Chargement des voix…');
+  for (const b of ['llane', 'albus']) {
+    for (const f of (await liste(`/voix/${b}/`)).filter(FICHIERS_VOIX)) {
+      await copie(py, `/voix/${b}/${f}`, `/travail/outil/voix/${b}/${f}`);
+    }
+  }
+  await copie(py, '/py/synthese_web.py', '/travail/navigateur/py/synthese_web.py');
+  await moteurs(stats, ep, voc, ht, cache);
+  py.globals.set('GRAINE', graine);
+  await py.runPythonAsync(`
+import os, sys
+os.chdir('/travail')
+sys.path[:0] = ['appli', 'navigateur/py']
+import synthese_web as S
+S.installe(S.moteur_navigateur(), GRAINE, S.lameenc_navigateur())
+from moteur import projet
+S.espeak_navigateur()
+`);
+  stats.demarrage_s.moteur = secondes(t);
+  return { py, stats };
+}
+
+export { copie, liste };
+
+// Copie un projet déjà lu (etat.json, partition.pkl) depuis une adresse du serveur, ou depuis des fichiers choisis
+// par l'utilisateur ({nom: Uint8Array}), dans /travail/projets/<id>/.
+
+export async function chargeProjet(py, source, id) {
+  const dest = `/travail/projets/${id}/`;
+  py.FS.mkdirTree(dest);
+  for (const f of ['etat.json', 'partition.pkl']) {
+    if (typeof source === 'string') await copie(py, source + f, dest + f);
+    else py.FS.writeFile(dest + f, source[f]);
+  }
+}
+
+// Noms des lignes du projet (pour les barres de progression).
+export function nomsLignes(py, id) {
+  py.globals.set('ID', id);
+  return JSON.parse(py.runPython(`import json
+from pathlib import Path
+json.dumps(list(json.loads(Path('/travail/projets', ID, 'etat.json').read_text(encoding='utf-8'))['reglages']['voix']))`));
+}
+
+// Chante le projet : audio de chaque ligne, puis MP3 (mixage de l'appli). Rend les MP3, les lignes brutes
+// (Float32Array, 44,1 kHz) et le journal des entrées du modèle.
+export async function chante(py, id, { progres = () => {} } = {}) {
+  globalThis.chorus.progres = progres;
+  py.globals.set('ID', id);
+  const t = performance.now();
+  await py.runPythonAsync(`
+import json, shutil
+from pathlib import Path
+from js import chorus
+projet.RACINE = Path('/travail/projets')
+P = projet.Projet(ID)
+RES = S.synthese(P, progres=lambda nom, i, n: chorus.progres(nom, i, n))
+shutil.rmtree('/travail/sortie', ignore_errors=True)
+MP3 = [str(f) for f in S.mixe(P, RES, '/travail/sortie')]
+JOURNAL = json.dumps(RES['journal'], ensure_ascii=False)
+`);
+  const secondesTotal = secondes(t);
+  const mp3 = py.globals.get('MP3').toJs().map((f) => ({ nom: f.split('/').pop(), octets: py.FS.readFile(f) }));
+  const stems = {};
+  const res = py.globals.get('RES');
+  const pyStems = res.get('stems');
+  for (const nom of pyStems.keys()) {
+    const a = pyStems.get(nom);
+    const b = a.getBuffer('f32');
+    stems[nom] = b.data.slice();
+    b.release();
+    a.destroy();
+  }
+  pyStems.destroy();
+  res.destroy();
+  return { mp3, stems, journal: JSON.parse(py.globals.get('JOURNAL')), secondes: secondesTotal };
+}
+
+// Lit un PDF numérique ou un MusicXML comme l'appli (projet.Projet.creer puis lire) : rend l'identifiant du projet.
+// Une partition scannée demande Audiveris, et un fichier MuseScore le programme MuseScore : ni l'un ni l'autre ne
+// tourne dans un navigateur, l'utilisateur est renvoyé vers l'appli locale (ou l'export MusicXML).
+export async function lisPartition(py, nom, octets) {
+  const ext = nom.toLowerCase().split('.').pop();
+  if (['mscz', 'mscx'].includes(ext)) {
+    throw new Error("Fichier MuseScore : exporte-le en MusicXML depuis MuseScore (Fichier > Exporter), ou lis-le avec l'appli locale.");
+  }
+  if (!['pdf', 'musicxml', 'xml', 'mxl'].includes(ext)) throw new Error(`Format non pris en charge : .${ext}`);
+  if (ext === 'pdf') await chargePdf(py);
+  py.globals.set('NOM', nom);
+  py.globals.set('OCTETS', octets);
+  const r = JSON.parse(await py.runPythonAsync(`
+import json
+from pathlib import Path
+from moteur import lecture
+def _scan(*a, **k):
+    raise lecture.ErreurLecture("Partition scannée : la reconnaissance des scans (Audiveris) ne tourne pas dans "
+                                "un navigateur. Lis-la avec l'appli Chorus ex machina sur ton ordinateur.")
+lecture.omr = _scan
+projet.Projet.pages = lambda self: None  # images des pages : inutiles ici
+projet.RACINE = Path('/travail/projets')
+projet.RACINE.mkdir(parents=True, exist_ok=True)
+P = projet.Projet.creer(NOM, bytes(OCTETS.to_py()))
+P.lire()
+json.dumps({'id': P.id, 'statut': P.etat['statut'], 'erreur': P.etat.get('erreur'), 'source': P.etat.get('source')})
+`));
+  if (r.statut !== 'pret') throw new Error(r.erreur ?? 'lecture échouée');
+  return r;
+}

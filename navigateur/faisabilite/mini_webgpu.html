@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Chorus ex machina — mini essais WebGPU</title></head>
+<body>
+<pre id="journal">Mini essais…</pre>
+<script type="module">
+// Rejoue les petits modèles de mini_webgpu.py et compare au Python. ?fixture=locus&cas=gather,matmul&ep=webgpu
+// ?ort=/autres_ort/v1.23.2/package/dist/ : une autre version d'onnxruntime-web (npm pack, hors git)
+const q = new URLSearchParams(location.search);
+const DIST = q.get('ort') ?? '/node_modules/onnxruntime-web/dist/';
+const ort = await import(DIST + 'ort.all.min.mjs');
+const FIX = `/livraisons/fixtures/${q.get('fixture') ?? 'locus'}/`;
+const EP = q.get('ep') ?? 'webgpu';
+ort.env.wasm.numThreads = 3;
+ort.env.wasm.wasmPaths = DIST;
+const TYPES = { float32: Float32Array, int64: BigInt64Array, int32: Int32Array, bool: Uint8Array };
+const lit = async (m) => new TYPES[m.dtype](await (await fetch(FIX + m.fichier + '.bin')).arrayBuffer());
+const res = { ep: EP, cas: {} };
+try {
+  for (const cas of (q.get('cas') ?? 'gather').split(',')) {
+    const d = await (await fetch(FIX + `mini_${cas}.json`)).json();
+    const s = await ort.InferenceSession.create(d.modele, { executionProviders: EP === 'webgpu' ? ['webgpu'] : ['wasm'],
+                                                       graphOptimizationLevel: q.get('opt') ?? 'all',
+                                                       enableMemPattern: q.get('mem') !== '0', enableCpuMemArena: q.get('mem') !== '0' });
+    const feed = {};
+    for (const [k, m] of Object.entries(d.entrees)) feed[k] = new ort.Tensor(m.dtype, await lit(m), m.shape);
+    const out = await s.run(feed);
+    res.cas[cas] = {};
+    for (const [k, m] of Object.entries(d.sorties)) {
+      const ref = await lit(m), v = out[k].data;
+      let max = 0;
+      for (let i = 0; i < ref.length; i++) max = Math.max(max, Math.abs(Number(v[i]) - Number(ref[i])));
+      res.cas[cas][k] = { max: +max.toPrecision(3), debut: Array.from(v.slice(0, 3), Number),
+                          ...(q.get('tout') ? { tout: Array.from(v, Number) } : {}),
+                          debut_python: Array.from(ref.slice(0, 3), Number) };
+    }
+  }
+} catch (e) { res.erreur = String(e && e.stack || e); }
+document.getElementById('journal').textContent = JSON.stringify(res, null, 1);
+window.__resultat = res;
+</script>
+</body>
+</html>

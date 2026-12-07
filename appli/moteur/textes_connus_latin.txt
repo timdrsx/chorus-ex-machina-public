@@ -1,0 +1,94 @@
+# Textes liturgiques latins du domaine public (ordinaire de la messe, prières, hymnes, antiennes, versets de
+# psaumes de la Vulgate). Un passage par ligne ; les lignes commençant par « # » sont des commentaires.
+# Sert à place_paroles / texte_connu : une ligne de paroles lue sur un scan qui ressemble nettement à un passage
+# est corrigée lettre à lettre d'après lui.
+Kyrie eleison. Christe eleison. Kyrie eleison.
+Kyrie eleison, Christe eleison, Kyrie eleison.
+Gloria in excelsis Deo et in terra pax hominibus bonae voluntatis. Laudamus te, benedicimus te, adoramus te, glorificamus te, gratias agimus tibi propter magnam gloriam tuam, Domine Deus, Rex caelestis, Deus Pater omnipotens. Domine Fili unigenite, Iesu Christe, Domine Deus, Agnus Dei, Filius Patris, qui tollis peccata mundi, miserere nobis; qui tollis peccata mundi, suscipe deprecationem nostram. Qui sedes ad dexteram Patris, miserere nobis. Quoniam tu solus Sanctus, tu solus Dominus, tu solus Altissimus, Iesu Christe, cum Sancto Spiritu in gloria Dei Patris. Amen.
+Credo in unum Deum, Patrem omnipotentem, factorem caeli et terrae, visibilium omnium et invisibilium. Et in unum Dominum Iesum Christum, Filium Dei unigenitum, et ex Patre natum ante omnia saecula. Deum de Deo, lumen de lumine, Deum verum de Deo vero, genitum, non factum, consubstantialem Patri, per quem omnia facta sunt. Qui propter nos homines et propter nostram salutem descendit de caelis. Et incarnatus est de Spiritu Sancto ex Maria Virgine, et homo factus est. Crucifixus etiam pro nobis sub Pontio Pilato, passus et sepultus est, et resurrexit tertia die, secundum Scripturas, et ascendit in caelum, sedet ad dexteram Patris. Et iterum venturus est cum gloria, iudicare vivos et mortuos, cuius regni non erit finis. Et in Spiritum Sanctum, Dominum et vivificantem, qui ex Patre Filioque procedit. Qui cum Patre et Filio simul adoratur et conglorificatur, qui locutus est per prophetas. Et unam, sanctam, catholicam et apostolicam Ecclesiam. Confiteor unum baptisma in remissionem peccatorum. Et exspecto resurrectionem mortuorum, et vitam venturi saeculi. Amen.
+Credo in Deum Patrem omnipotentem, Creatorem caeli et terrae, et in Iesum Christum, Filium eius unicum, Dominum nostrum, qui conceptus est de Spiritu Sancto, natus ex Maria Virgine, passus sub Pontio Pilato, crucifixus, mortuus, et sepultus, descendit ad inferos, tertia die resurrexit a mortuis, ascendit ad caelos, sedet ad dexteram Dei Patris omnipotentis, inde venturus est iudicare vivos et mortuos. Credo in Spiritum Sanctum, sanctam Ecclesiam catholicam, sanctorum communionem, remissionem peccatorum, carnis resurrectionem, vitam aeternam. Amen.
+Sanctus, Sanctus, Sanctus Dominus Deus Sabaoth. Pleni sunt caeli et terra gloria tua. Hosanna in excelsis. Benedictus qui venit in nomine Domini. Hosanna in excelsis.
+Agnus Dei, qui tollis peccata mundi, miserere nobis. Agnus Dei, qui tollis peccata mundi, miserere nobis. Agnus Dei, qui tollis peccata mundi, dona nobis pacem.
+Agnus Dei, qui tollis peccata mundi, dona eis requiem. Agnus Dei, qui tollis peccata mundi, dona eis requiem sempiternam.
+Pater noster, qui es in caelis, sanctificetur nomen tuum. Adveniat regnum tuum. Fiat voluntas tua, sicut in caelo et in terra. Panem nostrum quotidianum da nobis hodie, et dimitte nobis debita nostra, sicut et nos dimittimus debitoribus nostris. Et ne nos inducas in tentationem, sed libera nos a malo. Amen.
+Ave Maria, gratia plena, Dominus tecum. Benedicta tu in mulieribus, et benedictus fructus ventris tui, Iesus. Sancta Maria, Mater Dei, ora pro nobis peccatoribus, nunc et in hora mortis nostrae. Amen.
+Salve, Regina, mater misericordiae, vita, dulcedo, et spes nostra, salve. Ad te clamamus exsules filii Hevae. Ad te suspiramus, gementes et flentes in hac lacrimarum valle. Eia ergo, advocata nostra, illos tuos misericordes oculos ad nos converte. Et Iesum, benedictum fructum ventris tui, nobis post hoc exsilium ostende. O clemens, o pia, o dulcis Virgo Maria.
+Regina caeli, laetare, alleluia. Quia quem meruisti portare, alleluia. Resurrexit, sicut dixit, alleluia. Ora pro nobis Deum, alleluia.
+Ave Regina caelorum, ave Domina angelorum, salve radix, salve porta, ex qua mundo lux est orta. Gaude Virgo gloriosa, super omnes speciosa, vale, o valde decora, et pro nobis Christum exora.
+Alma Redemptoris Mater, quae pervia caeli porta manes, et stella maris, succurre cadenti, surgere qui curat, populo. Tu quae genuisti, natura mirante, tuum sanctum Genitorem, Virgo prius ac posterius, Gabrielis ab ore sumens illud Ave, peccatorum miserere.
+Sub tuum praesidium confugimus, sancta Dei Genetrix. Nostras deprecationes ne despicias in necessitatibus, sed a periculis cunctis libera nos semper, Virgo gloriosa et benedicta.
+Magnificat anima mea Dominum, et exsultavit spiritus meus in Deo salutari meo, quia respexit humilitatem ancillae suae. Ecce enim ex hoc beatam me dicent omnes generationes, quia fecit mihi magna qui potens est, et sanctum nomen eius, et misericordia eius a progenie in progenies timentibus eum. Fecit potentiam in brachio suo, dispersit superbos mente cordis sui, deposuit potentes de sede et exaltavit humiles, esurientes implevit bonis et divites dimisit inanes. Suscepit Israel puerum suum, recordatus misericordiae suae, sicut locutus est ad patres nostros, Abraham et semini eius in saecula.
+Benedictus Dominus Deus Israel, quia visitavit et fecit redemptionem plebi suae, et erexit cornu salutis nobis in domo David pueri sui.
+Nunc dimittis servum tuum, Domine, secundum verbum tuum in pace, quia viderunt oculi mei salutare tuum, quod parasti ante faciem omnium populorum, lumen ad revelationem gentium, et gloriam plebis tuae Israel.
+Gloria Patri, et Filio, et Spiritui Sancto. Sicut erat in principio, et nunc, et semper, et in saecula saeculorum. Amen.
+Ave verum corpus natum de Maria Virgine, vere passum, immolatum in cruce pro homine, cuius latus perforatum fluxit aqua et sanguine, esto nobis praegustatum in mortis examine. O Iesu dulcis, o Iesu pie, o Iesu fili Mariae.
+Tantum ergo sacramentum veneremur cernui, et antiquum documentum novo cedat ritui, praestet fides supplementum sensuum defectui. Genitori Genitoque laus et iubilatio, salus, honor, virtus quoque sit et benedictio, procedenti ab utroque compar sit laudatio. Amen.
+Pange lingua gloriosi corporis mysterium, sanguinisque pretiosi, quem in mundi pretium fructus ventris generosi Rex effudit gentium.
+O salutaris hostia, quae caeli pandis ostium, bella premunt hostilia, da robur, fer auxilium.
+Panis angelicus fit panis hominum, dat panis caelicus figuris terminum. O res mirabilis, manducat Dominum pauper, servus et humilis.
+Ave maris stella, Dei mater alma, atque semper virgo, felix caeli porta.
+Adoro te devote, latens Deitas, quae sub his figuris vere latitas. Tibi se cor meum totum subicit, quia te contemplans totum deficit.
+Ubi caritas et amor, Deus ibi est. Congregavit nos in unum Christi amor. Exsultemus et in ipso iucundemur. Timeamus et amemus Deum vivum. Et ex corde diligamus nos sincero.
+Ubi caritas et amor, ubi caritas, Deus ibi est.
+Veni Creator Spiritus, mentes tuorum visita, imple superna gratia, quae tu creasti pectora. Qui diceris Paraclitus, altissimi donum Dei, fons vivus, ignis, caritas, et spiritalis unctio.
+Veni Sancte Spiritus, et emitte caelitus lucis tuae radium. Veni pater pauperum, veni dator munerum, veni lumen cordium.
+Veni Sancte Spiritus, tui amoris ignem accende.
+Veni, veni Emmanuel, captivum solve Israel, qui gemit in exsilio, privatus Dei Filio. Gaude, gaude, Emmanuel nascetur pro te, Israel.
+Rorate caeli desuper, et nubes pluant iustum.
+Adeste fideles, laeti triumphantes, venite, venite in Bethlehem. Natum videte Regem angelorum. Venite adoremus, venite adoremus, venite adoremus Dominum.
+Gloria in excelsis Deo. Gloria, gloria in excelsis Deo.
+Hosanna filio David, benedictus qui venit in nomine Domini. Hosanna in excelsis.
+Adoramus te, Christe, et benedicimus tibi, quia per sanctam crucem tuam redemisti mundum.
+Adoramus te, Domine.
+Christus factus est pro nobis oboediens usque ad mortem, mortem autem crucis. Propter quod et Deus exaltavit illum, et dedit illi nomen, quod est super omne nomen.
+Stabat mater dolorosa iuxta crucem lacrimosa, dum pendebat Filius. Cuius animam gementem, contristatam et dolentem pertransivit gladius.
+Victimae paschali laudes immolent Christiani. Agnus redemit oves, Christus innocens Patri reconciliavit peccatores.
+Haec dies quam fecit Dominus, exsultemus et laetemur in ea.
+Christus vincit, Christus regnat, Christus imperat.
+Te Deum laudamus, te Dominum confitemur. Te aeternum Patrem omnis terra veneratur. Tibi omnes angeli, tibi caeli et universae potestates, tibi Cherubim et Seraphim incessabili voce proclamant: Sanctus, Sanctus, Sanctus Dominus Deus Sabaoth. Pleni sunt caeli et terra maiestatis gloriae tuae.
+Requiem aeternam dona eis, Domine, et lux perpetua luceat eis. Te decet hymnus, Deus, in Sion, et tibi reddetur votum in Ierusalem. Exaudi orationem meam, ad te omnis caro veniet.
+Lux aeterna luceat eis, Domine, cum sanctis tuis in aeternum, quia pius es.
+Pie Iesu Domine, dona eis requiem, dona eis requiem sempiternam.
+In paradisum deducant te angeli, in tuo adventu suscipiant te martyres, et perducant te in civitatem sanctam Ierusalem.
+Libera me, Domine, de morte aeterna, in die illa tremenda, quando caeli movendi sunt et terra, dum veneris iudicare saeculum per ignem.
+Dies irae, dies illa, solvet saeclum in favilla, teste David cum Sibylla. Quantus tremor est futurus, quando iudex est venturus, cuncta stricte discussurus.
+Iubilate Deo omnis terra, servite Domino in laetitia. Introite in conspectu eius in exsultatione. Scitote quoniam Dominus ipse est Deus, ipse fecit nos, et non ipsi nos, populus eius et oves pascuae eius.
+Iubilate Deo, iubilate Deo, alleluia.
+Laudate Dominum omnes gentes, laudate eum omnes populi. Quoniam confirmata est super nos misericordia eius, et veritas Domini manet in aeternum.
+Laudate omnes gentes, laudate Dominum.
+Misericordias Domini in aeternum cantabo.
+Confitemini Domino quoniam bonus, quoniam in saeculum misericordia eius.
+Bonum est confidere in Domino, bonum sperare in Domino.
+In manus tuas, Pater, commendo spiritum meum.
+Benedictus qui venit in nomine Domini.
+Dominus regit me, et nihil mihi deerit. In loco pascuae ibi me collocavit. Super aquam refectionis educavit me, animam meam convertit.
+Miserere mei, Deus, secundum magnam misericordiam tuam. Et secundum multitudinem miserationum tuarum, dele iniquitatem meam.
+De profundis clamavi ad te, Domine. Domine, exaudi vocem meam. Fiant aures tuae intendentes in vocem deprecationis meae.
+Ecce quam bonum et quam iucundum habitare fratres in unum.
+Cantate Domino canticum novum, cantate Domino omnis terra.
+Laudate Dominum de caelis, laudate eum in excelsis. Laudate eum omnes angeli eius, laudate eum omnes virtutes eius.
+Laudate Dominum in sanctis eius, laudate eum in firmamento virtutis eius. Omnis spiritus laudet Dominum. Alleluia.
+Laetatus sum in his quae dicta sunt mihi, in domum Domini ibimus.
+Exsultate iusti in Domino, rectos decet collaudatio.
+Sicut cervus desiderat ad fontes aquarum, ita desiderat anima mea ad te, Deus.
+Ostende nobis, Domine, misericordiam tuam, et salutare tuum da nobis.
+Da pacem, Domine, in diebus nostris.
+Dona nobis pacem.
+Alleluia, alleluia, alleluia.
+Amen, amen, amen.
+O sacrum convivium, in quo Christus sumitur, recolitur memoria passionis eius, mens impletur gratia, et futurae gloriae nobis pignus datur.
+Ecce panis angelorum, factus cibus viatorum, vere panis filiorum, non mittendus canibus.
+Anima Christi, sanctifica me. Corpus Christi, salva me. Sanguis Christi, inebria me. Aqua lateris Christi, lava me.
+Vexilla regis prodeunt, fulget crucis mysterium.
+Attende Domine, et miserere, quia peccavimus tibi.
+Parce Domine, parce populo tuo, ne in aeternum irascaris nobis.
+Puer natus in Bethlehem, unde gaudet Ierusalem.
+Resonet in laudibus cum iucundis plausibus Sion cum fidelibus. Apparuit quem genuit Maria.
+In dulci iubilo nunc singet und seid froh.
+Angelus Domini nuntiavit Mariae, et concepit de Spiritu Sancto.
+Ecce ancilla Domini, fiat mihi secundum verbum tuum.
+Et Verbum caro factum est, et habitavit in nobis.
+Regina caeli laetare alleluia, quia quem meruisti portare alleluia, resurrexit sicut dixit alleluia, ora pro nobis Deum alleluia.
+Tota pulchra es, Maria, et macula originalis non est in te.
+Inviolata, integra et casta es Maria, quae es effecta fulgida caeli porta.
+Salve mater misericordiae, mater Dei et mater veniae, mater spei et mater gratiae, mater plena sanctae laetitiae, o Maria.

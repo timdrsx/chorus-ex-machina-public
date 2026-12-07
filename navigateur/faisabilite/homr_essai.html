@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Chorus ex machina — essai homr</title></head>
+<body>
+<pre id="journal">Essai homr (onnxruntime-web)…</pre>
+<script type="module">
+// Rejoue les entrées de fixture_homr.py : mêmes sorties qu'en Python ? Combien de temps ?
+// ?ep=wasm|webgpu&fils=4&dec=wasm|webgpu&optdec=all|basic : EP et optimisation du décodeur (en WebGPU, la fusion
+// SkipLayerNormalization du niveau « all » casse le décodeur : « Skip must have the same hidden size as input »)
+import * as ort from '/node_modules/onnxruntime-web/dist/ort.all.min.mjs';
+
+const q = new URLSearchParams(location.search);
+const EP = q.get('ep') ?? 'wasm';
+ort.env.wasm.numThreads = Number(q.get('fils') ?? 4);
+ort.env.wasm.wasmPaths = '/node_modules/onnxruntime-web/dist/';
+const FIX = '/livraisons/fixtures/homr/';
+const journal = document.getElementById('journal');
+const dit = (s) => { journal.textContent += '\n' + s; console.log(s); };
+const TYPES = { float32: Float32Array, int64: BigInt64Array };
+const tableau = async (nom, m) => new ort.Tensor(m.dtype, new TYPES[m.dtype](await (await fetch(FIX + nom + '.bin')).arrayBuffer()), m.shape);
+const ecart = (a, b) => { let m = 0; for (let i = 0; i < a.length; i++) m = Math.max(m, Math.abs(a[i] - b[i])); return +m.toFixed(6); };
+const session = (url, ep = EP, opt = 'all') => ort.InferenceSession.create(url, {
+  executionProviders: ep === 'webgpu' ? ['webgpu', 'wasm'] : ['wasm'], graphOptimizationLevel: opt });
+const DEC = q.get('dec') ?? EP, OPTDEC = q.get('optdec') ?? 'all';
+const res = { ep: EP, fils: ort.env.wasm.numThreads, decodeur: `${DEC}/${OPTDEC}` };
+try {
+  const man = await (await fetch(FIX + 'manifeste.json')).json();
+  let t = performance.now();
+  const seg = await session(man.segnet);
+  res.segnet_chargement_s = +((performance.now() - t) / 1000).toFixed(2);
+  const xs = await tableau('segnet_in', man.segnet_in), ys = await tableau('segnet_out', man.segnet_out);
+  await seg.run({ input: xs });  // échauffement
+  t = performance.now();
+  const y = (await seg.run({ input: xs })).output;
+  res.segnet_s_par_carreau = +((performance.now() - t) / 4000).toFixed(3);
+  res.segnet_ecart_max = ecart(y.data, ys.data);
+  const enc = await session(man.encodeur);
+  const xe = await tableau('encodeur_in', man.encodeur_in), ye = await tableau('encodeur_out', man.encodeur_out);
+  await enc.run({ input: xe });
+  t = performance.now();
+  const ctx = (await enc.run({ input: xe })).output;
+  res.encodeur_s = +((performance.now() - t) / 1000).toFixed(3);
+  res.encodeur_ecart_max = ecart(ctx.data, ye.data);
+  const dec = await session(man.decodeur, DEC, OPTDEC);
+  let cache = Array.from({ length: 32 }, () => new ort.Tensor('float32', new Float32Array(0), [1, 8, 0, 64]));
+  const tok = (v) => new ort.Tensor('int64', BigInt64Array.from([BigInt(v)]), [1, 1]);
+  let cur = { rhythms: 1, pitchs: 0, lifts: 0, articulations: 0, slurs: 0 };
+  const ctx1 = new ort.Tensor('float32', ctx.data.slice(0, 512), [1, 1, 512]);
+  let memes = 0;
+  t = performance.now();
+  for (let step = 0; step < man.decodeur_pas.length; step++) {
+    const feed = { context: step === 0 ? ctx : ctx1, cache_len: new ort.Tensor('int64', BigInt64Array.from([BigInt(step)]), [1]) };
+    for (const [k, v] of Object.entries(cur)) feed[k] = tok(v);
+    cache.forEach((c, i) => { feed['cache_in' + i] = c; });
+    const out = await dec.run(feed);
+    const noms = ['out_rhythms', 'out_pitchs', 'out_lifts', 'out_positions', 'out_articulations', 'out_slurs'];
+    const choix = noms.map((n) => { const d = out[n].data; let b = 0; for (let i = 1; i < d.length; i++) if (d[i] > d[b]) b = i; return b; });
+    if (JSON.stringify(choix) === JSON.stringify(man.decodeur_pas[step])) memes++;
+    cache = Array.from({ length: 32 }, (_, i) => out['cache_out' + i]);
+    cur = { rhythms: choix[0], pitchs: choix[1], lifts: choix[2], articulations: choix[4], slurs: choix[5] };
+  }
+  res.decodeur_s_par_pas = +((performance.now() - t) / 1000 / man.decodeur_pas.length).toFixed(4);
+  res.decodeur_pas_identiques = `${memes}/${man.decodeur_pas.length}`;
+  res.python = { segnet_s_par_carreau: man.segnet_python_s, encodeur_s: man.encodeur_python_s, decodeur_s_par_pas: man.decodeur_python_s_par_pas };
+} catch (e) { res.erreur = String(e && e.stack || e); }
+dit(JSON.stringify(res));
+window.__resultat = res;
+</script>
+</body>
+</html>

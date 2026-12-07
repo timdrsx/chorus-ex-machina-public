@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Chorus ex machina</title>
+  <link rel="icon" href="/appli/web/icone.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/appli/web/style.css">
+  <style>
+    .proto { font-size: .8rem; color: var(--doux); border: 1px solid var(--ligne); border-radius: 99px; padding: .15rem .6rem; }
+    #etat { white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <header class="barre">
+    <a class="logo" href="./"><svg class="logo-symbole" viewBox="495 90 1015 490" fill="currentColor" stroke-linejoin="round" stroke-width="16" aria-hidden="true"><path stroke="#FCA311" fill="#FCA311" d="M505 207.5 L1030 201 A9 9 0 0 1 1030 219 L505 212.5 A2.5 2.5 0 0 1 505 207.5 Z"/><path stroke="#FCA311" fill="#FCA311" d="M505 269.5 L1128 263 A9 9 0 0 1 1128 281 L505 274.5 A2.5 2.5 0 0 1 505 269.5 Z"/><path stroke="currentColor" d="M505 332.5 L1150 327 Q1190 325 1206 290 L1206 380 Q1190 345 1150 343 L505 337.5 A2.5 2.5 0 0 1 505 332.5 Z"/><path stroke="currentColor" d="M505 394.5 L1128 388 A9 9 0 0 1 1128 406 L505 399.5 A2.5 2.5 0 0 1 505 394.5 Z"/><path stroke="currentColor" d="M505 455.5 L1030 449 A9 9 0 0 1 1030 467 L505 460.5 A2.5 2.5 0 0 1 505 455.5 Z"/><path stroke="currentColor" d="M1200 240 Q1280 335 1200 430 Q1236 335 1200 240 Z"/><path style="fill:var(--logo-bleu);stroke:var(--logo-bleu)" d="M1245 195 Q1365 335 1245 475 Q1325 335 1245 195 Z"/><path style="fill:var(--logo-bleu);stroke:var(--logo-bleu)" d="M1290 150 Q1440 335 1290 520 Q1396 335 1290 150 Z"/><path stroke="#FCA311" fill="#FCA311" d="M1330 100 Q1540 335 1330 570 Q1490 335 1330 100 Z"/><path stroke="#FF5A4E" fill="#FF5A4E" d="M1450 190 Q1544 335 1450 480 Q1506 335 1450 190 Z"/></svg><span>Chorus <em>ex machina</em></span></a>
+    <span class="proto">prototype : tout le calcul dans ce navigateur</span>
+  </header>
+  <main>
+    <section class="carte">
+      <h2>Pistes chantées</h2>
+      <p class="doux petit">Choisis un PDF numérique (Finale, MuseScore, Dorico, Sibelius, LilyPond…), un MusicXML ou un projet
+        déjà lu par l'appli (dossier avec <code>etat.json</code> et <code>partition.pkl</code>). Lecture, phonèmes,
+        voix et mixage sont calculés sur cet ordinateur : rien n'est envoyé. Le premier passage télécharge Python et
+        les voix (environ 250 Mo) ; ils restent ensuite dans le navigateur. Les scans et les fichiers MuseScore (.mscz) se lisent avec l'appli locale.</p>
+      <div class="ligne-champs">
+        <label class="champ"><span>PDF numérique ou MusicXML</span><input id="partition" type="file" accept=".pdf,.musicxml,.xml,.mxl"></label>
+        <label class="champ"><span>ou un projet du dossier d'essai</span><select id="projet"></select></label>
+        <label class="champ"><span>ou un dossier de projet</span><input id="dossier" type="file" webkitdirectory></label>
+        <label class="champ"><span>Calcul</span>
+          <select id="ep"><option value="webgpu">carte graphique (WebGPU)</option><option value="wasm">processeur seul (WASM)</option></select></label>
+      </div>
+      <div class="actions"><button id="chanter" class="principal">Chanter</button><span id="etat" class="doux petit"></span></div>
+      <div id="lignes"></div>
+    </section>
+    <section class="carte" id="resultats" hidden>
+      <h2>Pistes</h2>
+      <div id="pistes"></div>
+    </section>
+  </main>
+  <script type="module" src="index.mjs"></script>
+</body>
+</html>

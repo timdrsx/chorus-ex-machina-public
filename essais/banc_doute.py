@@ -373,7 +373,7 @@ def mesure(jeu, opts):
     fausses = sum(1 for x in lignes if x[2])
     c = courbe(lignes, score)
     e = rappel_a_effort(lignes, score)
-    seuil = doute.SEUIL
+    seuil = doute.SEUIL_HOMR if jeu.endswith("-homr") else doute.SEUIL
     sig = [x for x in lignes if score(x) >= seuil]
     vp = sum(1 for x in sig if x[2])
     print(f'{jeu} : {len(res)} pages, {len(lignes)} mesures de portée, {fausses} fausses ({fausses / len(lignes):.1%}), '

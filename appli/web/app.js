@@ -254,6 +254,7 @@ async function vueVerif() {
       <span class="doux petit">${nCouplets} couplets écrits sous les notes.${(P.passages_couplets || []).length ? ' Reprendre = seul le passage où les couplets sont écrits est rechanté, le reste (refrain) une fois.' : ''} Enchaîner = toute la pièce est chantée une fois par couplet.</span></div>` : ''}
     ${al.length ? `<div class="carte"><h2>Points à vérifier</h2>
       <details ${al.length <= 6 ? 'open' : ''}><summary>${al.length} remarque${al.length > 1 ? 's' : ''} de la lecture</summary>
+      <p class="doux petit" style="margin:.3rem 0">Ces mesures sont aussi montrées dans l'éditeur, avec les mesures douteuses.</p>
       <ul>${al.map(a => `<li>${a.mesure ? `<b>Mesure ${esc(a.mesure)}</b>` : ''}${a.portee != null && P.portees[a.portee] ? ` · ${esc(P.portees[a.portee].nom)}` : ''} ${esc(a.texte)}</li>`).join('')}</ul></details></div>` : ''}
     <div class="carte">
       <h2>Pupitres et divisions</h2>
@@ -453,6 +454,42 @@ function sansRedites(d) {
   }
 }
 
+// partition affichée dans l'éditeur : les silences cachés de la lecture sont montrés (en gris, pour pouvoir les
+// retirer) ; avec un couplet choisi, seules ses paroles sont écrites (les autres se superposeraient)
+// portées nommées par leurs pupitres (« Soprano / Alto ») au lieu du nom lu (« Voice », « Portée 1 »)
+function nomsPupitres(xml) {
+  const d = new DOMParser().parseFromString(xml, 'application/xml');
+  [...d.querySelectorAll('part-list > score-part')].forEach((sp, pi) => {
+    const n = sp.querySelector(':scope > part-name');
+    if (n) n.textContent = nomPartie(pi);
+  });
+  return new XMLSerializer().serializeToString(d);
+}
+
+function pourEditeur(xml, couplet) {
+  const d = new DOMParser().parseFromString(xml, 'application/xml');
+  for (const n of d.querySelectorAll('note[print-object="no"]')) if (n.querySelector(':scope > rest')) n.removeAttribute('print-object');
+  if (couplet && couplet !== 'tous') for (const ly of d.querySelectorAll('note > lyric')) if ((ly.getAttribute('number') || '1') !== couplet) ly.remove();
+  return new XMLSerializer().serializeToString(d);
+}
+
+// couplets écrits sous les notes ; choix retenu par partition (au-delà de deux, un seul à la fois par défaut)
+function coupletsLus() {
+  const c = new Set();
+  for (const l of ed.index.portees) for (const x of l) for (const k of Object.keys(x.paroles)) c.add(k);
+  return [...c].sort((a, b) => (+a - +b) || a.localeCompare(b));
+}
+
+function majCoupletVu() {
+  const el = $('#ed-couplet-l'); if (!el) return;
+  const cs = coupletsLus();
+  el.hidden = cs.length < 2;
+  if (ed.coupletVu == null) ed.coupletVu = cs.length > 2 ? cs[0] : 'tous';
+  if (ed.coupletVu !== 'tous' && !cs.includes(ed.coupletVu)) ed.coupletVu = 'tous';
+  $('#ed-couplet').innerHTML = `<option value="tous" ${ed.coupletVu === 'tous' ? 'selected' : ''}>tous les couplets</option>`
+    + cs.map(c => `<option value="${esc(c)}" ${c === ed.coupletVu ? 'selected' : ''}>couplet ${esc(c)}</option>`).join('');
+}
+
 function sansParties(xml, cachees) {
   // retire des parties (et leur entrée dans la liste des parties) avant l'affichage
   const d = new DOMParser().parseFromString(xml, 'application/xml');
@@ -553,8 +590,9 @@ async function vueCorrection() {
       <button class="mini" id="ed-paroles" title="Corriger les paroles d'un passage, tous ses couplets, et les copier vers d'autres voix (P)">✎ Paroles…</button>
       <details class="at-aide"><summary>Raccourcis</summary><div class="at-aide-corps">
         <p><b>Choisir</b> : clique une note (ou tout près). <kbd>←</kbd> <kbd>→</kbd> note voisine.</p>
-        <p><b>Hauteur</b> : glisse la note vers le haut ou le bas, ou <kbd>↑</kbd> <kbd>↓</kbd> ; <kbd>Ctrl</kbd>+<kbd>↑</kbd> <kbd>↓</kbd> octave.</p>
-        <p><b>Durée</b> : <kbd>7</kbd> ronde, <kbd>6</kbd> blanche, <kbd>5</kbd> noire, <kbd>4</kbd> croche, <kbd>3</kbd> double, <kbd>.</kbd> point.</p>
+        <p><b>Plus aigu, plus grave</b> : glisse la note vers le haut ou le bas, ou <kbd>↑</kbd> <kbd>↓</kbd> ; <kbd>Ctrl</kbd>+<kbd>↑</kbd> <kbd>↓</kbd> une octave.</p>
+        <p><b>Durée</b> : <kbd>7</kbd> ronde (4 temps), <kbd>6</kbd> blanche (2), <kbd>5</kbd> noire (1), <kbd>4</kbd> croche (½), <kbd>3</kbd> double croche (¼), <kbd>.</kbd> pointée.</p>
+        <p><b>Note tenue pendant les suivantes</b> (lue avant elles au lieu d'en même temps) : <kbd>V</kbd>.</p>
         <p><b>Ajouter</b> : <kbd>N</kbd> après, <kbd>I</kbd> avant, <kbd>Maj</kbd>+<kbd>N</kbd> dans l'accord. La nouvelle note reprend la hauteur et la durée : change-les ensuite.</p>
         <p><b>Retirer</b> : <kbd>Suppr</kbd> ; <kbd>0</kbd> note ↔ silence ; <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule.</p>
         <p><b>Autres</b> : <kbd>+</kbd> liaison, <kbd>L</kbd> paroles de la note, <kbd>P</kbd> paroles du passage, <kbd>Espace</kbd> écouter d'ici, <kbd>D</kbd> mesure douteuse suivante, <kbd>J</kbd> juste, <kbd>M</kbd> écouter la mesure, <kbd>Échap</kbd> désélectionner.</p>
@@ -562,6 +600,7 @@ async function vueCorrection() {
       <span class="espace"></span>
       ${pages ? '<label class="case"><input type="checkbox" id="ed-lie" checked>Défilement lié</label>' : ''}
       <label class="case" id="ed-acc-l" hidden><input type="checkbox" id="ed-acc">Accompagnement</label>
+      <label id="ed-couplet-l" hidden title="Paroles écrites sur la partition lue : un couplet à la fois se lit mieux">Paroles <select id="ed-couplet"></select></label>
       <span class="at-vue" role="group" title="Relecture : seulement l'extrait du scan et la mesure lue, en grand, à côté des outils. Partition : l'original et la lecture entiers.">Vue
         <button class="mini ${vueRelecture() ? 'actif' : ''}" id="ed-vue-r">Relecture</button><button class="mini ${vueRelecture() ? '' : 'actif'}" id="ed-vue-p">Partition</button></span>
       <label title="Taille de la partition lue">Taille <input type="range" class="at-zoom" id="ed-zoom" min="25" max="60" value="${+preference('zoom', '38') || 38}"></label>
@@ -620,7 +659,7 @@ async function vueCorrection() {
   surRedimension();
   try { ed.index = await api.get(`/api/projets/${P.id}/edition/index`); }
   catch (e) { $('#v-lu').innerHTML = blocErreur(e.message, e.detail); return; }
-  if (ed.seuil == null) ed.seuil = ed.index.seuil;
+  if (ed.seuil == null || !(ed.index.niveaux || [ed.seuil]).includes(ed.seuil)) ed.seuil = ed.index.seuil;
   // place de chaque mesure sur les pages du scan (extrait montré à côté de la mesure choisie)
   if (pages) api.get(`/api/projets/${P.id}/edition/places`).then(r => { ed.places = r; panneauDoute(); }).catch(() => {});
   // portées non chantées (accompagnement) : masquées, sauf si on demande à les voir ; seulement quand les
@@ -632,6 +671,9 @@ async function vueCorrection() {
     $('#ed-acc').onchange = () => dessineLu(true);
   } else ed.cachees = new Set();
   indexe();
+  ed.coupletVu = null;
+  majCoupletVu();
+  $('#ed-couplet').onchange = e => { ed.coupletVu = e.target.value; if (e.target.value !== 'tous') ed.couplet = e.target.value; ed.svgMesure = null; dessineLu(true); palette(); };
   await dessineLu();
   lieDefilement();
   document.onkeydown = raccourcis;
@@ -646,7 +688,9 @@ function indexe() {
 }
 
 // --- mesures douteuses (moteur/doute.py) : surlignées, parcourues une à une, avec l'extrait du scan à côté ---------
-const NIVEAUX = [[0.5, 'les plus douteuses'], [0.3, 'les douteuses'], [0.15, 'toutes les suspectes']];
+const NOMS_NIVEAUX = ['les plus douteuses', 'les douteuses', 'toutes les suspectes'];
+// niveaux du repérage : donnés par le moteur (un scan lu par homr seul a ses propres seuils, doute.niveaux_de)
+const niveaux = () => (ed.index?.niveaux || [0.5, 0.3, 0.15]).map((s, k) => [s, NOMS_NIVEAUX[k]]);
 
 // parties affichées (l'accompagnement peut être masqué)
 function partiesVues() {
@@ -657,7 +701,28 @@ function partiesVues() {
 // doutes des parties affichées, au-dessus du seuil choisi (les mesures marquées justes n'y sont plus)
 function doutesVus() {
   const vues = partiesVues();
-  return (ed.index.doutes || []).filter(d => d.indice >= ed.seuil && vues[d.part]);
+  return [...(ed.index.doutes || []).filter(d => d.indice >= ed.seuil && vues[d.part]), ...alertesVues(vues)];
+}
+
+// remarques de la lecture (« Points à vérifier » de la page) sur une mesure : montrées comme mesures douteuses,
+// tant que la mesure n'est pas marquée juste et que la remarque tient (compte des temps faux, s'il en parle)
+function alertesVues(vues) {
+  const al = etat.P.alertes || [];
+  if (!al.length) return [];
+  const rang = new Map(listeMesures().map(([m, n]) => [String(n), m]));
+  const justes = new Set(ed.index.justes || []), deja = new Set((ed.index.doutes || []).filter(d => d.indice >= ed.seuil).map(d => `${d.part}-${d.rang}`));
+  const out = [];
+  for (const a of al) {
+    const mi = rang.get(String(a.mesure ?? ''));
+    if (mi == null) continue;
+    const pi = a.portee != null && vues[a.portee] ? a.portee : vues.indexOf(true);
+    if (pi < 0 || justes.has(`${pi}-${mi}`) || deja.has(`${pi}-${mi}`)) continue;
+    // une remarque sur le nombre de temps ne tient plus quand toutes les voix tombent juste
+    if (/temps|dur[ée]e|mesure/i.test(a.texte || '') && comptes(pi, mi).length && comptes(pi, mi).every(x => !x.ecart)) continue;
+    out.push({ rang: mi, part: pi, staff: 1, indice: 1, raisons: [a.texte], alerte: true });
+    deja.add(`${pi}-${mi}`);
+  }
+  return out;
 }
 
 // [[rang de mesure, [doutes]]] dans l'ordre de la partition
@@ -668,7 +733,14 @@ function mesuresDouteuses() {
 }
 
 const rangCourant = () => ed.mesure ? +ed.mesure.split('-')[1] : null;
-const nomPartie = pi => etat.P.portees[pi] ? etat.P.portees[pi].nom : `Portée ${pi + 1}`;
+// nom d'une portée : ses pupitres quand la structure les connaît (« Soprano / Alto »), sinon le nom lu
+const nomPartie = pi => {
+  const P = etat.P, st = ed.index && ed.index.portees.length === (P.structure || []).length ? P.structure.find(s => s.index === pi) : null;
+  const pus = st && st.chante !== false && st.pupitres;
+  const lu = P.portees[pi] ? P.portees[pi].nom : '';
+  if (pus && pus.length && (!lu || /^(voice|voix|portée|staff|part|piano|p\d|\d)/i.test(lu) || pus.length > 1)) return pus.map(x => x.nom).join(' / ');
+  return lu || `Portée ${pi + 1}`;
+};
 
 // la mesure affichée (Verovio garde l'identifiant de la première partie affichée)
 function gMesure(mi, racine = '#v-lu') {
@@ -700,7 +772,7 @@ function barreDoutes() {
     <button class="mini principal" id="d-suiv" ${ms.length ? '' : 'disabled'} title="Mesure douteuse suivante (D)">Suivante ▶</button>
     ${i >= 0 ? `<span class="doux">${i + 1} sur ${ms.length}</span>` : ''}
     <span class="espace"></span>
-    <label>Montrer <select id="d-niveau">${NIVEAUX.map(([s, t]) => `<option value="${s}" ${s === ed.seuil ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label>Montrer <select id="d-niveau">${niveaux().map(([s, t]) => `<option value="${s}" ${s === ed.seuil ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <span class="doux">D : suivante · J : juste · M : écouter la mesure</span></div>`;
   $('#d-prec').onclick = () => allerDoute(-1);
   $('#d-suiv').onclick = () => allerDoute(1);
@@ -753,7 +825,7 @@ function compteHtml(pi, mi) {
   const vs = comptes(pi, mi);
   const levee = mi === 0 || mi === (ed.index.comptes?.[pi] || []).length - 1;
   return vs.map(x => {
-    const v = vs.length > 1 ? `voix ${esc(x.voix)} ` : '';
+    const v = vs.length > 1 ? `${esc(nomVoix(pi, x.voix))} ` : '';
     if (!x.ecart) return `<span class="ok">${v}✓ ${temps(x.fin)}</span>`;
     if (x.ecart < 0 && levee) return `<span class="doux">${v}${temps(x.fin)} (levée ou fin)</span>`;
     return `<span class="erreur">${v}${temps(x.fin)} : ${x.ecart < 0 ? `il en manque ${temps(-x.ecart).replace(' temps', '')}` : `${temps(x.ecart)} de trop`}</span>`;
@@ -812,7 +884,7 @@ function panneauDoute() {
         ${us.length ? '<button class="mini principal" id="dp-juste" title="La mesure est juste : retirer le doute et passer à la suivante (J)">✓ Juste</button>' : ''}
         <button class="mini" id="dp-suiv" title="Mesure douteuse suivante (D)">Suivante ▶</button>
         ${detail ? '<button class="mini" id="dp-ferme" title="Fermer la mesure et revenir à la partition entière (Échap)">✕</button>' : ''}</div>
-      ${us.length ? `<ul class="dp-raisons">${us.map(d => `<li><b>${esc(nomPartie(d.part))}</b> : ${d.raisons.length ? d.raisons.map(esc).join(' ; ') : 'plusieurs petits signes'}</li>`).join('')}</ul>` : ''}
+      ${us.length ? `<ul class="dp-raisons">${us.map(d => `<li><b>${esc(nomPartie(d.part))}</b> : ${d.raisons.length ? d.raisons.map(r => esc(r.replace(/\bvoix (\d+)\b/g, (_, v) => nomVoix(d.part, v)))).join(' ; ') : 'plusieurs petits signes'}</li>`).join('')}</ul>` : ''}
       <div class="dp-comptes">${parts.map(pi => `<div><b>${esc(nomPartie(pi))}</b> ${compteHtml(pi, mi)}</div>`).join('')}</div>
       ${pl ? '' : `<p class="doux petit">${SCAN(etat.P) ? 'Pas d\'extrait du scan pour cette mesure : compare avec la page à gauche.' : ''}</p>`}
     </div>`;
@@ -895,7 +967,9 @@ async function dessineLu(garderPosition = true) {
   let xml;
   try {
     xml = await api.texte(`/api/projets/${etat.id}/edition.musicxml?v=${Date.now()}`);
+    xml = nomsPupitres(xml);
     if (ed.cachees?.size && !$('#ed-acc')?.checked) xml = sansParties(xml, ed.cachees);
+    xml = pourEditeur(xml, ed.coupletVu);
     ed.xmlAffiche = xml;
     // la mesure en grand d'abord : c'est elle qu'on regarde en corrigeant, et elle se dessine vite
     if (rangCourant() != null && $('#dp-lu')) await dessineMesure(rangCourant());
@@ -916,10 +990,11 @@ function marqueDans(racine) {
   for (const d of doutesVus()) {
     const g = gMesure(d.rang, racine);
     const st = g && staffRendu(g, d.part, d.staff);
-    if (st) st.classList.add('douteuse', ...(d.indice >= 0.5 ? ['doute-fort'] : []));
+    if (st) st.classList.add('douteuse', ...(d.indice >= (ed.index.niveaux?.[0] ?? 0.5) ? ['doute-fort'] : []));
   }
   const mi = rangCourant();
   if (mi != null) { const g = gMesure(mi, racine); if (g) g.classList.add('courante'); }
+  for (const l of ed.index?.portees || []) for (const x of l) if (x.cache) $(`${racine} [data-id="${CSS.escape(x.id)}"]`)?.classList.add('cache');
   const el = $(racine);
   if (!el) return;
   el.querySelectorAll(':scope > .anneau.sel').forEach(x => x.remove());
@@ -957,7 +1032,40 @@ function selectionne(id, defile = false) {
   montreSel(defile);
 }
 
-const FIGURES = [['whole', '𝅝', 'ronde', 7], ['half', '𝅗𝅥', 'blanche', 6], ['quarter', '♩', 'noire', 5], ['eighth', '♪', 'croche', 4], ['16th', '𝅘𝅥𝅯', 'double croche', 3], ['32nd', '𝅘𝅥𝅰', 'triple croche', 2]];
+// figures : type MusicXML, signe, nom, touche, durée en noires (« temps » comme dans le compte de la mesure)
+const FIGURES = [['whole', '𝅝', 'ronde', 7, 4], ['half', '𝅗𝅥', 'blanche', 6, 2], ['quarter', '♩', 'noire', 5, 1], ['eighth', '♪', 'croche', 4, 0.5], ['16th', '𝅘𝅥𝅯', 'double croche', 3, 0.25], ['32nd', '𝅘𝅥𝅰', 'triple croche', 2, 0.125]];
+const ALTERATIONS = { '-2': '𝄫', '-1': '♭', 0: '', 1: '♯', 2: '𝄪' };
+
+// « noire (1 temps) », « blanche pointée (3 temps) »
+function nomDuree(x) {
+  const f = FIGURES.find(f => f[0] === x.type);
+  if (!f) return x.nolet ? 'durée de n-olet' : 'durée inconnue';
+  const q = f[4] * (x.points === 1 ? 1.5 : x.points === 2 ? 1.75 : 1);
+  const nom = x.silence ? f[2].replace('ronde', 'pause').replace('blanche', 'demi-pause') : f[2];
+  return `${nom}${x.points === 1 ? ' pointée' : x.points === 2 ? ' double pointée' : ''}${x.nolet ? ' de triolet' : ''} (${temps(q)})`;
+}
+
+// texte d'une note pour un choriste : « Ré5 · noire (1 temps) », « Silence · demi-pause (2 temps) »
+function texteNote(x) {
+  if (x.silence) return `${x.cache ? 'Silence caché' : 'Silence'} · ${nomDuree(x)}`;
+  return `${NOMS_PAS[x.step] || '?'}${ALTERATIONS[x.alter || 0] || ''}${x.octave} · ${nomDuree(x)}`;
+}
+
+// nom d'une voix d'une portée : le pupitre quand la structure le dit (« Soprano »), sinon « Portée 1, voix 2 »
+function nomVoix(pi, v) {
+  const P = etat.P;
+  const vs = [...new Set((ed.index.portees[pi] || []).filter(x => !x.silence).map(x => x.voix))]
+    .sort((a, b) => (+a - +b) || String(a).localeCompare(String(b)));
+  const st = ed.index.portees.length === (P.structure || []).length ? P.structure.find(s => s.index === pi) : null;
+  const pus = st && st.chante !== false ? (st.pupitres || [{ nom: st.nom }]) : null;
+  const k = vs.indexOf(v);
+  if (pus && pus.length > 1 && vs.length > 1) {
+    if (k === 0) return pus[0].nom;
+    if (k === vs.length - 1) return pus.at(-1).nom;
+  }
+  if (pus && pus.length === 1 && vs.length <= 1) return pus[0].nom;
+  return vs.length > 1 || k < 0 ? `${nomPartie(pi)}, voix ${k < 0 ? v : k + 1}` : nomPartie(pi);
+}
 
 function palette() {
   const pal = $('#palette'); if (!pal) return;
@@ -965,67 +1073,105 @@ function palette() {
   const x = ed.sel && ed.infos[ed.sel];
   if (!x && !ed.mesure) { pal.hidden = true; return; }
   pal.hidden = false;
-  const P = etat.P;
   const [pi, mi] = (ed.mesure || 'm0-0').slice(1).split('-').map(Number);
-  const nomPortee = P.portees[pi] ? P.portees[pi].nom : `portée ${pi + 1}`;
+  const num = x ? x.num : (listeMesures().find(([m]) => m === mi) || [, mi + 1])[1];
   const couplets = x ? [...new Set(['1', ...Object.keys(x.paroles)])].sort() : ['1'];
   if (!couplets.includes(ed.couplet)) ed.couplet = '1';
+  // armure et chiffrage en vigueur ici : les menus partent de ces valeurs (« appliquer » sans rien changer ne change rien)
+  const [fifths, beats, beatType] = (ed.index.attributs?.[pi] || [])[mi] || [0, 4, 4];
+  const autres = voixChantees().filter(v => !(v.pi === pi && x && v.voix === x.voix));
+  const nm = listeMesures().length;
   pal.innerHTML = `
-    <div class="pal-tete"><b>${x ? esc(x.texte) : 'Mesure'}</b>
-      <span class="doux">mesure ${esc(x ? x.num : mi + 1)} · ${esc(nomPortee)}${x ? ` · voix ${esc(x.voix)}` : ''}</span>
-      <span class="pal-compte" title="Compte des temps de la mesure, après chaque correction">${compteHtml(pi, mi)}</span>
+    <div class="pal-tete"><b>${x ? esc(texteNote(x)) : `Mesure ${esc(num)}`}</b>
+      <span class="doux">mesure ${esc(num)} · ${x ? esc(nomVoix(pi, x.voix)) : esc(nomPartie(pi))}</span>
+      <span class="pal-compte" title="Nombre de temps de chaque voix dans la mesure, après chaque correction">${compteHtml(pi, mi)}</span>
       <span class="espace"></span>
       <button class="mini" id="p-ecoute" title="Écouter à partir d'ici (Espace)">▶ d'ici</button>
       <button class="mini" id="p-annule" ${ed.index.annulable ? '' : 'disabled'} title="Annuler la dernière correction (Ctrl+Z)">↶ Annuler</button>
       <button class="mini" id="p-ferme" title="Fermer (Échap)">✕</button></div>
-    <div class="groupe pal-ajout"><span>Ajouter</span>
+    ${x && x.cache ? '<p class="pal-cache petit">Ce silence est <b>caché</b> sur la partition lue (montré en gris ici) : s\'il n\'est pas sur le scan, supprime-le.</p>' : ''}
+    <div class="groupe pal-ajout"><span>Notes</span>
       <button data-ajout="avant" title="Nouvelle note juste avant, même hauteur et même durée (I)">＋ avant <kbd>I</kbd></button>
       <button data-ajout="apres" class="pal-cle" title="Nouvelle note juste après, même hauteur et même durée (N)">＋ après <kbd>N</kbd></button>
-      ${!x || !x.silence ? `<button data-ajout="accord" title="Nouvelle note dans l'accord, une tierce au-dessus (Maj+N)">＋ dans l'accord <kbd>Maj+N</kbd></button>` : ''}
-      ${x ? `<button id="p-supprime" class="pal-retire" title="Supprimer la note (Suppr)">✕ Supprimer <kbd>Suppr</kbd></button>
+      ${!x || !x.silence ? `<button data-ajout="accord" title="Nouvelle note chantée en même temps, un peu plus haut (Maj+N)">＋ en même temps <kbd>Maj+N</kbd></button>` : ''}
+      ${x ? `<button id="p-supprime" class="pal-retire" title="Supprimer (Suppr)">✕ Supprimer <kbd>Suppr</kbd></button>
       <button data-op="silence" title="${x.silence ? 'Changer le silence en note' : 'Changer la note en silence'} (0)">${x.silence ? 'Silence → note' : 'Note → silence'} <kbd>0</kbd></button>` : ''}
-      <span class="doux petit">${x ? 'La nouvelle note reprend la hauteur et la durée de celle-ci.' : 'Sans note choisie : à la fin de la mesure.'}</span></div>
+      ${x && !x.silence ? `<button data-op="voix" id="p-voix" title="La note est tenue pendant que les notes suivantes sont chantées (par un autre pupitre ou une autre division) : elle passe à part, au même instant, et les suivantes reculent à sa place (V)">⇉ Tenue pendant les suivantes <kbd>V</kbd></button>` : ''}</div>
     ${x ? `<div class="pal-groupes">
       ${x.silence ? '' : `<div class="groupe"><span>Hauteur</span>
-        <button data-op="hauteur" data-pas="1" title="Un degré plus haut (↑)">▲</button><button data-op="hauteur" data-pas="-1" title="Un degré plus bas (↓)">▼</button>
-        <button data-op="hauteur" data-octave="1" title="Ctrl+↑">8ve ▲</button><button data-op="hauteur" data-octave="-1" title="Ctrl+↓">8ve ▼</button>
-        <button data-op="hauteur" data-alter="-1" class="${x.alter === -1 ? 'actif' : ''}">♭</button><button data-op="hauteur" data-alter="0">♮</button>
-        <button data-op="hauteur" data-alter="1" class="${x.alter === 1 ? 'actif' : ''}">♯</button><button data-op="hauteur" data-alter="armure" title="Selon l'armure">armure</button>
+        <button data-op="hauteur" data-pas="1" title="Un cran plus aigu (↑)">▲ plus aigu</button><button data-op="hauteur" data-pas="-1" title="Un cran plus grave (↓)">▼ plus grave</button>
+        <button data-op="hauteur" data-octave="1" title="Une octave plus aigu (Ctrl+↑)">▲ octave</button><button data-op="hauteur" data-octave="-1" title="Une octave plus grave (Ctrl+↓)">▼ octave</button>
+        <button data-op="hauteur" data-alter="1" class="${x.alter === 1 ? 'actif' : ''}" title="Dièse : un demi-ton plus haut">♯ dièse</button><button data-op="hauteur" data-alter="-1" class="${x.alter === -1 ? 'actif' : ''}" title="Bémol : un demi-ton plus bas">♭ bémol</button>
+        <button data-op="hauteur" data-alter="0" title="Bécarre : ni dièse ni bémol">♮</button><button data-op="hauteur" data-alter="armure" title="Comme l'armure (les dièses ou bémols du début de la ligne)">comme au début</button>
         <span class="doux petit">ou glisse la note vers le haut ou le bas</span></div>`}
       <div class="groupe"><span>Durée</span>
-        ${FIGURES.map(([t, s, nom, k]) => `<button data-op="duree" data-type="${t}" class="${x.type === t ? 'actif' : ''}" title="${nom} (${k})">${s}</button>`).join('')}
-        <button data-op="duree" data-points="${x.points ? 0 : 1}" class="${x.points ? 'actif' : ''}" title="Point (.)">·</button>
-        ${x.silence ? '' : `<button data-op="liaison" class="${x.lie.includes('start') ? 'actif' : ''}" title="Liaison vers la note suivante (+)">Liaison</button>`}
-        <button data-op="point_orgue" class="${x.po ? 'actif' : ''}">Point d'orgue</button></div>
+        ${FIGURES.slice(0, 5).map(([t, s, nom, k, q]) => `<button data-op="duree" data-type="${t}" class="${x.type === t ? 'actif' : ''}" title="${nom}, ${temps(q)} (touche ${k})">${s} <small>${nom === 'double croche' ? '¼' : temps(q).replace(' temps', '')}</small></button>`).join('')}
+        <button data-op="duree" data-points="${x.points ? 0 : 1}" class="${x.points ? 'actif' : ''}" title="Pointée : une fois et demie plus longue (.)">· pointée</button></div>
       ${x.silence ? '' : `<div class="groupe pal-paroles"><span>Paroles</span>
-        <select id="p-couplet">${couplets.map(c => `<option ${c === ed.couplet ? 'selected' : ''}>${c}</option>`).join('')}<option value="+">+</option></select>
+        <select id="p-couplet" title="Couplet">${couplets.map(c => `<option value="${c}" ${c === ed.couplet ? 'selected' : ''}>couplet ${c}</option>`).join('')}<option value="+">+ couplet</option></select>
         <input type="text" id="p-texte" value="${esc(x.paroles[ed.couplet] || '')}" placeholder="syllabe (« glo- » si le mot continue)" size="22">
-        <span class="petit doux">Entrée ou espace : valider et passer à la note suivante</span>
+        <span class="petit doux">Entrée : valider et passer à la note suivante</span>
         <button class="mini" id="p-bloc-ouvre" title="Corriger les paroles de tout le passage d'un coup (P)">Tout le passage…</button></div>`}
     </div>` : ''}
-    <div class="groupe"><span>Mesure ${esc(x ? x.num : mi + 1)}</span>
-      chiffrage <input type="number" id="p-temps" min="1" max="32" value="4" style="width:3.5rem"> / <select id="p-unite">${[2, 4, 8, 16].map(u => `<option ${u === 4 ? 'selected' : ''}>${u}</option>`).join('')}</select>
-      <button id="p-chiffrage" class="mini">appliquer à partir d'ici</button>
-      armure <select id="p-armure">${Array.from({ length: 15 }, (_, i) => i - 7).map(f => `<option value="${f}" ${f === 0 ? 'selected' : ''}>${f === 0 ? 'aucune' : Math.abs(f) + (f > 0 ? ' ♯' : ' ♭')}</option>`).join('')}</select>
-      <button id="p-armure-ok" class="mini">appliquer</button></div>`;
+    <div class="groupe pal-mesure"><span>Mesure ${esc(num)}</span>
+      <button id="p-mes-avant" title="Ajouter une mesure vide avant celle-ci, dans toutes les portées (mesure oubliée par la lecture)">＋ mesure avant</button>
+      <button id="p-mes-apres" title="Ajouter une mesure vide après celle-ci, dans toutes les portées">＋ mesure après</button>
+      <button id="p-mes-retire" class="pal-retire" title="Retirer cette mesure de toutes les portées (mesure lue en trop)">✕ retirer la mesure</button>
+      <span class="sep"></span>
+      <span class="doux petit">${esc(nomPartie(pi))}, d'ici à la fin :</span>
+      <button id="p-oct-haut" title="Toutes les notes de cette portée, de cette mesure à la fin, une octave plus aigu">▲ octave</button>
+      <button id="p-oct-bas" title="Toutes les notes de cette portée, de cette mesure à la fin, une octave plus grave">▼ octave</button></div>
+    ${autres.length ? `<div class="groupe pal-copie"><span>Copier</span>
+      <span class="petit">${x ? esc(nomVoix(pi, x.voix)) : esc(nomPartie(pi))}, mesures ${esc(num)} à</span>
+      <input type="number" id="p-copie-a" min="${mi + 1}" max="${nm}" value="${mi + 1}" style="width:3.8rem" title="Dernière mesure copiée (rang dans la partition)">
+      <span class="petit">vers</span>
+      <select id="p-copie-vers">${autres.map(v => `<option value="${v.pi}|${esc(v.voix)}">${esc(nomVoix(v.pi, v.voix))}</option>`).join('')}</select>
+      <label class="case petit"><input type="checkbox" id="p-copie-paroles" checked>avec les paroles</label>
+      <button id="p-copie" title="Les notes copiées remplacent celles de la voix choisie dans ces mesures (pupitre oublié par la lecture, qui chante comme un autre)">Copier</button></div>` : ''}
+    <details class="pal-plus"><summary>Plus…</summary><div class="groupe">
+      ${x && !x.silence ? `<button data-op="liaison" class="${x.lie.includes('start') ? 'actif' : ''}" title="Liaison de tenue : la note continue sur la suivante de même hauteur, sans nouvelle attaque (+)">Liée à la suivante</button>` : ''}
+      ${x ? `<button data-op="point_orgue" class="${x.po ? 'actif' : ''}" title="Point d'orgue : la note est tenue plus longtemps">Point d'orgue</button>` : ''}
+      <span class="sep"></span>
+      <label title="Nombre de temps par mesure / figure d'un temps (chiffrage écrit au début de la ligne)">mesure à <input type="number" id="p-temps" min="1" max="32" value="${beats}" style="width:3.2rem"> / <select id="p-unite">${[1, 2, 4, 8, 16].map(u => `<option ${u === beatType ? 'selected' : ''}>${u}</option>`).join('')}</select></label>
+      <button id="p-chiffrage" class="mini" title="À partir de cette mesure, dans toutes les portées">appliquer d'ici</button>
+      <label title="Dièses ou bémols écrits au début de chaque ligne">armure <select id="p-armure">${Array.from({ length: 15 }, (_, i) => i - 7).map(f => `<option value="${f}" ${f === fifths ? 'selected' : ''}>${f === 0 ? 'ni dièse ni bémol' : Math.abs(f) + (f > 0 ? ' ♯' : ' ♭')}</option>`).join('')}</select></label>
+      <button id="p-armure-ok" class="mini" title="À partir de cette mesure, dans toutes les portées">appliquer d'ici</button></div></details>`;
   $$('[data-ajout]', pal).forEach(b => b.onclick = () => ajouteNote(b.dataset.ajout));
   if ($('#p-supprime')) $('#p-supprime').onclick = supprimeNote;
   $$('[data-op]', pal).forEach(b => b.onclick = () => {
     if (b.dataset.op === 'hauteur' && (b.dataset.pas || b.dataset.octave)) return hauteurDifferee(+(b.dataset.pas || 0), +(b.dataset.octave || 0));
+    if (b.dataset.op === 'voix') return tenue();
     const kw = {};
     for (const k of ['pas', 'octave', 'type', 'points', 'ou']) if (b.dataset[k] !== undefined) kw[k] = isNaN(+b.dataset[k]) ? b.dataset[k] : +b.dataset[k];
     if (b.dataset.alter !== undefined) kw.alter = b.dataset.alter === 'armure' ? 'armure' : +b.dataset.alter;
     opere(b.dataset.op, ed.sel, kw);
   });
+  const mid = `m${pi}-${mi}`;
   $('#p-ferme').onclick = () => { envoieHauteur(); ed.sel = null; ed.mesure = null; marque(); palette(); panneauDoute(); barreDoutes(); };
   $('#p-annule').onclick = annule;
   $('#p-ecoute').onclick = () => ecouteDepuis(ed.sel);
-  $('#p-chiffrage').onclick = () => opere('chiffrage', ed.mesure, { temps: +$('#p-temps').value, unite: +$('#p-unite').value });
-  $('#p-armure-ok').onclick = () => opere('armure', ed.mesure, { fifths: +$('#p-armure').value });
+  $('#p-mes-avant').onclick = () => opereMesure('mesure', mid, { ou: 'avant' }, 'Mesure vide ajoutée avant : remplis-la avec ＋ ou en copiant une voix.');
+  $('#p-mes-apres').onclick = () => opereMesure('mesure', mid, { ou: 'apres' }, 'Mesure vide ajoutée après : remplis-la avec ＋ ou en copiant une voix.');
+  $('#p-mes-retire').onclick = () => {
+    if (!confirm(`Retirer la mesure ${num} de toutes les portées ? (Annuler la remet.)`)) return;
+    opereMesure('supprime_mesure', mid, {}, `Mesure ${num} retirée.`);
+  };
+  $('#p-oct-haut').onclick = () => opere('octave_portee', mid, { octave: 1 });
+  $('#p-oct-bas').onclick = () => opere('octave_portee', mid, { octave: -1 });
+  if ($('#p-copie')) $('#p-copie').onclick = () => {
+    const [vpi, vv] = $('#p-copie-vers').value.split('|');
+    const a = Math.max(mi, Math.min(nm, +$('#p-copie-a').value || mi + 1) - 1);
+    const voix = x ? x.voix : (comptes(pi, mi)[0]?.voix || '1');
+    opere('copie', mid, { voix, vers: [+vpi, vv], a, paroles: $('#p-copie-paroles').checked });
+  };
+  $('#p-chiffrage').onclick = () => opere('chiffrage', mid, { temps: +$('#p-temps').value, unite: +$('#p-unite').value });
+  $('#p-armure-ok').onclick = () => opere('armure', mid, { fifths: +$('#p-armure').value });
   const txt = $('#p-texte');
   if (txt) {
     $('#p-couplet').onchange = e => {
       ed.couplet = e.target.value === '+' ? String(couplets.length + 1) : e.target.value;
+      // la partition lue montre le couplet qu'on corrige
+      if (ed.coupletVu && ed.coupletVu !== 'tous' && ed.coupletVu !== ed.couplet) { ed.coupletVu = ed.couplet; majCoupletVu(); dessineLu(true); }
       palette(); $('#p-texte').focus();
     };
     txt.onkeydown = async e => {
@@ -1040,6 +1186,27 @@ function palette() {
     };
     $('#p-bloc-ouvre').onclick = () => ouvrePassage(ed.sel);
   }
+}
+
+// la note choisie est tenue pendant les suivantes : elle passe à part (voix de la portée qui ne chante pas ici, ou
+// nouvelle), la suite de sa voix recule à sa place
+async function tenue() {
+  if (!ed.sel || !ed.infos[ed.sel] || ed.infos[ed.sel].silence) return toast('Clique d\'abord la note tenue (pas un silence).');
+  const id = ed.sel;
+  if (await opere('voix', id)) toast('La note est tenue à part ; les notes suivantes reculent à sa place. Vérifie le compte des temps.');
+}
+
+// ajout ou retrait d'une mesure : les identifiants des mesures suivantes changent, la mesure choisie est rechargée
+async function opereMesure(op, mid, kw, message) {
+  const [pi, mi] = mid.slice(1).split('-').map(Number);
+  ed.sel = null;
+  const ok = await opere(op, mid, kw);
+  if (!ok) return;
+  const nmes = listeMesures().length;
+  const cible = op === 'mesure' ? (kw.ou === 'avant' ? mi : mi + 1) : Math.min(mi, nmes - 1);
+  ed.mesure = `m${pi}-${cible}`;
+  marque(); palette(); panneauDoute(); barreDoutes();
+  toast(message);
 }
 
 // --- paroles d'une voix d'un coup : « Ky-ri-e e-le-i-son », « _ » = note tenue --------------
@@ -1074,7 +1241,7 @@ function voixChantees() {
     const st = ed.index.portees.length === (P.structure || []).length ? P.structure.find(s => s.index === pi) : null;
     const pus = st && st.pupitres && st.pupitres.length === vs.length && vs.length > 1 ? st.pupitres : null;
     const sens = vs.length === 2 ? [' (hampes en haut)', ' (hampes en bas)'] : [];
-    vs.forEach((v, k) => out.push({ pi, voix: v, nom: pus ? pus[k].nom : vs.length > 1 ? `${nomP} · voix ${v}${sens[k] || ''}` : nomP }));
+    vs.forEach((v, k) => out.push({ pi, voix: v, nom: pus ? pus[k].nom : vs.length > 1 ? `${nomVoix(pi, v)}${sens[k] || ''}` : nomPartie(pi) }));
   });
   return out;
 }
@@ -1354,7 +1521,7 @@ function preference(nom, defaut, valeur) {
 
 // hauteur des extraits de la mesure en grand : un quart de la fenêtre, entre 100 et 240 pixels
 const vueRelecture = () => preference('vue', 'relecture') !== 'partition';
-const hauteurDetail = () => Math.round(Math.max(100, Math.min(240, innerHeight * 0.24)));
+const hauteurDetail = () => Math.round(Math.max(110, Math.min(340, innerHeight * 0.3)));
 
 // fenêtre redimensionnée : la partition est remise à la largeur, la mesure en grand à la hauteur
 let redimT = null;
@@ -1650,6 +1817,7 @@ function raccourcis(e) {
   // ajouter : N après, I avant, Maj+N dans l'accord (sans note choisie : à la fin de la mesure choisie)
   else if (k.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) ajouteNote(e.shiftKey ? 'accord' : 'apres');
   else if (k.toLowerCase() === 'i' && !e.ctrlKey && !e.metaKey && !e.altKey) ajouteNote('avant');
+  else if (k.toLowerCase() === 'v' && !e.ctrlKey && !e.metaKey && !e.altKey && x && !x.silence) tenue();
   else if (!x) fait = false;
   else if (k === 'ArrowUp' || k === 'ArrowDown') { const s = k === 'ArrowUp' ? 1 : -1; e.ctrlKey ? hauteurDifferee(0, s) : hauteurDifferee(s); }
   else if (k === 'ArrowLeft' || k === 'ArrowRight') voisine(k === 'ArrowRight' ? 1 : -1);

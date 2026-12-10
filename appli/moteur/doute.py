@@ -41,12 +41,20 @@ POIDS = {'biais': -2.476, 'signaux': {
     'nolet': 0.558, 'alteration': 0.428, 'voix': 0.147, 'rythme': 0.273, 'vide': 0.253, 'saut': 0.026}}
 # scan lu par homr seul (site dans le navigateur, sans Audiveris : lecture._homr_seul, homr_seul.musicxml) : les
 # signaux n'ont pas le même sens (pas de second lecteur indépendant, « desaccord » compare homr à lui-même) ; poids
-# appris de même sur le réglage, variante « homr seul » (essais/banc_doute.py mesure --homr --regle)
-POIDS_HOMR = {'biais': -1.202, 'signaux': {
-    'desaccord_oui': 1.871, 'duree': 1.335, 'page_duree': 1.393, 'desaccord': 0.062, 'desaccord_min': -2.644,
-    'perdues': -0.25, 'colonne': -1.05, 'mince': 1.235, 'silences': -0.327, 'tessiture': 2.343, 'mot_coupe': 0.0,
-    'nolet': 0.207, 'alteration': 0.504, 'voix': 0.152, 'rythme': 0.307, 'vide': -0.138, 'saut': 0.023}}
+# appris de même sur le réglage, variante « homr seul » (essais/banc_doute.py mesure --homr --regle), réappris le
+# 2026-12-10 pour le homr du site (code principal, 617) : les poids appris avec homr 0.7.0 montraient 14,6 % des mesures
+# pour 15 % de vraies fautes (« mince » allumé sur des pages lues sans faute)
+POIDS_HOMR = {'biais': -2.708, 'signaux': {
+    'desaccord_oui': 1.58, 'duree': 0.908, 'page_duree': 0.874, 'desaccord': 0.769, 'desaccord_min': 0.546,
+    'perdues': -0.328, 'colonne': 0.632, 'mince': -0.289, 'silences': 0.073, 'tessiture': 1.008, 'mot_coupe': 0.0,
+    'nolet': 0.25, 'alteration': 0.485, 'voix': 0.297, 'rythme': 1.133, 'vide': 0.247, 'saut': 0.211}}
 SEUIL = 0.3  # indice à partir duquel une mesure est montrée comme douteuse
+# homr seul : les indices sont plus bas (une mesure sur 13 seulement est fausse) ; seuil choisi sur le réglage pour garder
+# le rappel des anciens poids (28,5 % contre 29 %) en montrant 8,9 % des mesures au lieu de 14,6 %
+SEUIL_HOMR = 0.09
+# niveaux proposés dans l'éditeur (« les plus douteuses », « les douteuses », « toutes les suspectes »)
+NIVEAUX = (0.5, SEUIL, 0.15)
+NIVEAUX_HOMR = (0.15, SEUIL_HOMR, 0.07)
 DURS = ('duree',)  # signaux « durs » : gardés après une correction de la mesure
 
 
@@ -718,6 +726,15 @@ def poids_de(ctx):
     return POIDS_HOMR if ctx is not None and getattr(ctx, 'seul', False) else POIDS
 
 
+def seuil_de(ctx):
+    """Seuil d'une mesure montrée selon la lecture (SEUIL_HOMR pour un scan lu par homr seul)."""
+    return SEUIL_HOMR if ctx is not None and getattr(ctx, 'seul', False) else SEUIL
+
+
+def niveaux_de(ctx):
+    return NIVEAUX_HOMR if ctx is not None and getattr(ctx, 'seul', False) else NIVEAUX
+
+
 def indice(sig, poids=None):
     """Indice de doute (0..1) d'une mesure d'après ses signaux."""
     poids = poids or POIDS
@@ -763,8 +780,8 @@ def doutes(racine, ctx=None, poids=None, seuil=None):
     """Mesures douteuses de la partition corrigée, dans l'ordre de la partition : [{'mesure' (id « m<partie>-<rang> »),
     'rang', 'num', 'part', 'staff', 'portee', 'indice', 'raisons', 'voix'}], indice ≥ seuil, sans les mesures marquées
     justes ; les mesures corrigées n'y restent que par le compte des temps."""
-    seuil = SEUIL if seuil is None else seuil
     ctx = ctx or Contexte(racine)
+    seuil = seuil_de(ctx) if seuil is None else seuil
     lu = lit(racine)
     poids = poids or poids_de(ctx)
     out = []

@@ -304,3 +304,17 @@ def test_contexte_du_scan_garde_apres_relecture_des_corrections(tmp_path, verite
         E = projet.Projet('projet').edition()
         assert E.omr == attendu
         assert bool(_douteuses(E)) == (attendu is not None)
+
+
+def test_seuil_et_niveaux_selon_la_lecture():
+    """Scan lu par homr seul (site) : ses poids et son seuil, appris sur le réglage avec le homr du site ; l'index de
+    l'éditeur donne le seuil et les niveaux qui vont avec."""
+    class Ctx:
+        seul = True
+    assert doute.poids_de(Ctx()) is doute.POIDS_HOMR and doute.seuil_de(Ctx()) == doute.SEUIL_HOMR
+    assert doute.seuil_de(None) == doute.SEUIL and doute.niveaux_de(None)[1] == doute.SEUIL
+    assert doute.niveaux_de(Ctx())[1] == doute.SEUIL_HOMR
+    # les signaux qui s'allument sur des pages lues sans faute avec homr 617 ne suffisent pas à montrer une mesure
+    assert doute.indice({'mince': 1.0, 'silences': 1.0}, doute.POIDS_HOMR) < doute.SEUIL_HOMR
+    # le compte des temps faux, toujours
+    assert doute.indice({'duree': 1.0}, doute.POIDS_HOMR) >= doute.SEUIL_HOMR

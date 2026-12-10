@@ -298,3 +298,18 @@ body.atelier-ouvert { overflow: hidden; }
 /* rappel des scans dans l'éditeur plein écran (hors plein écran, celui de la page reste visible) */
 .rappel-atelier { display: none; background: var(--alerte-fond); border-left: 4px solid var(--alerte); padding: .25rem .6rem; border-radius: 4px; }
 .atelier.plein .rappel-atelier { display: block; }
+
+/* éditeur pour choristes (chantier éditeur de partition) */
+#v-lu g.rest.cache, .dp-lu g.rest.cache { opacity: .4; }
+#v-lu g.rest.cache.sel, .dp-lu g.rest.cache.sel { opacity: 1; }
+.pal-cache { margin: .1rem 0 .3rem; padding: .3rem .6rem; border-left: 3px solid #d97706; background: #fff7ed; }
+.palette .groupe .sep { width: 1px; align-self: stretch; background: var(--ligne); margin: 0 .3rem; }
+.palette .groupe button small { font-size: .7rem; color: var(--doux); margin-left: .1rem; }
+.pal-plus summary { cursor: pointer; font-size: .85rem; color: var(--doux); margin-top: .2rem; }
+.pal-plus .groupe label { font-size: .85rem; }
+.pal-copie input, .pal-copie select { font-size: .9rem; }
+/* petits écrans : la palette ne cache pas la partition (elle défile seule) */
+@media (max-height: 720px) { .palette { max-height: 42vh; overflow: auto; } .atelier.plein .palette { max-height: 36vh; } }
+@media (max-width: 900px) { .palette .groupe > span:first-child { min-width: 0; flex-basis: 100%; } }
+/* palette à droite (plein écran large) : la note d'abord, la mesure ensuite */
+@media (min-width: 1100px) { .atelier.plein .palette .pal-mesure, .atelier.plein .palette .pal-copie, .atelier.plein .palette .pal-plus { order: 2; } }

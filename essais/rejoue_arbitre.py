@@ -112,6 +112,13 @@ if __name__ == '__main__':
     j = int(next((a[3:] for a in sys.argv[1:] if a.startswith('-j=')), 1))
     travaux = [(i, f, tous[f], controle, travail, avant, deux, reglages)
                for i, f in enumerate(CA.scans(controle)) if f in tous and tous[f]['arbitre']]
+    # sans les lectures gardées (campagne_travail est hors git : un worktree ne l'a pas), chaque chant échouait en
+    # silence et le banc rendait un faux recul (2026-12-10 : arbitre 85,2 -> 82,0 %) : on s'arrête net
+    manquent = [t[0] for t in travaux
+                if not (ICI / 'campagne_travail' / f"arb{'c' if controle else 'r'}{t[0]:02d}" / 'omr' / 'lu.musicxml').exists()]
+    if manquent:
+        sys.exit(f"rejoue_arbitre : lectures absentes de {ICI / 'campagne_travail'} pour {len(manquent)} chant(s) "
+                 f"sur {len(travaux)} (dossier hors git : dans un worktree, le lier à celui du dépôt principal)")
     if j > 1:
         from concurrent.futures import ProcessPoolExecutor
         ex = ProcessPoolExecutor(j)

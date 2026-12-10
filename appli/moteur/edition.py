@@ -23,7 +23,10 @@ TYPES_FR = {'whole': 'ronde', 'half': 'blanche', 'quarter': 'noire', 'eighth': '
 ALT = {-2: '𝄫', -1: '♭', 0: '♮', 1: '♯', 2: '𝄪'}
 ACC_XML = {-2: 'flat-flat', -1: 'flat', 0: 'natural', 1: 'sharp', 2: 'double-sharp'}
 # opérations qui touchent aux notes d'une mesure : la mesure compte ensuite comme relue (doute.py)
-OPS_NOTES = ('hauteur', 'duree', 'silence', 'supprime', 'ajoute', 'liaison')
+OPS_NOTES = ('hauteur', 'duree', 'silence', 'supprime', 'ajoute', 'liaison', 'voix')
+# figures des silences qu'on fabrique (la plus longue d'abord) : (type, points, durée en noires)
+FIGURES_SILENCES = sorted(((t, p, v * (2 - F(1, 2 ** p))) for t, v in TYPES.items() if t != 'breve' for p in (0, 1)),
+                          key=lambda x: -x[2])
 
 
 class ErreurEdition(Exception):
@@ -227,6 +230,8 @@ class Edition:
         p = el.find('pitch')
         d = {'id': el.get('id'), 'portee': pi, 'mesure': mi, 'num': m.get('number'),
              'voix': (el.findtext('voice') or '1'), 'silence': el.find('rest') is not None,
+             # silence invisible (« print-object="no" ») : l'éditeur le montre en gris pour qu'on puisse le retirer
+             'cache': el.get('print-object') == 'no',
              'accord': el.find('chord') is not None, 'type': el.findtext('type'), 'points': len(el.findall('dot')),
              'nolet': el.find('time-modification') is not None,
              'lie': [t.get('type') for t in el.findall('tie')],
@@ -280,10 +285,52 @@ class Edition:
         portees_par_partie = [0] * len(comptes)
         for p in lu['portees']:
             portees_par_partie[p['part']] += 1
-        return {'portees': portees, 'suspectes': self.suspectes(), 'doutes': doutes, 'seuil': doute.SEUIL,
-                'portees_par_partie': portees_par_partie,
+        return {'portees': portees, 'suspectes': self.suspectes(), 'doutes': doutes, 'seuil': doute.seuil_de(ctx),
+                'niveaux': list(doute.niveaux_de(ctx)),
+                'portees_par_partie': portees_par_partie, 'attributs': self.attributs(),
                 'comptes': comptes, 'justes': sorted(f'{a}-{b}' for a, b in ctx.justes),
                 'annulable': self.histo.exists() and any(self.histo.glob('*.musicxml'))}
+
+    def attributs(self):
+        """Armure et chiffrage en vigueur à chaque mesure : [[[dièses (négatif : bémols), temps, unité], ...] par partie]
+        (les menus de l'éditeur partent de ces valeurs : « appliquer » sans rien changer ne change rien)."""
+        out = []
+        for part in self.root.findall('part'):
+            fifths, ts, l = 0, (4, 4), []
+            for m in part.findall('measure'):
+                for a in m.findall('attributes'):
+                    k = a.find('key/fifths')
+                    if k is not None:
+                        try:
+                            fifths = int(k.text)
+                        except (TypeError, ValueError):
+                            pass
+                    t = a.find('time')
+                    if t is not None and t.find('beats') is not None:
+                        try:
+                            ts = (int(t.findtext('beats').split('+')[0]), int(t.findtext('beat-type')))
+                        except (TypeError, ValueError):
+                            pass
+                l.append([fifths, ts[0], ts[1]])
+            out.append(l)
+        return out
+
+    def _attendu(self, part, jusqua):
+        """Durée de la mesure selon le chiffrage en vigueur, en divisions."""
+        div, ts = 1, (4, 4)
+        for m in part.findall('measure'):
+            for a in m.findall('attributes'):
+                if a.find('divisions') is not None:
+                    div = int(a.findtext('divisions'))
+                t = a.find('time')
+                if t is not None and t.find('beats') is not None:
+                    try:
+                        ts = (int(t.findtext('beats').split('+')[0]), int(t.findtext('beat-type')))
+                    except (TypeError, ValueError):
+                        pass
+            if m is jusqua:
+                break
+        return F(4 * ts[0], ts[1]) * div
 
     def contexte(self):
         """Contexte du repérage des mesures douteuses (lectures des lecteurs d'un scan, s'il y en a)."""
@@ -879,6 +926,418 @@ class Edition:
             ET.SubElement(k, 'fifths').text = str(int(fifths))
             pos = sum(1 for c in a if c.tag in ('footnote', 'level', 'divisions'))
             a.insert(pos, k)
+
+    # --- la mesure vue voix par voix (corrections qui déplacent des notes d'une voix à l'autre) -------------------
+    @staticmethod
+    def _voix_mesure(m):
+        """{voix: [[début, durée, [notes de l'accord]]]} (instants en divisions, dans l'ordre du fichier) et les
+        autres éléments de la mesure avec leur instant [(instant, élément)]."""
+        voix, autres = {}, []
+        pos, der = F(0), None
+        for el in m:
+            if el.tag == 'note':
+                if el.find('chord') is not None and der is not None:
+                    der[2].append(el)
+                    continue
+                d = F(0) if el.find('grace') is not None else F(int(el.findtext('duration') or 0))
+                der = [pos, d, [el]]
+                voix.setdefault(el.findtext('voice') or '1', []).append(der)
+                pos += d
+            elif el.tag == 'backup':
+                pos -= int(el.findtext('duration') or 0)
+            elif el.tag == 'forward':
+                pos += int(el.findtext('duration') or 0)
+            else:
+                autres.append((pos, el))
+        return voix, autres
+
+    @staticmethod
+    def _barre_droite(el):
+        return el.tag == 'barline' and el.get('location', 'right') == 'right'
+
+    def _reecrit(self, m, voix, autres):
+        """Réécrit la mesure voix après voix (<backup> entre les voix, <forward> pour un trou dans une voix) ; les
+        éléments posés au début (attributs, indications) restent en tête, la barre de fin à la fin, ceux du milieu
+        de la mesure à leur instant."""
+        for el in list(m):
+            m.remove(el)
+        for t, e in autres:
+            if t == 0 and not self._barre_droite(e):
+                m.append(e)
+        pos = F(0)
+
+        def va(t, v=None):
+            nonlocal pos
+            if t != pos:
+                e = ET.SubElement(m, 'forward' if t > pos else 'backup')
+                ET.SubElement(e, 'duration').text = str(int(abs(t - pos)))
+                if t > pos and v is not None:
+                    ET.SubElement(e, 'voice').text = v
+            pos = t
+
+        for v, evs in voix.items():
+            va(F(0))
+            for debut, d, notes in sorted(evs, key=lambda e: e[0]):
+                va(debut, v)
+                for n in notes:
+                    m.append(n)
+                pos = debut + d
+        for t, e in sorted(((t, e) for t, e in autres if t != 0 and not self._barre_droite(e)), key=lambda x: x[0]):
+            va(t)
+            m.append(e)
+        for _, e in autres:
+            if self._barre_droite(e):
+                m.append(e)
+
+    @staticmethod
+    def _figures(duree, div):
+        """Durée en divisions -> [(durée, type, points)] : silences les plus longs d'abord (un reste qu'aucune figure
+        ne donne, dans un n-olet, garde sa durée sans figure)."""
+        out, reste = [], F(duree)
+        while reste > 0:
+            for t, p, v in FIGURES_SILENCES:
+                d = v * div
+                if d <= reste and d.denominator == 1:
+                    out.append((int(d), t, p))
+                    reste -= d
+                    break
+            else:
+                out.append((int(reste), None, 0))
+                break
+        return out
+
+    def _silences(self, debut, duree, div, voix, staff=None):
+        """Événements de silences visibles qui remplissent [debut, debut + duree) dans une voix."""
+        out, t = [], F(debut)
+        for d, typ, points in self._figures(duree, div):
+            n = ET.Element('note', id=self._nouvel_id())
+            ET.SubElement(n, 'rest')
+            ET.SubElement(n, 'duration').text = str(d)
+            ET.SubElement(n, 'voice').text = str(voix)
+            if typ:
+                ET.SubElement(n, 'type').text = typ
+            for _ in range(points):
+                ET.SubElement(n, 'dot')
+            if staff:
+                ET.SubElement(n, 'staff').text = staff
+            out.append([t, F(d), [n]])
+            t += d
+        return out
+
+    @staticmethod
+    def _fin(evs):
+        return max((e[0] + e[1] for e in evs), default=F(0))
+
+    @staticmethod
+    def _silence_seul(ev):
+        return all(n.find('rest') is not None for n in ev[2])
+
+    def _met_voix(self, n, voix):
+        v = n.find('voice')
+        if v is None:
+            v = ET.Element('voice')
+            n.insert(self._place(n, 'voice'), v)
+        v.text = str(voix)
+
+    def _repare_poutres(self, m):
+        """Retire les ligatures qui ne s'ouvrent ou ne se ferment plus dans leur voix (après un déplacement de
+        notes) : un groupe valide va d'un « begin » à un « end » sans note libre entre les deux."""
+        def sans(groupe):
+            for notes in groupe:
+                for n in notes:
+                    for b in n.findall('beam'):
+                        n.remove(b)
+
+        voix, _ = self._voix_mesure(m)
+        for evs in voix.values():
+            groupe = []
+            for _, _, notes in sorted(evs, key=lambda e: e[0]):
+                b = notes[0].find("beam[@number='1']")
+                t = b.text if b is not None else None
+                if t == 'begin':
+                    sans(groupe)
+                    groupe = [notes]
+                elif t in ('continue', 'end') and groupe:
+                    groupe.append(notes)
+                    if t == 'end':
+                        groupe = []
+                elif t in ('continue', 'end'):
+                    sans([notes])
+                else:
+                    sans(groupe)
+                    groupe = []
+            sans(groupe)
+
+    def _delie(self, part, m, el):
+        """Retire les liaisons de prolongation de la note et de ses partenaires (avant un changement de voix)."""
+        if any(t.get('type') == 'start' for t in el.findall('tie')):
+            s = self._suivante_meme_hauteur(part, m, el)
+            if s is not None:
+                self._tie(s, 'stop', False)
+            self._tie(el, 'start', False)
+        if any(t.get('type') == 'stop' for t in el.findall('tie')):
+            v = el.findtext('voice') or '1'
+            cle = (el.findtext('pitch/step'), el.findtext('pitch/octave'), el.findtext('pitch/alter') or '0')
+            prec = None
+            for mm in part.findall('measure'):
+                for x in mm.findall('note'):
+                    if x is el:
+                        break
+                    if (x.findtext('voice') or '1') == v and x.find('pitch') is not None and (
+                            x.findtext('pitch/step'), x.findtext('pitch/octave'), x.findtext('pitch/alter') or '0') == cle:
+                        prec = x
+                else:
+                    continue
+                break
+            if prec is not None:
+                self._tie(prec, 'start', False)
+            self._tie(el, 'stop', False)
+
+    def op_voix(self, ident, voix=None):
+        """La note (et son accord) est chantée en même temps que les notes qui la suivent : elle passe, au même
+        instant, dans une voix à part de la même portée (une voix qui n'y chante pas, sinon une nouvelle), avec des
+        silences autour ; la suite de sa voix avance à sa place. Une voix complète qui devient trop courte reçoit le
+        silence qui manque : au début si une autre voix de la portée commence par un silence de cette durée (elle
+        chante alors en même temps que cette voix), sinon à la fin. Renvoie la voix d'arrivée."""
+        pi, mi, part, m, el = self._trouve(ident)
+        div = self._divisions(part, m)
+        attendu = self._attendu(part, m)
+        voix_m, autres = self._voix_mesure(m)
+        v = el.findtext('voice') or '1'
+        evs = voix_m[v]
+        k = next(i for i, e in enumerate(evs) if any(n is el for n in e[2]))
+        debut, d, notes = evs[k]
+        if notes[0].find('grace') is not None or not d:
+            raise ErreurEdition('Une petite note (appoggiature) ne change pas de voix.')
+        if self._silence_seul(evs[k]):
+            raise ErreurEdition('Choisis une note (pas un silence) : un silence se supprime.')
+        staff = notes[0].findtext('staff')
+        portee = [w for w, es in voix_m.items() if w != v and es and es[0][2][0].findtext('staff') == staff]
+        if voix is None:
+            libres = [w for w in portee if all(self._silence_seul(e) for e in voix_m[w])]
+            nums = [int(w) for w in voix_m if w.isdigit()]
+            voix = libres[0] if libres else str(max(nums, default=1) + 1)
+        voix = str(voix)
+        if voix == v:
+            raise ErreurEdition('La note est déjà dans cette voix.')
+        if voix in voix_m and not all(self._silence_seul(e) for e in voix_m[voix]):
+            raise ErreurEdition(f'La voix {voix} chante déjà dans cette mesure.')
+        fin_avant = self._fin(evs)
+        del evs[k]
+        for e in evs[k:]:
+            e[0] -= d
+        fin_apres = self._fin(evs)
+        if fin_avant >= attendu > fin_apres:
+            manque = attendu - fin_apres
+            debut_silence = any(voix_m[w] and voix_m[w][0][0] == 0 and voix_m[w][0][1] == manque
+                                and self._silence_seul(voix_m[w][0]) for w in portee if w != voix)
+            if debut_silence:
+                for e in evs:
+                    e[0] += manque
+                evs[:0] = self._silences(0, manque, div, v, staff)
+            else:
+                evs.extend(self._silences(fin_apres, manque, div, v, staff))
+        for n in notes:
+            self._delie(part, m, n)
+            self._met_voix(n, voix)
+            for tag in ('stem', 'beam'):
+                for x in n.findall(tag):
+                    n.remove(x)
+        arrivee = self._silences(0, debut, div, voix, staff) + [[debut, d, notes]]
+        fin = debut + d
+        if fin < attendu:
+            arrivee += self._silences(fin, attendu - fin, div, voix, staff)
+        voix_m[voix] = arrivee
+        if not evs:
+            del voix_m[v]
+        self._reecrit(m, voix_m, autres)
+        self._repare_poutres(m)
+        return voix
+
+    # --- mesures entières, portées entières -----------------------------------------------------------------
+    def _renumerote(self, rang, pas):
+        """Après l'ajout (pas = 1 : la nouvelle mesure a ce rang) ou le retrait (pas = -1) de la mesure de ce rang :
+        identifiants des mesures et marques « relue » / « juste » des mesures suivantes."""
+        for pi, part in enumerate(self.root.findall('part')):
+            for mi, m in enumerate(part.findall('measure')):
+                m.set('id', f'm{pi}-{mi}')
+        for attr in ('vues', 'justes'):
+            cles = []
+            for c in (self.root.get(attr) or '').split():
+                p, r = (int(x) for x in c.split('-'))
+                if pas < 0 and r == rang:
+                    continue
+                cles.append(f'{p}-{r + pas if (r >= rang if pas > 0 else r > rang) else r}')
+            if cles:
+                self.root.set(attr, ' '.join(sorted(set(cles), key=lambda c: tuple(int(x) for x in c.split('-')))))
+            elif attr in self.root.attrib:
+                del self.root.attrib[attr]
+
+    @staticmethod
+    def _numero_suivant(numero, pas):
+        try:
+            return str(int(numero) + pas)
+        except (TypeError, ValueError):
+            return numero
+
+    def op_mesure(self, ident, ou='apres'):
+        """Ajoute une mesure vide (un silence d'une mesure dans chaque portée) avant ou après celle-ci, dans toutes
+        les portées. Renvoie l'identifiant de la nouvelle mesure de cette portée."""
+        if ou not in ('apres', 'avant'):
+            raise ErreurEdition(f'Place inconnue pour la nouvelle mesure : {ou}')
+        pi, mi, _, _ = self._mesure(ident)
+        rang = mi + (1 if ou == 'apres' else 0)
+        for part in self.root.findall('part'):
+            ms = part.findall('measure')
+            ref = ms[min(mi, len(ms) - 1)]
+            div = self._divisions(part, ref)
+            attendu = self._attendu(part, ref)
+            # la nouvelle mesure prend le numéro de celle dont elle prend la place ; les suivantes avancent d'un cran
+            nm = ET.Element('measure', number=ms[rang].get('number') if rang < len(ms)
+                            else self._numero_suivant(ms[-1].get('number'), 1))
+            # les portées de la partie (portées multiples d'un piano) ont chacune leur silence
+            staves = sorted({n.findtext('staff') for n in ref.iter('note')} - {None}) or [None]
+            for k, st in enumerate(staves):
+                if k:
+                    b = ET.SubElement(nm, 'backup')
+                    ET.SubElement(b, 'duration').text = str(int(attendu))
+                n = ET.SubElement(nm, 'note', id=self._nouvel_id())
+                ET.SubElement(n, 'rest', measure='yes')
+                ET.SubElement(n, 'duration').text = str(int(attendu))
+                ET.SubElement(n, 'voice').text = '1' if st in (None, '1') else str(4 * (int(st) - 1) + 1)
+                if st:
+                    ET.SubElement(n, 'staff').text = st
+            if ou == 'avant' and mi == 0:
+                # la première mesure porte les attributs (clé, armure, chiffrage) : ils passent à la nouvelle
+                for a in ref.findall('attributes'):
+                    ref.remove(a)
+                    nm.insert(0, a)
+            idx = list(part).index(ms[rang]) if rang < len(ms) else len(part)
+            part.insert(idx, nm)
+            for m in part.findall('measure')[rang + 1:]:
+                m.set('number', self._numero_suivant(m.get('number'), 1))
+        self._renumerote(rang, 1)
+        return f'm{pi}-{rang}'
+
+    def op_supprime_mesure(self, ident):
+        """Retire la mesure de toutes les portées (mesure lue en trop). Les attributs qu'elle porte (clé, armure,
+        chiffrage) passent à la suivante ; les paroles de ses notes sont perdues."""
+        pi, mi, _, _ = self._mesure(ident)
+        parts = self.root.findall('part')
+        if len(parts[0].findall('measure')) <= 1:
+            raise ErreurEdition('La partition n\'a plus qu\'une mesure.')
+        for part in parts:
+            ms = part.findall('measure')
+            if mi >= len(ms):
+                continue
+            m = ms[mi]
+            suivante = ms[mi + 1] if mi + 1 < len(ms) else None
+            if suivante is not None:
+                a_moi = [a for a in m.findall('attributes')]
+                if a_moi:
+                    a_sui = self._attributs(suivante)
+                    ordre = ['footnote', 'level', 'divisions', 'key', 'time', 'staves', 'part-symbol', 'instruments',
+                             'clef']
+                    for a in a_moi:
+                        for c in list(a):
+                            if c.tag in ordre and a_sui.find(c.tag) is None:
+                                pos = sum(1 for x in a_sui if x.tag in ordre and ordre.index(x.tag) < ordre.index(c.tag))
+                                a_sui.insert(pos, c)
+                for x in m.findall('print'):
+                    if suivante.find('print') is None:
+                        suivante.insert(0, x)
+            part.remove(m)
+            for x in part.findall('measure')[mi:]:
+                x.set('number', self._numero_suivant(x.get('number'), -1))
+        self._renumerote(mi, -1)
+
+    def op_octave_portee(self, ident, octave=-1, a=None):
+        """Toutes les notes de la portée, de cette mesure jusqu'à la fin (ou jusqu'à la mesure de rang a), une
+        octave plus haut (octave = 1) ou plus bas (-1) : portée lue dans la mauvaise clé, ténor écrit une octave
+        plus haut qu'il ne chante."""
+        pi, mi, part, _ = self._mesure(ident)
+        octave = int(octave)
+        if octave not in (-2, -1, 1, 2):
+            raise ErreurEdition('Une ou deux octaves, vers le haut ou vers le bas.')
+        ms = part.findall('measure')
+        fin = len(ms) - 1 if a is None else min(int(a), len(ms) - 1)
+        n = 0
+        for k in range(mi, fin + 1):
+            for el in ms[k].findall('note'):
+                o = el.find('pitch/octave')
+                if o is not None:
+                    o.text = str(int(o.text) + octave)
+                    n += 1
+            self._ajoute_a('vues', f'{pi}-{k}')
+        return {'notes': n}
+
+    def op_copie(self, ident, voix='1', vers=None, a=None, paroles=True):
+        """Copie les notes d'une voix (mesures de ident à a) dans une autre voix, de la même portée ou d'une autre :
+        pupitre oublié par la lecture, qui chante comme un autre. vers = [portée, voix] ; la voix d'arrivée est
+        remplacée dans ces mesures (ses autres voix ne changent pas). Les hauteurs sont copiées telles quelles
+        (une octave à corriger ensuite au besoin), les paroles aussi (paroles=False : sans paroles)."""
+        import copy
+        pi, mi, part, _ = self._mesure(ident)
+        if not vers:
+            raise ErreurEdition('Choisis la voix qui reçoit la copie.')
+        pj, w = int(vers[0]), str(vers[1])
+        voix = str(voix)
+        parts = self.root.findall('part')
+        if not 0 <= pj < len(parts):
+            raise ErreurEdition(f'Portée introuvable : {pj + 1}')
+        if (pj, w) == (pi, voix):
+            raise ErreurEdition('Choisis une autre voix que celle copiée.')
+        cible = parts[pj]
+        ms, mc = part.findall('measure'), cible.findall('measure')
+        fin = mi if a is None else max(mi, min(int(a), len(ms) - 1, len(mc) - 1))
+        copiees = 0
+        for k in range(mi, fin + 1):
+            src, dst = ms[k], mc[k]
+            # durées ramenées aux divisions de la portée d'arrivée (affinées au besoin)
+            facteur = F(self._divisions(cible, dst), self._divisions(part, src))
+            besoin = 1
+            for e in self._voix_mesure(src)[0].get(voix, []):
+                besoin = max(besoin, (e[0] * facteur).denominator, (e[1] * facteur).denominator)
+            if besoin > 1:
+                self._multiplie_divisions(cible, besoin)
+            ds, dd = self._divisions(part, src), self._divisions(cible, dst)
+            facteur = F(dd, ds)
+            ev_src = self._voix_mesure(src)[0].get(voix, [])
+            voix_d, autres = self._voix_mesure(dst)
+            staff = next((e[2][0].findtext('staff') for e in voix_d.get(w, [])), None)
+            if staff is None and voix_d:
+                staff = next(iter(voix_d.values()))[0][2][0].findtext('staff')
+            nouveaux = []
+            for debut, d, notes in ev_src:
+                copies = []
+                for n in notes:
+                    c = copy.deepcopy(n)
+                    c.set('id', self._nouvel_id())
+                    for tag in ('stem', 'beam', 'staff'):
+                        for x in c.findall(tag):
+                            c.remove(x)
+                    if not paroles:
+                        for x in c.findall('lyric'):
+                            c.remove(x)
+                    du = c.find('duration')
+                    if du is not None:
+                        du.text = str(int(F(int(du.text)) * facteur))
+                    self._met_voix(c, w)
+                    if staff:
+                        st = ET.Element('staff')
+                        st.text = staff
+                        c.insert(self._place(c, 'staff'), st)
+                    copies.append(c)
+                    copiees += 1
+                nouveaux.append([debut * facteur, d * facteur, copies])
+            if not nouveaux:
+                attendu = self._attendu(cible, dst)
+                nouveaux = self._silences(0, attendu, dd, w, staff)
+            voix_d[w] = nouveaux
+            self._reecrit(dst, voix_d, autres)
+            self._repare_poutres(dst)
+            self._ajoute_a('vues', f'{pj}-{k}')
+        return {'notes': copiees, 'mesures': fin - mi + 1}
 
     @staticmethod
     def _attributs(m):

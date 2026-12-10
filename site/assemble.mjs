@@ -241,6 +241,26 @@ for (const [url, b] of coquille) {
 }
 if (tiers.length) throw new Error('Ressources d\'un autre site :\n' + tiers.join('\n'));
 
+// `wrangler pages deploy` n'envoie jamais un dossier « node_modules » (exclusion codée en dur dans wrangler ; le
+// premier déploiement du 2026-12-10 servait 404 pour Pyodide, onnxruntime et espeak) : ces modules sont servis à
+// /modules/, et les scripts de la page qui les importent sont réécrits en conséquence.
+const NM = '/node_modules/', MOD = '/modules/';
+for (const carte of [coquille, lourds, demande]) {
+  for (const [url, b] of [...carte]) {
+    let u = url, c = b;
+    if (url.startsWith(NM)) u = MOD + url.slice(NM.length);
+    if (/\.(m?js|html?)$|\/$/.test(url) && !url.startsWith(NM)) {
+      const s = b.toString('utf8');
+      if (s.includes(NM)) c = Buffer.from(s.split(NM).join(MOD));
+    }
+    if (u !== url) carte.delete(url);
+    if (u !== url || c !== b) carte.set(u, c);
+  }
+}
+for (const url of [...coquille.keys(), ...lourds.keys(), ...demande.keys()]) {
+  if (url.split('/').includes('node_modules')) throw new Error(`${url} : dossier node_modules, jamais envoyé par wrangler`);
+}
+
 // Cloudflare Pages redirige toute adresse en .html (308) : seules les pages (« /x/ ») en servent
 for (const url of [...coquille.keys(), ...lourds.keys(), ...demande.keys()]) {
   if (/\.html?$/i.test(url)) throw new Error(`${url} : adresse en .html, redirigée par Cloudflare Pages`);
@@ -276,10 +296,10 @@ for (const [url, b] of [...lourds, ...demande]) {
   }
   (demande.has(url) ? entreeDemande : entreeLourds).push(e);
 }
-// listes de dossiers (synthese.mjs demande <dossier>/?liste) : tous les dossiers des fichiers lourds hors node_modules
+// listes de dossiers (synthese.mjs demande <dossier>/?liste) : tous les dossiers des fichiers lourds hors modules
 const listes = {};
 for (const { url } of [...entreeLourds, ...entreeDemande]) {
-  if (url.startsWith('/node_modules/')) continue;
+  if (url.startsWith(MOD)) continue;
   const parts = url.split('/');
   for (let i = 2; i < parts.length; i++) {
     const d = parts.slice(0, i).join('/') + '/';

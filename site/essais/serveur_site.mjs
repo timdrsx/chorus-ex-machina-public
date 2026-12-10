@@ -1,6 +1,7 @@
 // Faux Cloudflare Pages local, pour essayer le site assemblé (site/assemble.mjs) sans rien déployer :
 // - sert <dossier>/public comme Pages : « /x/ » -> x/index.html, « /x » (dossier) et « /x.html » -> redirection 308,
-//   adresse inconnue -> 404.html avec le statut 404 ; en-têtes de _headers sur les fichiers seulement ;
+//   adresse inconnue -> 404.html avec le statut 404 ; en-têtes de _headers sur les fichiers seulement ; tout chemin
+//   qui passe par un dossier node_modules -> 404 (wrangler ne les envoie jamais) ;
 // - routes de _routes.json -> la vraie Function (<dossier>/functions/compte.js), avec une fausse base D1 sur SQLite
 //   (node:sqlite) qui suit le même schéma (<dossier>/d1/schema.sql) ;
 // - journal de toutes les requêtes reçues (pour vérifier ce que reçoit le compteur et ce qui est téléchargé).
@@ -99,6 +100,10 @@ export async function demarre({ dossier = 'site/dist', port = 8655, base = null 
     if (chemin.endsWith('/index.html')) return envoie(308, { Location: chemin.slice(0, -'index.html'.length) });
     if (chemin.endsWith('.html')) return envoie(308, { Location: chemin.slice(0, -5) });
     let cible = null;
+    // comme `wrangler pages deploy`, qui n'envoie jamais un dossier node_modules : un tel fichier n'existe pas en ligne
+    if (chemin.split('/').includes('node_modules')) {
+      return envoie(404, { ...entetes(chemin), 'Content-Type': TYPES['.html'] }, fs.readFileSync(path.join(pub, '404.html')));
+    }
     if (fs.existsSync(f) && fs.statSync(f).isDirectory()) {
       if (!chemin.endsWith('/')) return envoie(308, { Location: chemin + '/' + u.search });
       if (fs.existsSync(path.join(f, 'index.html'))) cible = path.join(f, 'index.html');

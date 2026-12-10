@@ -23,8 +23,19 @@ essais/campagne.py (verif_audio.score : part des notes de la ligne retrouvées d
 transpositions, meilleure ligne au nom du pupitre). Les pistes d'un même pupitre (« Partie 1 », « Partie 3 »…) sont
 mises bout à bout. Les notes des enregistrements sont gardées en cache (livraisons/P/audio).
 
+Noms et places (chantier 07, scans sur le site, utile surtout avec CHORUS_SCANS=homr) :
+- noms : portées du projet qui portent un nom de pupitre (pas « Portée k ») ; pour un scan à enregistrements, pupitres
+  enregistrés retrouvés par le nom d'une ligne lue (sinon notes_au_son compare à toutes les lignes) ;
+- places : mesures de la partition qui ont une place sur le scan (doute.places, cadre de l'éditeur), et, quand le
+  livre d'Audiveris est en cache (essai0/*.omr), places « justes » : le cadre recouvre une mesure d'Audiveris à moitié
+  au moins (intersection sur union des largeurs >= 0,5, dans un système d'Audiveris à la même hauteur).
+
 Bancs : « complet » (tous les scans, 6 à 9 min en -j=4 sur le portable, OMR en cache), « rapide » (RAPIDE, ~2 min,
 pour le banc d'après fusion), ou un jeu (« reglage », « controle »). Les scans du contrôle ne sont que mesurés.
+
+Hauteurs (chantier 07r) : pour un scan dont la vérité est une partition (PDF numérique jumeau ou projet corrigé à la
+main), hauteurs chantées de chaque ligne vraie retrouvées dans l'ordre dans la ligne lue appariée (même appariement
+que les syllabes) ; les enregistrements, eux, ne suivent pas toujours l'arrangement du scan.
 
 Usage : python -X utf8 essais/banc_vrais_scans.py [complet|rapide|reglage|controle] [-j=N] [--seul=nom,...]
         [--sortie=f.json] [--appli=dossier]
@@ -55,6 +66,8 @@ sys.path.insert(0, str(ICI))
 TRAVAIL = RACINE / 'livraisons' / 'G'
 # projets lus par le banc : à part pour chaque session qui le lance en même temps (CHORUS_BANC_PROJETS)
 PROJETS_LUS = Path(os.environ.get('CHORUS_BANC_PROJETS') or TRAVAIL / 'projets')
+# lectures d'Audiveris et de homr en cache : un autre dossier (CHORUS_BANC_OMR) pour un essai qui en relit une partie
+CACHE_OMR = Path(os.environ.get('CHORUS_BANC_OMR') or TRAVAIL / 'omr')
 PROJETS = RACINE / 'appli' / 'projets'
 BASE = 'base'
 
@@ -100,9 +113,10 @@ def notes_enregistrement(f):
     return n
 
 
-def notes_au_son(P, dossier):
+def notes_au_son(P, dossier, par_nom=None):
     """{pupitre: taux} : chaque pupitre enregistré contre la meilleure ligne lue à son nom (toutes les parties bout à
-    bout), comme campagne.py. None sans enregistrement par pupitre."""
+    bout), comme campagne.py. None sans enregistrement par pupitre. par_nom (dict) reçoit {pupitre: vrai si une
+    ligne lue porte son nom}."""
     import re
     import campagne as C
     import verif_audio as V
@@ -126,8 +140,48 @@ def notes_au_son(P, dossier):
                 print(f'enregistrement illisible, sauté : {f.name}', flush=True)
         if not notes:
             continue
-        cand = [k for k in L if re.search(C.PUPITRES[pu], k.lower())] or list(L)
+        cand = [k for k in L if re.search(C.PUPITRES[pu], k.lower())]
+        if par_nom is not None:
+            par_nom[pu] = bool(cand)
+        cand = cand or list(L)
         out[pu] = round(float(max((V.score(L[k], notes)[0] for k in cand), default=0.0)), 4)
+    return out
+
+
+def noms_portees(P):
+    """(portées du projet, portées nommées d'un pupitre) : un nom qui n'est pas « Portée k »."""
+    import re
+    noms = [p['nom'] for p in P.partition['portees']]
+    return len(noms), sum(1 for n in noms if not re.fullmatch(r'Portée \d+( \(\d+\))?', n or ''))
+
+
+def places_scan(P, cache):
+    """Place des mesures sur le scan (doute.places, comme l'éditeur) : {'mesures', 'placees', 'comparees', 'justes'}
+    ; comparées au livre d'Audiveris en cache quand il y en a un."""
+    from moteur import doute
+    ed = P.edition()
+    ctx = ed.contexte()
+    pl = doute.places(ctx, ed.premiere_page)
+    total = len(doute.lit(ctx.racine)['mesures']) if ctx.racine is not None else 0
+    out = {'mesures': total, 'placees': len(pl), 'comparees': 0, 'justes': 0}
+    livres = sorted(Path(cache).glob('essai0/*.omr'))
+    pages = {p['n']: p for p in doute.livre(livres[-1])} if livres else {}
+    for b in pl.values():
+        pg = pages.get(b['page'])
+        if not pg or not pg['largeur'] or not pg['hauteur'] or not b['portees']:
+            continue
+        W, H = pg['largeur'], pg['hauteur']
+        yc = (b['portees'][0][0] + b['portees'][-1][1]) / 2
+        sys_ = [sy for sy in pg['systemes'] if sy['portees'] and sy['mesures']
+                and min(p[1] for p in sy['portees']) / H - 0.02 <= yc <= max(p[2] for p in sy['portees']) / H + 0.02]
+        out['comparees'] += 1
+        if not sys_:
+            continue
+        def iou(m):
+            a0, a1 = m[0] / W, m[1] / W
+            inter = max(0.0, min(a1, b['x1']) - max(a0, b['x0']))
+            return inter / max(1e-9, max(a1, b['x1']) - min(a0, b['x0']))
+        out['justes'] += max(iou(m) for sy in sys_ for m in sy['mesures']) >= 0.5
     return out
 
 
@@ -152,18 +206,29 @@ def branche_cache(cache):
         shutil.copytree(c, dossier, ignore=shutil.ignore_patterns('fait'))
         return sorted(dossier.rglob('*.mxl')), json.loads((c / 'fait').read_text(encoding='utf-8'))['echecs']
 
+    # lectures du homr de l'appli : à part pour le code principal de homr (617, chantier 07r), pour que le banc mesure
+    # le lecteur réellement utilisé
+    sous = 'homr617' if getattr(lecture, 'HOMR_617', False) else 'homr'
+
     def homr(png, programme=None):
-        c = cache / 'homr' / (png.stem + ('' if programme is None else '-' + Path(programme).stem))
-        if not (c / 'fait').exists():
+        c = cache / sous / (png.stem + ('' if programme is None else '-' + Path(programme).stem))
+        # homr seul (CHORUS_SCANS=homr) : la place des notes sur la page (page.positions.json) sert aux paroles
+        positions = programme is None and lecture.LECTEURS_SCANS == 'homr'
+        if not (c / 'fait').exists() or (positions and (c / 'page.musicxml').exists()
+                                          and not (c / 'page.positions.json').exists()):
             x = vrai_homr(png, programme)
             c.mkdir(parents=True, exist_ok=True)
             if x is not None:
                 shutil.copy(x, c / 'page.musicxml')
+                if x.with_suffix('.positions.json').exists():
+                    shutil.copy(x.with_suffix('.positions.json'), c / 'page.positions.json')
             (c / 'fait').write_text('1', encoding='utf-8')
         if not (c / 'page.musicxml').exists():
             return None
         x = png.with_suffix('.musicxml')
         shutil.copy(c / 'page.musicxml', x)
+        if (c / 'page.positions.json').exists():
+            shutil.copy(c / 'page.positions.json', x.with_suffix('.positions.json'))
         return x
 
     lecture._audiveris, lecture._homr = audiveris, homr
@@ -210,6 +275,47 @@ def lignes_projet(P):
             syl = [E.norme(v.get('texte')) for v in x['evts'] if v.get('pitch') is not None and E.norme(v.get('texte'))]
             if syl:
                 out[f"{e.etat['titre']} | {nom}"] = syl
+    return out
+
+
+def hauteurs_projet(P):
+    """Hauteurs chantées par ligne (toutes parties), dans l'ordre, en texte (« 67 ») pour l'alignement."""
+    out = {}
+    for e in (P.enfants() or [P]):
+        for nom, x in e.lignes().items():
+            h = [str(int(v['pitch'])) for v in x['evts'] if v.get('pitch') is not None]
+            if h:
+                out[f"{e.etat['titre']} | {nom}"] = h
+    return out
+
+
+def verite_hauteurs(nom, spec):
+    """Hauteurs vraies par ligne (chantier 07r) : partition numérique jumelle (PDF lu exactement) ou projet corrigé à
+    la main ; None pour une vérité de paroles seules (Anima). Les enregistrements ne suivent pas toujours
+    l'arrangement du scan (Autre scan : passages et reprises) : cette mesure-ci compare à la partition."""
+    from moteur import projet
+    if spec is None or spec[0] == 'notes':
+        return None
+    if spec[0] == 'projet':
+        projet.RACINE = PROJETS
+        P = projet.Projet(spec[1])
+        out = {}
+        for e in ([x for x in P.enfants() if (x.dir / 'corrige.musicxml').exists()]
+                  or ([P] if (P.dir / 'corrige.musicxml').exists() else [])):
+            out.update(hauteurs_projet(e))
+        return out or None
+    f = TRAVAIL / 'verite' / f'{nom}.hauteurs.json'
+    if f.exists():
+        return json.loads(f.read_text(encoding='utf-8'))
+    from moteur import lecture
+    if hasattr(lecture, '_vrais_lecteurs'):
+        lecture._audiveris, lecture._homr = lecture._vrais_lecteurs
+    P = lit(spec[1], TRAVAIL / 'verite_projets' / nom)
+    if 'Scan' in (P.etat.get('source') or '') or P.etat.get('omr'):
+        raise ValueError(f"la vérité de {nom} n'est pas lue exactement ({P.etat.get('source')})")
+    out = hauteurs_projet(P)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps(out, ensure_ascii=False), encoding='utf-8')
     return out
 
 
@@ -270,8 +376,9 @@ def un_scan(args):
     nom, scan, spec, jeu = args
     t0 = time.time()
     try:
-        cache = TRAVAIL / 'omr' / nom
+        cache = CACHE_OMR / nom
         vrai = verite(nom, spec) if spec else None
+        vraies_h = verite_hauteurs(nom, spec)
         amorce_cache(nom, cache)
         branche_cache(cache)
         P = lit(scan, PROJETS_LUS / nom)
@@ -284,8 +391,19 @@ def un_scan(args):
                      lignes={k: {'vrai': vrai[k], 'lu': lu.get(j) if j else None, 'ligne_lue': j, 'justes': n,
                                  'paires': p} for k, (j, n, p) in ap.items()},
                      lignes_lues_seules={j: b for j, b in lu.items() if j not in {x[0] for x in ap.values()}})
+        if vraies_h:
+            ap = apparie(vraies_h, hauteurs_projet(P))
+            r['hauteurs'] = {'justes': sum(n for _, n, _ in ap.values()), 'verite': sum(len(a) for a in vraies_h.values()),
+                             'lignes': {k: [j, n, len(vraies_h[k])] for k, (j, n, _) in ap.items()}}
         if Path(scan).resolve().is_relative_to((RACINE / BASE).resolve()):
-            r['notes'] = notes_au_son(P, Path(scan).parent)
+            r['noms_pupitres'] = {}
+            r['notes'] = notes_au_son(P, Path(scan).parent, r['noms_pupitres'])
+        r['portees'], r['portees_nommees'] = noms_portees(P)
+        try:
+            r['places'] = places_scan(P, cache)
+        except Exception:  # noqa: BLE001 - un moteur d'avant le chantier 07 n'a pas toujours de quoi placer
+            r['places'] = None
+            r['places_erreur'] = traceback.format_exc().strip().splitlines()[-1]
         r['secondes'] = round(time.time() - t0)
     except Exception:  # noqa: BLE001
         r = {'nom': nom, 'jeu': jeu, 'erreur': traceback.format_exc(), 'secondes': round(time.time() - t0)}
@@ -306,23 +424,45 @@ def resume(res, banc, secondes):
         commit = None
     scans, par_jeu = {}, {}
     for r in res:
-        s = {'jeu': r['jeu'], 'secondes': r.get('secondes'), 'syllabes': None, 'notes': None}
+        s = {'jeu': r['jeu'], 'secondes': r.get('secondes'), 'syllabes': None, 'notes': None,
+             'portees': [r.get('portees_nommees'), r.get('portees')], 'noms_pupitres': r.get('noms_pupitres'),
+             'places': r.get('places'), 'hauteurs': None}
         scans[r['nom']] = s
         if 'erreur' in r:
             s['erreur'] = r['erreur'].strip().splitlines()[-1]
             continue
-        t = par_jeu.setdefault(r['jeu'], {'syl': [0, 0], 'voix': []})
+        t = par_jeu.setdefault(r['jeu'], {'syl': [0, 0], 'voix': [], 'nommees': [0, 0], 'par_nom': [0, 0],
+                                          'places': [0, 0, 0, 0], 'h': [0, 0]})
+        t['nommees'][0] += r.get('portees_nommees') or 0
+        t['nommees'][1] += r.get('portees') or 0
+        for v in (r.get('noms_pupitres') or {}).values():
+            t['par_nom'][0] += bool(v)
+            t['par_nom'][1] += 1
+        if r.get('places'):
+            for i, k in enumerate(('placees', 'mesures', 'justes', 'comparees')):
+                t['places'][i] += r['places'][k]
         if 'verite' in r:
             s['syllabes'] = {'justes': r['justes'], 'verite': r['verite'], 'taux': taux(r['justes'], r['verite'])}
             t['syl'][0] += r['justes']
             t['syl'][1] += r['verite']
+        if r.get('hauteurs'):
+            h = r['hauteurs']
+            s['hauteurs'] = {'justes': h['justes'], 'verite': h['verite'], 'taux': taux(h['justes'], h['verite'])}
+            t['h'][0] += h['justes']
+            t['h'][1] += h['verite']
         if r.get('notes'):
             v = r['notes']
             s['notes'] = {'voix': v, 'moyenne': round(sum(v.values()) / len(v), 4)}
             t['voix'] += list(v.values())
     jeux_ = {k: {'syllabes': {'justes': v['syl'][0], 'verite': v['syl'][1], 'taux': taux(*v['syl'])},
                  'notes': {'voix': len(v['voix']),
-                           'moyenne': round(sum(v['voix']) / len(v['voix']), 4) if v['voix'] else None}}
+                           'moyenne': round(sum(v['voix']) / len(v['voix']), 4) if v['voix'] else None},
+                 'hauteurs': {'justes': v['h'][0], 'verite': v['h'][1], 'taux': taux(*v['h'])},
+                 'noms': {'portees_nommees': v['nommees'][0], 'portees': v['nommees'][1],
+                          'pupitres_par_nom': v['par_nom'][0], 'pupitres': v['par_nom'][1],
+                          'taux_pupitres': taux(*v['par_nom'])},
+                 'places': {'placees': v['places'][0], 'mesures': v['places'][1], 'taux': taux(*v['places'][:2]),
+                            'justes': v['places'][2], 'comparees': v['places'][3], 'taux_justes': taux(*v['places'][2:])}}
              for k, v in sorted(par_jeu.items())}
     return {'banc': banc, 'commit': commit, 'appli': APPLI, 'secondes': round(secondes), 'jeux': jeux_,
             'scans': scans, 'detail': res}
@@ -357,11 +497,17 @@ if __name__ == '__main__':
         if s['notes']:
             no = f"notes {s['notes']['moyenne']:6.1%} (" + ' '.join(
                 f'{k[:3]} {v:.0%}' for k, v in s['notes']['voix'].items()) + ')'
-        print(f"{r['nom']:18s} {r['jeu']:9s} {syl}  {no}  ({r['secondes']} s)")
+        ha = f"hauteurs {s['hauteurs']['taux']:6.1%}" if s['hauteurs'] else ''
+        print(f"{r['nom']:18s} {r['jeu']:9s} {syl}  {no}  {ha}  ({r['secondes']} s)")
     for jeu, v in out['jeux'].items():
         sy, no = v['syllabes'], v['notes']
         print(f"{jeu} : syllabes chantées justes, dans l'ordre {sy['justes']} / {sy['verite']} = {sy['taux'] or 0:.1%} ;"
-              f" notes au son {no['moyenne'] or 0:.1%} ({no['voix']} voix)")
+              f" notes au son {no['moyenne'] or 0:.1%} ({no['voix']} voix) ; hauteurs justes dans l'ordre (contre la "
+              f"partition) {v['hauteurs']['justes']} / {v['hauteurs']['verite']} = {v['hauteurs']['taux'] or 0:.1%}")
+        nm, pl = v['noms'], v['places']
+        print(f"{jeu} : portées nommées {nm['portees_nommees']} / {nm['portees']} ; pupitres enregistrés retrouvés par "
+              f"leur nom {nm['pupitres_par_nom']} / {nm['pupitres']} ; mesures placées sur le scan {pl['placees']} / "
+              f"{pl['mesures']}, justes (contre Audiveris) {pl['justes']} / {pl['comparees']}")
     print(f"{out['secondes']} s")
     sortie = Path(opts.get('sortie', RACINE / 'livraisons' / 'P' / f'banc_{quoi}.json'))
     sortie.parent.mkdir(parents=True, exist_ok=True)

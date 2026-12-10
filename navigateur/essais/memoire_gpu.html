@@ -1,0 +1,130 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Mémoire WebGPU</title>
+<pre id="j"></pre>
+<script type="module">
+// Mémoire WebGPU modèle par modèle (chantier 07b) : un modèle du prototype seul sous onnxruntime-web (WebGPU),
+// entrées aléatoires de formes réalistes, une série de longueurs (trames). Après chaque calcul : temps, pic de
+// mémoire du processus GPU (window.memoireGpu, posée par essais/memoire_gpu.mjs) et, côté page, octets des tampons
+// WebGPU vivants (createBuffer moins destroy : ce que la page tient vraiment) et leur pic pendant le calcul.
+// ?modele=vocodeur|diffusion|hauteur&l=500,1000,2000&rep=1&cache=bucket|lazyRelease|disabled&ort=all|webgpu
+// &morceau=0 (vocodeur : longueur des morceaux, 0 = d'un bloc)
+const q = new URLSearchParams(location.search);
+const $j = document.getElementById('j');
+const dit = (s) => { console.log(s); $j.textContent += s + '\n'; };
+const MODELES = '/livraisons/modeles/web/';
+const modele = q.get('modele') ?? 'vocodeur';
+const longueurs = (q.get('l') ?? '500,1000,2000').split(',').map(Number);
+const rep = Number(q.get('rep') ?? 1);
+const cache = q.get('cache');
+const paquet = q.get('ort') === 'webgpu' ? 'ort.webgpu.min.mjs' : 'ort.all.min.mjs';
+
+// comptage des tampons WebGPU de la page
+const vivants = new Map();
+let octets = 0, picOctets = 0, crees = 0;
+// ?pool=1 : un tampon de stockage « détruit » est gardé et rendu au prochain createBuffer de même taille et même
+// usage (essai du remède) ; vidé après chaque calcul
+// ?pool=2 : le remède retenu, tampons_gpu.mjs (recyclage, et cache d'onnxruntime contourné), vidé après chaque calcul
+const POOL = q.get('pool') === '1';
+const vraieTaille = new WeakMap();
+const pool = new Map();
+const cle = (size, usage) => `${size}|${usage}`;
+const recyclable = (usage) => (usage & GPUBufferUsage.STORAGE) && !(usage & (GPUBufferUsage.MAP_READ | GPUBufferUsage.MAP_WRITE));
+let recycles = 0;
+const cb = GPUDevice.prototype.createBuffer;
+GPUDevice.prototype.createBuffer = function (d) {
+  if (POOL && !d.mappedAtCreation && recyclable(d.usage)) {
+    const l = pool.get(cle(d.size, d.usage));
+    if (l?.length) { recycles += 1; return l.pop(); }
+  }
+  const b = cb.call(this, d);
+  vivants.set(b, d.size);
+  octets += d.size; crees += 1;
+  picOctets = Math.max(picOctets, octets);
+  return b;
+};
+const de = GPUBuffer.prototype.destroy;
+GPUBuffer.prototype.destroy = function () {
+  if (POOL && recyclable(this.usage) && vivants.has(this)) {
+    const k = cle(vraieTaille.get(this) ?? this.size, this.usage);
+    if (!pool.has(k)) pool.set(k, []);
+    pool.get(k).push(this);
+    return undefined;
+  }
+  if (vivants.has(this)) { octets -= vivants.get(this); vivants.delete(this); }
+  return de.call(this);
+};
+const mo = (x) => Math.round(x / 1e6);
+const recyclage = q.get('pool') === '2' ? await import('/tampons_gpu.mjs') : null;
+const statsRecyclage = recyclage?.installeRecyclage({ ecart: Number(q.get('ecart') ?? 2) });
+
+const ort = await import('/node_modules/onnxruntime-web/dist/' + paquet);
+ort.env.wasm.numThreads = 4;
+ort.env.wasm.wasmPaths = '/node_modules/onnxruntime-web/dist/';
+const fichier = { vocodeur: 'vocoder.onnx', diffusion: 'llane_diffusion.onnx', hauteur: 'hauteur.onnx' }[modele];
+const webgpu = cache ? { name: 'webgpu', storageBufferCacheMode: cache } : 'webgpu';
+const octetsModele = new Uint8Array(await (await fetch(MODELES + fichier)).arrayBuffer());
+const session = await ort.InferenceSession.create(octetsModele, { executionProviders: [webgpu], graphOptimizationLevel: 'all' });
+const memoireGpu = window.memoireGpu ?? (async () => ({}));
+const depart = await memoireGpu();
+dit(`${modele} chargé : GPU ${depart.actuel_mo} Mo, tampons page ${mo(octets)} Mo`);
+
+let graine = 1;
+const alea = () => { graine = (graine * 1103515245 + 12345) % 2147483648; return graine / 2147483648; };
+const normal = (n, s = 1, m = 0) => Float32Array.from({ length: n }, () => m + s * (alea() + alea() + alea() - 1.5) * 2);
+const T = (type, data, dims) => new ort.Tensor(type, data, dims);
+
+function entrees(L) {
+  if (modele === 'vocodeur') {
+    const ph = Float32Array.from({ length: 9 }, (_, i) => (i ? alea() : 0));
+    return { mel: T('float32', normal(L * 128, 1.5, -5), [1, L, 128]),
+             f0: T('float32', new Float32Array(L).fill(220), [1, L]),
+             '/generator/m_source/l_sin_gen/RandomUniform_output_0': T('float32', ph, [1, 1, 9]),
+             '/generator/m_source/l_sin_gen/RandomNormalLike_output_0': T('float32', normal(L * 512 * 9), [1, L * 512, 9]) };
+  }
+  if (modele === 'diffusion') {
+    return { condition: T('float32', normal(L * 384, 0.5), [1, L, 384]), depth: T('float32', new Float32Array([1]), []),
+             steps: T('int64', new BigInt64Array([20n]), []),
+             '/diffusion/RandomNormalLike_output_0': T('float32', normal(128 * L), [1, 1, 128, L]) };
+  }
+  const n = Math.max(2, Math.round(L / 10));
+  const d = new BigInt64Array(n).fill(BigInt(Math.floor(L / n)));
+  d[n - 1] += BigInt(L - Math.floor(L / n) * n);
+  const m = Math.max(1, Math.round(L / 40));
+  const nd = new BigInt64Array(m).fill(BigInt(Math.floor(L / m)));
+  nd[m - 1] += BigInt(L - Math.floor(L / m) * m);
+  const f = {
+    encoder_out: T('float32', normal(n * 384, 0.5), [1, n, 384]), ph_dur: T('int64', d, [1, n]),
+    note_midi: T('float32', new Float32Array(m).fill(60), [1, m]), note_dur: T('int64', nd, [1, m]),
+    pitch: T('float32', new Float32Array(L).fill(60), [1, L]), expr: T('float32', new Float32Array(L).fill(1), [1, L]),
+    retake: T('bool', new Uint8Array(L).fill(1), [1, L]), spk_embed: T('float32', normal(L * 384, 0.1), [1, L, 384]),
+    steps: T('int64', new BigInt64Array([10n]), []),
+    '/RandomUniformLike_output_0': T('float32', Float32Array.from({ length: n }, alea), [1, n]),
+    '/pitch_predictor/RandomNormalLike_output_0': T('float32', normal(64 * L), [1, 1, 64, L]),
+  };
+  return Object.fromEntries(session.inputNames.map((k) => [k, f[k]]));
+}
+
+const lignes = [];
+for (let r = 0; r < rep; r++) {
+  for (const L of longueurs) {
+    const feeds = entrees(L);
+    picOctets = octets;
+    const c0 = crees;
+    const t = performance.now();
+    const out = await session.run(feeds);
+    const s = +((performance.now() - t) / 1000).toFixed(2);
+    for (const v of Object.values(out)) v.dispose?.();
+    let pic_pool = 0;
+    for (const l of pool.values()) for (const b of l) { pic_pool += vivants.get(b); octets -= vivants.get(b); vivants.delete(b); de.call(b); }
+    pool.clear();
+    recyclage?.vide();
+    const g = await memoireGpu();
+    const l = { L, s, gpu_pic_mo: g.pic_mo, gpu_apres_mo: g.actuel_mo, page_pic_mo: mo(picOctets),
+                page_apres_mo: mo(octets), tampons_crees: crees - c0, tampons_vivants: vivants.size, recycles, pool_mo: mo(pic_pool) };
+    lignes.push(l);
+    dit(JSON.stringify(l));
+  }
+}
+window.__resultat = { recyclage: statsRecyclage, modele, cache, paquet, lignes, depart };
+</script>

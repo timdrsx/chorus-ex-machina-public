@@ -1,0 +1,261 @@
+"""Le site (chantier 07a) : les routes de l'appli locale (appli/api.py) servies par le Worker du navigateur.
+
+Le moteur tourne tel quel sous Pyodide (synthese_web.installe a déjà remplacé onnxruntime, espeak-ng et lameenc).
+Ici, seulement ce qui change entre un serveur à fils et un Worker de navigateur :
+
+  - les tâches longues (lecture, génération) sont des tâches coopératives de Pyodide : le Worker les lance par
+    callPromising (globalThis.chorusSite.tache) ; elles rendent la main à chaque pas de la lecture (progression),
+    à chaque calcul des modèles (onnxruntime-web, asynchrone), à chaque phrase chantée et, par moteur.cession, dans
+    les longues boucles de la lecture (systèmes d'un PDF, images des pages, parties) ; les requêtes de la page
+    (sondages de progression…) passent pendant ce temps ;
+  - les projets sont dans l'OPFS, recopiés dans le système de fichiers de Pyodide quand une requête en a besoin
+    (stockage.mjs) : api.charge demande d'abord la partition et ses parties (PREPARE) ;
+  - la génération écrit chaque ligne chantée dès qu'elle est finie : un onglet fermé puis rouvert reprend sans
+    refaire les lignes déjà chantées (api.REPRISE) ;
+  - retraits : MuseScore (.mscz : le site demande un export MusicXML) ; relecture et lecture IA (elles appellent
+    `claude -p`, absent ici : elles restent éteintes) ;
+  - scans (chantier 07, « scans sur le site ») : lus par homr seul dans la page (lecture.omr avec homr_lecteur, sans
+    Audiveris). La lecture des scans (paquets Python et modèles de homr, 158 Mo) n'est chargée qu'au premier scan
+    (_installe_scans) : le Worker télécharge les modèles avec leur progression, puis homr_lecteur est branché.
+"""
+import json
+import re
+from pathlib import Path
+
+import numpy as np
+
+import api
+from moteur import cession, chant, lecture, projet
+
+RACINE = Path('/travail/projets')
+LECTEUR_SCANS = None  # f(chemin, travail, progres, langues) -> (MusicXML, pages illisibles), comme lecture.omr
+_OMR = [None]  # lecture.omr d'origine (homr seul une fois homr_lecteur installé)
+SANS_SCANS = ("Partition scannée : la lecture des scans n'a pas pu être chargée dans ce navigateur ({cause}). "
+              "Recharge la page et réessaie, ou dépose un PDF exporté par un logiciel de musique, ou un fichier "
+              "MusicXML.")
+SANS_MUSESCORE = ("Fichier MuseScore : le site ne sait pas l'ouvrir. Dans MuseScore, exporte la partition en "
+                  "MusicXML (Fichier > Exporter), puis dépose le fichier exporté.")
+
+
+def _js():
+    import js
+    return js.chorusSite
+
+
+def _attend(promesse):
+    from pyodide.ffi import run_sync
+    return run_sync(promesse)
+
+
+def dort(s):
+    """Attente qui rend la main aux autres tâches (time.sleep bloquerait tout le Worker)."""
+    _attend(_js().attends(int(s * 1000)))
+
+
+def cede():
+    """Rend la main un instant (requêtes en attente, progression)."""
+    _attend(_js().attends(0))
+
+
+def _cede_moteur():
+    """cede() pour moteur.cession : seulement dans un appel suspendable (tâche, requête) ; ailleurs, rien."""
+    from pyodide.ffi import can_run_sync
+    if can_run_sync():
+        cede()
+
+
+def tache(f):
+    from pyodide.ffi import create_proxy
+    _js().tache(create_proxy(f))
+
+
+def prepare(ident):
+    """Le projet ident et sa famille (parties) dans le système de fichiers de Pyodide (api.PREPARE). Pendant la lecture
+    du projet (ou de la partition entière dont il est une partie), ils y sont déjà : la lecture n'est lancée que sur un
+    projet chargé ou tout juste créé, et elle y écrit ses fichiers. La requête (sondage de progression…) n'attend alors
+    pas le stockage, qui recopie pendant ce temps dans l'OPFS ce que la lecture écrit (jusqu'à 3 s d'attente)."""
+    racine = re.sub(r'-p\d+$', '', str(ident))
+    if ident in api.LECTURES or racine in api.LECTURES:
+        return
+    _attend(_js().assure(ident))
+
+
+def taille(ident):
+    return int(_attend(_js().taille(ident)))
+
+
+def avant_generation(P):
+    _attend(_js().chargeStems(P.id))
+
+
+OPFS = 'chorus-projets'  # dossier des projets dans l'OPFS (navigateur/site/stockage.mjs, DOSSIER_OPFS)
+
+
+def ligne_chantee(P, cle):
+    """La ligne est-elle déjà chantée (api.estimation) ? stems/ reste dans l'OPFS hors d'une génération : on y regarde
+    sans rien recopier (stockage.mjs garde tous les fichiers d'un projet dans OPFS/chorus-projets/<id>/)."""
+    if (P.dir / 'stems' / f'{cle}.npy').exists():
+        return True
+    import js
+
+    async def cherche():
+        try:
+            h = await (await js.navigator.storage.getDirectory()).getDirectoryHandle(OPFS)
+            h = await (await h.getDirectoryHandle(P.id)).getDirectoryHandle('stems')
+            await h.getFileHandle(f'{cle}.npy')
+            return True
+        except Exception:  # noqa: BLE001 - absent (NotFoundError) : pas encore chantée
+            return False
+    return bool(_attend(cherche()))
+
+
+# --- génération : une ligne après l'autre, chacune écrite dès qu'elle est chantée ---------------------------------
+
+_STEMS = [None]
+
+
+def synthese_site(taches, tmap, progres=None, coeurs=None):
+    """projet.synthese sans processus : mêmes phrases (une phrase commune à deux lignes de même voix n'est rendue
+    qu'une fois), mêmes banques (projet._rend_phrase), mais ligne par ligne, et chaque ligne finie est écrite dans
+    stems/ (projet.generer ne les écrit qu'à la fin de toutes) pour la reprise après fermeture de l'onglet."""
+    rendus, out = {}, {}
+    for t in taches:
+        phs = chant.phrases_ligne(t['evts'], t['syl'], tmap, t['p'])
+        cles = [((t['banque'], t['style'], k), k) for k, _, _ in phs]
+        for n, ((c, _), (k, gap, notes)) in enumerate(zip(cles, phs)):
+            if c not in rendus:
+                rendus[c] = projet._rend_phrase((t['banque'], t['style'], notes, gap, t['p']))
+            if progres:
+                progres(t['nom'], (n + 1) / max(1, len(cles)))
+            cede()
+        if progres and not cles:
+            progres(t['nom'], 1.0)
+        audio = chant.assemble({k: rendus[c] for c, k in cles}, [k for _, k in cles], tmap)
+        if _STEMS[0] is not None:
+            _STEMS[0].mkdir(exist_ok=True)
+            np.save(_STEMS[0] / f"{t['cle']}.npy", audio)
+            _attend(_js().synchronise())
+        out[t['nom']] = (t['cle'], audio)
+    return out
+
+
+def _generer_site(generer):
+    def g(self):
+        _STEMS[0] = self.dir / 'stems'
+        try:
+            r = generer(self)
+            # pistes faites : la page lance « chorus:pistes » (compteur anonyme du site public, nombre de MP3 seul)
+            job = projet.TRAVAUX.get(self.id) or {}
+            if job.get('etat') == 'fini':
+                _js().pistesFaites(sum(str(f).lower().endswith('.mp3') for f in job.get('fichiers') or []))
+            return r
+        finally:
+            _STEMS[0] = None
+            _js().stemsFinis(self.id)
+    return g
+
+
+# --- lecture ----------------------------------------------------------------------------------------------------
+
+def _progres_site(progres):
+    def p(self, texte):
+        progres(self, texte)
+        cede()
+    return p
+
+
+def _installe_scans(progres=None):
+    """Premier scan : le Worker prépare homr (paquets Python, trois modèles téléchargés ou lus du cache, sessions
+    d'onnxruntime-web en WASM ; progression dans la page), puis homr_lecteur est branché sur lecture : lecture.omr
+    lit alors par homr seul."""
+    global LECTEUR_SCANS
+    import sys
+    if progres:
+        progres('Préparation de la lecture des scans (une seule fois)…')
+    try:
+        _attend(_js().installeHomr())
+        for p in ('/travail/homr_paquets', '/travail/appli'):
+            if p not in sys.path:
+                sys.path.insert(0, p)
+        from moteur import homr_lecteur
+        homr_lecteur.installe(homr_lecteur.moteur_navigateur())
+    except Exception as e:  # noqa: BLE001 - modèles introuvables, réseau coupé au premier scan…
+        raise lecture.ErreurLecture(SANS_SCANS.format(cause=str(e).splitlines()[0][:200] if str(e) else
+                                                      type(e).__name__)) from e
+    LECTEUR_SCANS = _OMR[0]
+
+
+def _omr_site(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True):
+    if LECTEUR_SCANS is None:
+        _installe_scans(progres)
+    return LECTEUR_SCANS(chemin, travail, progres, langues)
+
+
+def _musescore_site(src, out):
+    # un projet ouvert depuis un fichier fait par l'appli locale apporte l'export MusicXML de MuseScore : il sert
+    if not Path(out).exists():
+        raise lecture.ErreurLecture(SANS_MUSESCORE)
+
+
+def installe():
+    """Branche api et le moteur sur le Worker (après synthese_web.installe et l'import du moteur)."""
+    projet.RACINE = RACINE
+    RACINE.mkdir(parents=True, exist_ok=True)
+    api.TACHE, api.DORT, api.TAILLE, api.REPRISE = tache, dort, taille, True
+    api.PREPARE, api.AVANT_GENERATION = prepare, avant_generation
+    api.LIGNE_CHANTEE = ligne_chantee
+    api.FORMATS = {'.pdf', '.musicxml', '.xml', '.mxl', '.png', '.jpg', '.jpeg', '.tif', '.tiff'}
+    api.FORMATS_TEXTE = 'PDF, MusicXML (.musicxml, .mxl) ou image de la partition (.png, .jpg, .tif)'
+    api.FORMATS_CORRIGE = ('.musicxml', '.xml', '.mxl')
+    api.CORRIGE_TEXTE = 'La version corrigée doit être un fichier MusicXML (.musicxml, .mxl), pas un fichier {ext}.'
+    projet.synthese = synthese_site
+    projet.Projet.generer = _generer_site(projet.Projet.generer)
+    projet.Projet._progres_lecture = _progres_site(projet.Projet._progres_lecture)
+    # longues boucles du moteur (systèmes du lecteur vectoriel, images des pages, parties) : la main est rendue au
+    # plus toutes les cession.PAS secondes, et les requêtes de la page passent pendant la lecture
+    cession.installe(_cede_moteur)
+    if _OMR[0] is None:
+        _OMR[0] = lecture.omr
+    lecture.omr = _omr_site
+    lecture.exporter_musescore = _musescore_site
+    lecture.MUSESCORE = []
+
+
+def reprend():
+    """Au démarrage : relance les lectures et les générations coupées par la fermeture de l'onglet."""
+    for d in sorted(RACINE.iterdir()):
+        f = d / 'etat.json'
+        if not f.exists():
+            continue
+        try:
+            e = json.loads(f.read_text(encoding='utf-8'))
+        except ValueError:
+            continue
+        if e.get('parent'):
+            continue
+        if e.get('statut') == 'lecture' and e.get('lecture_demandee') is not None:
+            api.appelle('GET', f'/api/projets/{d.name}')
+        elif e.get('generation_demandee'):
+            api.appelle('GET', f'/api/projets/{d.name}/travail')
+
+
+def _octets(x):
+    return x.to_bytes() if hasattr(x, 'to_bytes') else bytes(x)  # Uint8Array du Worker, ou bytes
+
+
+def sert(methode, chemin, brut=None, nom=None, octets=None):
+    """Une requête de la page : {statut, entetes, corps (bytes)}. brut : corps JSON en octets ; nom, octets : le
+    fichier d'un envoi multipart (champ « fichier »)."""
+    corps = None
+    if brut is not None:
+        try:
+            corps = json.loads(_octets(brut))
+        except ValueError:
+            corps = api.SANS_CORPS
+    fichier = (str(nom), _octets(octets)) if nom is not None and octets is not None else None
+    r = api.appelle(str(methode), str(chemin), corps, fichier)
+    try:
+        corps = r.corps()
+    except OSError:  # fichier disparu entre-temps
+        r, corps = api.Reponse({'detail': 'Not Found'}, statut=404), b'{"detail":"Not Found"}'
+    return {'statut': r.statut, 'entetes': r.entetes_http(), 'corps': corps}

@@ -24,7 +24,9 @@ Node.js : une version récente (22 ou plus) ; sur une machine sans droits d'inst
 nodejs.org décompressée dans `%LOCALAPPDATA%/Programs/node-v…` suffit (`banc_navigateur.py` l'y trouve).
 
 Modèles du prototype (hors git, `livraisons/04/modeles/web/`, ~480 Mo), tirés des voix de `outil/voix/` (dont le
-modèle de hauteur `linguistique.onnx` + `hauteur.onnx`, chantier 04b ; `prepare_modeles.py hauteur` le refait seul) :
+modèle de hauteur `linguistique.onnx` + `hauteur.onnx`, chantier 04b ; `prepare_modeles.py hauteur` le refait seul ;
+PP-OCR `ppocr.onnx` + `ppocr.json`, chantier 07, tiré de `appli/outils/ppocr` ou `livraisons/05b/ppocr` :
+`prepare_modeles.py ppocr`) :
 
 ```
 navigateur/.outils/Scripts/python.exe -u navigateur/essais/prepare_modeles.py
@@ -44,6 +46,7 @@ une fois puis gardées dans le cache du navigateur. Les scans restent pour l'app
 Le prototype :
 - `index.html`, `index.mjs` : la page ; `moteur_page.mjs` : le moteur vu de la page ;
 - `travail.mjs` : le Web Worker où tourne tout le calcul (la page reste fluide ; `?worker=0` le garde dans la page) ;
+- `tampons_gpu.mjs` : recyclage des tampons WebGPU d'onnxruntime-web (processus GPU de 12 à 4 Go, chantier 07b) ;
 - `synthese.mjs` : Pyodide, onnxruntime-web (vocodeur par morceaux sur les longues phrases ; modèle de hauteur de la
   voix : partie linguistique en WASM, flot en WebGPU, `?ht=wasm` pour le flot en WASM ; `?cache=` mode de cache des
   tampons WebGPU, `?ort=webgpu` moteur WebGPU natif d'onnxruntime-web, essais du chantier 04b), espeak-ng et LAME en WASM ;
@@ -64,7 +67,12 @@ Le prototype :
 | Vocodeur par morceaux contre vocodeur d'un bloc | `navigateur/.outils/Scripts/python.exe -u navigateur/essais/vocodeur_morceaux.py 1024 0 8 16 32 64` |
 | Comparaison d'un projet | `.venv/Scripts/python.exe -X utf8 navigateur/essais/compare_synthese.py <projet>` |
 | Tableau de tous les projets (phonèmes, hauteur, onde, controle_chant, temps) | `.venv/Scripts/python.exe -X utf8 navigateur/essais/tableau_synthese.py [navigateur_webgpu\|navigateur_wasm] [--json f]` |
-| Toute la base lue dans Chrome | `pilote.mjs "http://127.0.0.1:8643/banc/lecture_base.html?part=0&parts=2"` (et `part=1`), puis `compare_lecture.py navigateur` |
+| Toute la base lue dans Chrome | `pilote.mjs "http://127.0.0.1:8643/banc/lecture_base.html?part=0&parts=2"` (et `part=1`), puis `compare_lecture.py navigateur` ; `&f=<morceau du chemin>` (répétable) : quelques PDF seulement, dans `navigateur_<part>_extrait.json` (à sortir du dossier avant `compare_lecture.py`, qui le lirait aussi) |
+| Tempo écrit lu dans Chrome contre natif | `essais/banc_tempo.py pdf livraisons/04/synthese/lecture/navigateur_0.json` contre `… pdf livraisons/04/lecture_natif.json` |
+| Temps d'un appel de PP-OCR dans le navigateur | `pilote.mjs "http://127.0.0.1:8643/banc/ppocr_temps.html?fils=1,4&ep=wasm,webgpu&L=320,1024,3616"` |
+| Mémoire du processus GPU, modèle par modèle (relevé toutes les 200 ms ; chantier 07b) | `node navigateur/essais/memoire_gpu.mjs "http://127.0.0.1:8643/banc/memoire_gpu.html?modele=vocodeur&pool=2&l=500,1000,3000"` |
+| Mémoire du processus GPU d'un chant entier (`&tampons=onnx` : sans le recyclage de `tampons_gpu.mjs`) | `node navigateur/essais/memoire_gpu.mjs "http://127.0.0.1:8643/?auto=1&projet=<id>&ep=webgpu&graine=1&depot=<variante>"` |
+| Deux rendus navigateur identiques au bit près ? | `.venv/Scripts/python.exe -X utf8 navigateur/essais/compare_variantes.py <projet> <variante A> <variante B>` |
 
 Résultats : `livraisons/04/synthese/<projet>/<variante>/` (audio brut des lignes, MP3, `journal.json`) et
 `comparaison.json`.

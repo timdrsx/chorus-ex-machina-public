@@ -1,0 +1,232 @@
+// Module commun du site public de Chorus ex machina, chargé par chaque page (<script type="module" src="/site/site.mjs">).
+// - enregistre le service worker (/sw.js : site et modèles gardés pour marcher hors ligne) ;
+// - compteur : POST /compte?e=visite à l'ouverture d'une page, POST /compte?e=pistes&n=<1..32> quand l'appli annonce
+//   des pistes produites (événement « chorus:pistes ») ; rien d'autre ne part, et rien hors ligne ;
+// - case « Ne pas me compter » de la page Vie privée ;
+// - pret() : premier chargement de Python, du moteur et des voix, avec la taille annoncée, une progression et la reprise.
+//
+// Point d'entrée pour l'interface (07a) — voir site/LISEZ-MOI.md :
+//   import { pret } from '/site/site.mjs';
+//   await pret(document.querySelector('main'));   // rend la main quand tout est en cache (et le SW aux commandes)
+//   ...
+//   dispatchEvent(new CustomEvent('chorus:pistes', { detail: { n: nombreDeMp3 } }));   // après une génération
+const MANIFESTE = '/site/fichiers.json';
+const CLE_NE_PAS_COMPTER = 'chorus-ne-pas-compter';
+let textesP = null;
+let manifesteP = null;
+
+export const textes = () => (textesP ??= fetch(`/site/textes/${document.documentElement.lang || 'fr'}.json`).then((r) => r.json()));
+export const manifeste = () => (manifesteP ??= fetch(MANIFESTE).then((r) => r.json()));
+const remplit = (t, v) => t.replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
+
+export function taille(o, T = { o: 'o', ko: 'Ko', mo: 'Mo', go: 'Go' }) {
+  if (o < 1e3) return `${o} ${T.o}`;
+  if (o < 1e6) return `${Math.round(o / 1e3)} ${T.ko}`;
+  if (o < 1e9) return `${Math.round(o / 1e6)} ${T.mo}`;
+  return `${(o / 1e9).toFixed(1).replace('.', ',')} ${T.go}`;
+}
+
+// ---- compteur (totaux seulement : voir site/functions/compte.js) ----
+const neComptePas = () => {
+  try { if (localStorage.getItem(CLE_NE_PAS_COMPTER) === '1') return true; } catch { /* stockage refusé */ }
+  return navigator.globalPrivacyControl === true;
+};
+
+export async function compte(e, n = 1) {
+  if (!navigator.onLine || neComptePas()) return;
+  let m;
+  try { m = await manifeste(); } catch { return; }
+  if (!m.compteur) return;
+  const p = new URLSearchParams({ e });
+  if (e === 'pistes') p.set('n', String(Math.min(32, Math.max(1, Math.round(n)))));
+  // sans corps, sans cookie (credentials: 'omit'), sans référent : seuls le nom de l'événement et le nombre partent
+  fetch('/compte?' + p, { method: 'POST', credentials: 'omit', cache: 'no-store', referrerPolicy: 'no-referrer',
+                          keepalive: true }).catch(() => {});
+}
+
+addEventListener('chorus:pistes', (ev) => compte('pistes', Number(ev.detail?.n) || 1));
+
+async function caseNePasCompter() {
+  const c = document.getElementById('ne-pas-compter');
+  if (!c) return;
+  const T = (await textes()).js;
+  try { c.checked = localStorage.getItem(CLE_NE_PAS_COMPTER) === '1'; } catch { c.disabled = true; }
+  if (navigator.globalPrivacyControl === true) {
+    c.checked = true;
+    c.disabled = true;
+    document.getElementById('ne-pas-compter-texte').textContent = T.compte_gpc;
+  }
+  c.onchange = () => {
+    try {
+      if (c.checked) localStorage.setItem(CLE_NE_PAS_COMPTER, '1');
+      else localStorage.removeItem(CLE_NE_PAS_COMPTER);
+    } catch { /* stockage refusé */ }
+  };
+}
+
+// ---- service worker ----
+function bandeau(texte, bouton, action) {
+  const d = document.createElement('div');
+  d.className = 'bandeau-site';
+  d.setAttribute('role', 'status');
+  d.append(Object.assign(document.createElement('span'), { textContent: texte }));
+  if (bouton) d.append(Object.assign(document.createElement('button'), { textContent: bouton, className: 'mini principal', onclick: action }));
+  document.body.append(d);
+  return d;
+}
+
+let enregistrement = null;
+export const enregistre = () => (enregistrement ??= enregistreUneFois());
+async function enregistreUneFois() {
+  if (!('serviceWorker' in navigator)) return null;
+  const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
+  // nouvelle version installée pendant qu'une ancienne tient la page : on propose de recharger (pas d'arrêt d'un
+  // calcul en cours sans le demander)
+  const propose = (w) => textes().then((T) => bandeau(T.js.maj_dispo, T.js.maj_bouton, () => {
+    window.__chorusRechargeAuChangement = true;
+    w.postMessage('activer');
+  }));
+  if (reg.waiting && navigator.serviceWorker.controller) propose(reg.waiting);
+  reg.addEventListener('updatefound', () => {
+    const w = reg.installing;
+    w?.addEventListener('statechange', () => {
+      if (w.state === 'installed' && navigator.serviceWorker.controller) propose(w);
+    });
+  });
+  let recharge = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (recharge || !window.__chorusRechargeAuChangement) return;
+    recharge = true;
+    location.reload();
+  });
+  return reg;
+}
+
+// Attend que le service worker tienne la page (il sert les listes de dossiers et réassemble les gros fichiers).
+async function auxCommandes() {
+  const reg = await navigator.serviceWorker.ready;
+  if (navigator.serviceWorker.controller) return;
+  const change = new Promise((ok) => navigator.serviceWorker.addEventListener('controllerchange', ok, { once: true }));
+  reg.active.postMessage('prendre');  // rechargement forcé (Maj+F5) : la page n'est pas tenue, le SW la reprend
+  await change;
+}
+
+// ---- premier chargement ----
+async function enCache(f, m) {
+  const c = await caches.open(f.modele ? m.cacheModeles : m.cacheLourd);
+  const r = await c.match(f.url);
+  return r?.headers.get('x-empreinte') === f.empreinte;
+}
+
+// Fichiers lourds encore absents du cache, avec leurs morceaux déjà gardés (reprise après une coupure).
+export async function reste() {
+  const m = await manifeste();
+  const manquants = [];
+  const morceaux = await caches.open(m.cacheMorceaux);
+  let octets = 0;
+  for (const f of m.lourds) {
+    if (await enCache(f, m)) continue;
+    let r = f.taille;
+    for (const x of f.morceaux ?? []) if (await morceaux.match(x.url)) r -= x.taille;
+    manquants.push(f);
+    octets += r;
+  }
+  return { manquants, octets, total: m.taille_lourds + m.taille_coquille };
+}
+
+// Lit une réponse en entier (le SW la met en cache en même temps), en comptant les octets.
+async function tire(url, avance) {
+  const r = await fetch(url, { cache: 'no-store' });
+  if (!r.ok) throw new Error(`${url} : ${r.status}`);
+  const lecteur = r.body.getReader();
+  for (;;) {
+    const { done, value } = await lecteur.read();
+    if (done) return;
+    avance(value.length);
+  }
+}
+
+async function telecharge(manquants, avance) {
+  const m = await manifeste();
+  const morceaux = await caches.open(m.cacheMorceaux);
+  for (const f of manquants) {
+    if (f.morceaux) {
+      for (const x of f.morceaux) if (!(await morceaux.match(x.url))) await tire(x.url, avance);
+      await tire(f.url, () => {});  // le SW recolle les morceaux et range le fichier entier
+    } else {
+      await tire(f.url, avance);
+    }
+  }
+}
+
+// Rend la main quand le site peut chanter : SW aux commandes, fichiers lourds en cache. Montre au besoin, dans
+// `hote`, la taille à télécharger, un bouton, la progression, et reprend tout seul après une coupure.
+// auto : lance le téléchargement sans attendre le bouton (essais automatiques : ?auto=1).
+export async function pret(hote = document.querySelector('main'), { auto = new URLSearchParams(location.search).has('auto') } = {}) {
+  const T = await textes();
+  const J = T.js;
+  const t = (o) => taille(o, T.octets);
+  if (!('serviceWorker' in navigator) || !window.caches) {
+    hote.prepend(Object.assign(document.createElement('p'), { className: 'carte', textContent: J.sans_sw }));
+    return { horsLigne: false };
+  }
+  await enregistre().catch(() => null);
+  await auxCommandes();
+  let { manquants, octets, total } = await reste();
+  if (!manquants.length) return { horsLigne: true };
+
+  const carte = document.createElement('section');
+  carte.className = 'carte prep-site';
+  carte.innerHTML = '<h2></h2><p class="prep-texte"></p><p class="doux petit prep-place"></p>'
+    + '<div class="barre-prog"><div></div></div><p class="prep-etat doux"></p><div class="actions"><button class="principal"></button></div>';
+  carte.querySelector('h2').textContent = J.prep_titre;
+  carte.querySelector('.prep-texte').textContent = remplit(J.prep_texte, { taille: t(total) })
+    + (octets < total ? ' ' + remplit(J.prep_reste, { reste: t(octets), taille: t(total) }) : '');
+  const bouton = carte.querySelector('button');
+  bouton.textContent = remplit(J.prep_bouton, { reste: t(octets) });
+  const etat = carte.querySelector('.prep-etat');
+  const barre = carte.querySelector('.barre-prog > div');
+  hote.prepend(carte);
+  const est = await navigator.storage?.estimate?.().catch(() => null);
+  if (est?.quota) carte.querySelector('.prep-place').textContent = remplit(J.prep_place, { libre: t(est.quota - est.usage), taille: t(total) });
+
+  if (!auto) await new Promise((ok) => { bouton.onclick = ok; });
+  bouton.disabled = true;
+  // stockage persistant : demandé au moment où la personne choisit de télécharger
+  const persiste = await navigator.storage?.persist?.().catch(() => false);
+  carte.querySelector('.prep-place').textContent += ' ' + (persiste ? J.prep_persiste_oui : J.prep_persiste_non);
+
+  const aFaire = octets;
+  let fait = 0;
+  const avance = (n) => {
+    fait += n;
+    const pc = Math.min(100, Math.floor((100 * fait) / Math.max(1, aFaire)));
+    barre.style.width = pc + '%';
+    etat.textContent = remplit(J.prep_encours, { fait: t(fait), reste: t(aFaire), pc });
+  };
+  for (let essai = 0; ; essai++) {
+    try {
+      await telecharge(manquants, avance);
+      ({ manquants } = await reste());
+      if (!manquants.length) break;
+    } catch (e) {
+      if (essai >= 30) { etat.textContent = remplit(J.prep_erreur, { erreur: e.message ?? e }); throw e; }
+      const s = Math.min(30, 2 ** Math.min(essai, 5));
+      etat.textContent = remplit(J.prep_coupe, { s });
+      await new Promise((ok) => setTimeout(ok, s * 1000));
+      ({ manquants, octets } = await reste());
+      fait = aFaire - octets;
+    }
+  }
+  etat.textContent = J.prep_fini;
+  carte.remove();
+  return { horsLigne: true, telecharge: aFaire };
+}
+
+// ---- à l'ouverture de chaque page ----
+const nav = navigator.userAgentData;
+window.chorusSite = { compte, pret, reste, taille, chromeOuEdge: !!nav?.brands?.some((b) => /Chrome|Edge/.test(b.brand)) && !nav.mobile };
+if (document.readyState === 'loading') await new Promise((ok) => addEventListener('DOMContentLoaded', ok, { once: true }));
+caseNePasCompter();
+if (!document.body.dataset.sansEnregistrement) enregistre().catch(() => {});
+compte('visite');

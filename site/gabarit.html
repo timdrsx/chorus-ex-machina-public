@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="{{langue}}">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{{titre}}</title>
+  <meta name="description" content="{{description}}">
+  <meta name="theme-color" content="#14213d">
+  <link rel="icon" href="/appli/web/icone.svg" type="image/svg+xml">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="stylesheet" href="/site/polices/polices.css">
+  <link rel="stylesheet" href="/appli/web/style.css">
+  <link rel="stylesheet" href="/site/site.css">
+  <script type="module" src="/site/site.mjs"></script>
+</head>
+<body class="site page-{{page}}">
+  <header class="barre">
+    <a class="logo" href="/">{{logo}}<span>Chorus <em>ex machina</em></span></a>
+    <nav class="nav-site">
+      <a href="/chanter/" class="bouton principal">{{nav.chanter}}</a>
+    </nav>
+  </header>
+  <main class="texte-site">
+{{contenu}}
+  </main>
+  <footer class="pied-site">
+    <p>{{nav.pied}}</p>
+    <nav>
+      <a href="/">{{nav.accueil}}</a>
+      <a href="/credits/">{{nav.credits}}</a>
+      <a href="/licence/">{{nav.licence}}</a>
+      <a href="/mentions-legales/">{{nav.mentions-legales}}</a>
+      <a href="/vie-privee/">{{nav.vie-privee}}</a>
+      <a href="https://github.com/timdrsx" rel="noopener">{{nav.contact}}</a>
+    </nav>
+  </footer>
+</body>
+</html>

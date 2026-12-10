@@ -15,7 +15,7 @@ from collections import defaultdict
 
 import numpy as np
 
-from . import formes, lettres
+from . import cession, formes, lettres
 
 PETIT = 0.6  # morceau plus bas que cette part de la hauteur médiane : point, accent, ponctuation
 MIN_LIGNE = 4  # morceaux au moins sur une ligne de texte (toute la largeur de la page)
@@ -319,6 +319,7 @@ def _police(cles, dessins, poids):
     for _ in range(2):
         rapports = []
         for k, d in _descripteurs({k: dessins[k] for k in frequents}, em).items():
+            cession.cede()  # site : moteur.cession
             sc = _scores(bib, d)
             ch = min(sc, key=sc.get) if sc else None
             if ch in ref and sc[ch] < 0.3:
@@ -414,6 +415,7 @@ def syllabes(page, portees):
     bases, dec = _bases(lignes)
     out, tirets = [], []
     for num, g in enumerate(_polices(lignes)):
+        cession.cede()
         # un exemplaire de chaque dessin, posé sur la base de sa ligne corrigée de son décalage
         dessins, poids = {}, defaultdict(int)
         for i in g:

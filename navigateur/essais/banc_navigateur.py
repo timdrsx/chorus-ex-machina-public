@@ -32,6 +32,7 @@ import socket
 import subprocess
 import sys
 import time
+from urllib.parse import quote
 from pathlib import Path
 
 RACINE = Path(__file__).resolve().parents[2]
@@ -137,7 +138,7 @@ def main(pdfs, ep='webgpu', sortie=None, graine_nav=1):
             shutil.rmtree(dossier, ignore_errors=True)
             dossier.mkdir(parents=True)
             rel = Path(pdf).relative_to('base').as_posix()
-            url = (f'http://127.0.0.1:{port}/?auto=1&pdf={rel}&ep={ep}&fils=4&graine={graine_nav}&dossier={P.id}'
+            url = (f'http://127.0.0.1:{port}/?auto=1&pdf={quote(rel)}&ep={ep}&fils=4&graine={graine_nav}&dossier={P.id}'
                    f'&depot={VARIANTE}')
             env = {**os.environ, 'PATH': str(Path(node()).parent) + os.pathsep + os.environ.get('PATH', '')}
             nav = subprocess.Popen([node(), 'navigateur/faisabilite/pilote.mjs', url, '--sortie',

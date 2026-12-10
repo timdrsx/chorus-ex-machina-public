@@ -237,9 +237,17 @@ TRADUCTIONS = [
      "Exporte-le à nouveau depuis ton logiciel."),
     (r'No space left|disk full|ENOSPC|\[Errno 28\]',
      "Le disque de cet ordinateur est plein : libère de la place, puis réessaie."),
+    # calcul des modèles (onnxruntime, onnxruntime-web en WebGPU ou WASM) : la partition, déjà lue, n'y est pour rien
+    (r'OrtRun|ONNXRuntimeError|onnxruntime|WebGPU|GPUDevice|GPUBuffer',
+     "Le moteur de calcul des voix a rencontré une erreur interne : ta partition n'y est pour rien. Relance la "
+     "génération ; si cela recommence, recharge la page (ou relance l'appli) et signale le problème avec le détail "
+     "technique."),
 ]
 INCONNUE = ("cette partition contient quelque chose que l'appli ne sait pas encore traiter. Essaie de l'exporter en "
             "MusicXML (ou en PDF) depuis ton logiciel, ou dépose une autre version de la partition.")
+# génération : la partition est déjà lue ; la déposer à nouveau ou l'exporter autrement n'y changerait rien
+GENERATION = ("un cas imprévu s'est produit pendant le calcul des voix. Relance la génération ; si cela recommence, "
+              "signale le problème avec le détail technique.")
 
 
 def pour_choriste(texte, quoi='La lecture', conseil=INCONNUE):

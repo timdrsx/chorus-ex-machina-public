@@ -19,8 +19,8 @@ from pathlib import Path
 RACINE = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(RACINE / 'appli'))
 
-import serveur  # noqa: E402
-from fastapi import HTTPException  # noqa: E402
+import api as serveur  # noqa: E402 - le corps des routes de serveur.py (partagé avec le site)
+from api import Erreur as HTTPException  # noqa: E402
 from moteur import projet  # noqa: E402
 
 TMP = Path(tempfile.mkdtemp(prefix='b6_tests_', dir=str(RACINE.parent.parent / 'tmp')
@@ -100,14 +100,7 @@ def test_resume_sans_keyerror_quand_la_lecture_finit():
 
 # --- 2. deux lectures sur le même projet ---------------------------------------------------------------------
 
-def _depot(nom, data):
-    import io
-    from starlette.datastructures import UploadFile
-    return UploadFile(io.BytesIO(data), filename=nom)
-
-
 def test_pas_de_seconde_lecture_pendant_une_lecture():
-    import asyncio
     ecrit_etat('double', statut='lecture', enchainer=1)
     serveur.LECTURES['double'] = time.time()
     xml = (RACINE / 'livraisons' / 'b6' / 'fichiers' / 'chant_une_voix.musicxml').read_bytes()
@@ -115,7 +108,7 @@ def test_pas_de_seconde_lecture_pendant_une_lecture():
         assert code_http(serveur.enchainer, 'double', {'n': 2}) == 409
         assert lit_etat('double')['enchainer'] == 1, "l'état a changé malgré le refus"
         try:
-            asyncio.run(serveur.corrige('double', _depot('c.musicxml', xml)))
+            serveur.corrige('double', ('c.musicxml', xml))
             code = 200
         except HTTPException as e:
             code = e.status_code

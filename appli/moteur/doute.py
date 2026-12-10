@@ -39,6 +39,13 @@ POIDS = {'biais': -2.476, 'signaux': {
     'desaccord_oui': 1.629, 'duree': 0.957, 'page_duree': 2.029, 'desaccord': -0.478, 'desaccord_min': 0.865,
     'perdues': 1.308, 'colonne': 0.692, 'mince': 1.162, 'silences': 1.061, 'tessiture': 0.845, 'mot_coupe': 0.55,
     'nolet': 0.558, 'alteration': 0.428, 'voix': 0.147, 'rythme': 0.273, 'vide': 0.253, 'saut': 0.026}}
+# scan lu par homr seul (site dans le navigateur, sans Audiveris : lecture._homr_seul, homr_seul.musicxml) : les
+# signaux n'ont pas le même sens (pas de second lecteur indépendant, « desaccord » compare homr à lui-même) ; poids
+# appris de même sur le réglage, variante « homr seul » (essais/banc_doute.py mesure --homr --regle)
+POIDS_HOMR = {'biais': -1.202, 'signaux': {
+    'desaccord_oui': 1.871, 'duree': 1.335, 'page_duree': 1.393, 'desaccord': 0.062, 'desaccord_min': -2.644,
+    'perdues': -0.25, 'colonne': -1.05, 'mince': 1.235, 'silences': -0.327, 'tessiture': 2.343, 'mot_coupe': 0.0,
+    'nolet': 0.207, 'alteration': 0.504, 'voix': 0.152, 'rythme': 0.307, 'vide': -0.138, 'saut': 0.023}}
 SEUIL = 0.3  # indice à partir duquel une mesure est montrée comme douteuse
 DURS = ('duree',)  # signaux « durs » : gardés après une correction de la mesure
 
@@ -194,7 +201,8 @@ class Contexte:
     le journal de l'arbitre, le décalage des mesures (une partie d'une messe commence à la mesure « decalage » de la
     partition lue entière)."""
 
-    def __init__(self, racine, lecteurs=None, journal=None, decalage=0, livre=None, grille=None):
+    def __init__(self, racine, lecteurs=None, journal=None, decalage=0, livre=None, grille=None, positions=None,
+                 seul=False):
         self.racine = racine
         # la partition retenue par l'arbitre, telle que lue (lit()) : ses pages relient les mesures de la partition
         # corrigée (décalées de « decalage ») à celles de chaque lecteur
@@ -203,6 +211,9 @@ class Contexte:
         self.journal = journal or []
         self.decalage = decalage
         self.livre = livre or []  # pages du livre .omr d'Audiveris (livre())
+        # scan lu par homr seul : place des notes et des portées sur chaque page (homr/pageNNN.positions.json)
+        self.positions = positions or {}
+        self.seul = seul  # lu par homr seul (sans Audiveris) : poids POIDS_HOMR
         self.vues = _ensemble(racine.get('vues'))
         self.justes = _ensemble(racine.get('justes'))
 
@@ -214,13 +225,14 @@ class Contexte:
         f = omr / 'fusion.musicxml'
         f = f if f.exists() else omr / 'lu.musicxml'
         fichiers = [f, omr / 'lu.musicxml', omr / 'arbitre.json'] + sorted(omr.glob('homr*/page*.musicxml')) \
-            + sorted(omr.glob('essai*/*.omr'))
+            + sorted(omr.glob('essai*/*.omr')) + sorted(omr.glob('homr/page*.positions.json'))             + [omr / 'homr_seul.musicxml']
         cle = (str(omr.resolve()), tuple((str(x), x.stat().st_mtime) for x in fichiers if x.exists()))
         if cle not in _CACHE:
             _CACHE.clear()  # un projet à la fois : la partition qu'on corrige
             _CACHE[cle] = cls._charge(omr, f)
-        retenue, lecteurs, journal, pages_livre, grille = _CACHE[cle]
-        return cls(retenue if racine is None else racine, lecteurs, journal, decalage, pages_livre, grille)
+        retenue, lecteurs, journal, pages_livre, grille, positions = _CACHE[cle]
+        return cls(retenue if racine is None else racine, lecteurs, journal, decalage, pages_livre, grille, positions,
+                   seul=(omr / 'homr_seul.musicxml').exists())
 
     @staticmethod
     def _charge(omr, f):
@@ -245,8 +257,14 @@ class Contexte:
             except ValueError:
                 journal = []
         livres = sorted(omr.glob('essai*/*.omr'))
+        positions = {}
+        for p in sorted(omr.glob('homr/page*.positions.json')):
+            try:
+                positions[int(p.name[4:7])] = json.loads(p.read_text(encoding='utf-8'))
+            except (ValueError, OSError):
+                continue
         return (retenue, lecteurs, journal, livre(livres[-1]) if livres else [],
-                lit(retenue) if retenue is not None else None)
+                lit(retenue) if retenue is not None else None, positions)
 
 
 def _page_modele(lu, de, a):
@@ -341,6 +359,8 @@ def places(ctx, premiere_page=1):
     système, paroles comprises), 'portees': [[haut, bas]]}}, en fractions de la largeur et de la hauteur de la page.
     Vide si l'on ne peut pas relier les mesures au livre (pages ou mesures en nombre différent)."""
     out = {}
+    if not ctx.livre and ctx.positions:
+        return places_homr(ctx, premiere_page)
     pages = _pages_lecteurs(ctx)
     if not pages or len(ctx.livre) != len(pages):
         return out
@@ -369,6 +389,82 @@ def places(ctx, premiere_page=1):
                        'y0': max(0.0, haut - 3 * il) / H, 'y1': max(y1, bas + il) / H,
                        'portees': [[round(p[1] / H, 5), round(p[2] / H, 5)] for p in sy['portees']],
                        'ratio': W / H}
+    return out
+
+
+def mesures_homr(pos):
+    """Place des mesures d'une page lue par homr (page.positions.json) : ({rang de la mesure dans la page: (système,
+    x0, x1)}, [système : {'haut', 'bas', 'interligne', 'portees': [(haut, bas)]}]), en pixels de la page.
+
+    homr ne donne pas la place des barres : une mesure va du milieu de l'écart avec la dernière attaque (note ou
+    silence) de la mesure précédente au milieu de l'écart avec la première de la suivante ; la première mesure d'un
+    système commence au bord gauche de ses portées (clé et armure comprises), la dernière finit au bord droit. Une
+    mesure va au système où tombent la plupart de ses attaques ; une mesure sans attaque placée n'a pas de place."""
+    from statistics import median
+    from . import paroles_homr
+    systemes = paroles_homr.systemes(pos)
+    de = {i: s for s, sy in enumerate(systemes) for _, i, _ in sy}
+    xs = defaultdict(lambda: defaultdict(list))  # mesure -> système -> x
+    for v in pos.get('parties', []):
+        for a in v:
+            if a.get('x') is not None and a.get('portee') in de:
+                xs[a['mesure']][de[a['portee']]].append(a['x'])
+    par_sys = defaultdict(list)
+    for m, d in xs.items():
+        s = max(d, key=lambda k: (len(d[k]), -k))
+        par_sys[s].append((m, min(d[s]), max(d[s])))
+    geo = [{'haut': min(b['haut'] for _, _, b in sy), 'bas': max(b['bas'] for _, _, b in sy),
+            'gauche': min(b['gauche'] for _, _, b in sy), 'droite': max(b['droite'] for _, _, b in sy),
+            'interligne': median(b['interligne'] for _, _, b in sy),
+            'portees': sorted((b['haut'], b['bas']) for _, _, b in sy)} for sy in systemes]
+    out = {}
+    for s, ms in par_sys.items():
+        ms.sort()
+        for k, (m, a, b) in enumerate(ms):
+            x0 = geo[s]['gauche'] if k == 0 else (ms[k - 1][2] + a) / 2
+            x1 = geo[s]['droite'] if k == len(ms) - 1 else (b + ms[k + 1][1]) / 2
+            out[m] = (s, x0, x1)
+    return out, geo
+
+
+def places_homr(ctx, premiere_page=1):
+    """places() d'un scan lu par homr seul, sans livre d'Audiveris : la place des mesures vient des positions de homr
+    (mesures_homr). Les mesures de la partition retenue sont reliées à celles de la page de homr dans l'ordre, ou par
+    leur place dans la page quand il y en a plus ou moins (_correspond)."""
+    out = {}
+    G, H = ctx.grille, ctx.lecteurs.get('homr') or {}
+    if G is None or not H:
+        return out
+    bornes, numeros = _bornes(G), sorted(H)
+    if len(bornes) != len(numeros):
+        return out
+    for (f0, f1), numero in zip(bornes, numeros):
+        pos, R = ctx.positions.get(numero), H[numero]
+        if not pos or pos.get('recadree') or f1 <= f0 or not R['mesures']:
+            continue
+        W, Hp = pos.get('largeur'), pos.get('hauteur')
+        if not W or not Hp:
+            continue
+        boites, geo = mesures_homr(pos)
+        nr = len(R['mesures'])
+        vers = _correspond(f1 - f0, nr, [G['mesures'][g]['attendu'] for g in range(f0, f1)],
+                           [m['attendu'] for m in R['mesures']])
+        de_f = {}
+        for r, k in enumerate(vers):
+            de_f.setdefault(k, r)
+        for g in range(f0, f1):
+            mi = g - ctx.decalage
+            r = de_f.get(g - f0)
+            if mi < 0 or r not in boites:
+                continue
+            s, x0, x1 = boites[r]
+            sy = geo[s]
+            il = max(4.0, sy['interligne'])
+            y1 = min(sy['bas'] + 7 * il, geo[s + 1]['haut'] - il) if s + 1 < len(geo) else min(Hp, sy['bas'] + 7 * il)
+            out[mi] = {'page': numero - premiere_page + 1, 'x0': x0 / W, 'x1': x1 / W, 'sx0': sy['gauche'] / W,
+                       'sx1': sy['droite'] / W, 'y0': max(0.0, sy['haut'] - 3 * il) / Hp,
+                       'y1': max(y1, sy['bas'] + il) / Hp,
+                       'portees': [[round(h / Hp, 5), round(b / Hp, 5)] for h, b in sy['portees']], 'ratio': W / Hp}
     return out
 
 
@@ -617,6 +713,11 @@ CONTEXTE = ('page_duree', 'page_desaccord', 'colonne', 'voisins')  # signaux du 
 PLANCHER_DUREE = 0.5  # une voix qui ne remplit pas sa mesure est toujours montrée (c'est sûrement une erreur de lecture)
 
 
+def poids_de(ctx):
+    """Poids du repérage selon la lecture : POIDS_HOMR pour un scan lu par homr seul, POIDS sinon."""
+    return POIDS_HOMR if ctx is not None and getattr(ctx, 'seul', False) else POIDS
+
+
 def indice(sig, poids=None):
     """Indice de doute (0..1) d'une mesure d'après ses signaux."""
     poids = poids or POIDS
@@ -665,7 +766,7 @@ def doutes(racine, ctx=None, poids=None, seuil=None):
     seuil = SEUIL if seuil is None else seuil
     ctx = ctx or Contexte(racine)
     lu = lit(racine)
-    poids = poids or POIDS
+    poids = poids or poids_de(ctx)
     out = []
     for u in signaux(lu, ctx):
         cle = (u['part'], u['mesure'])
@@ -693,7 +794,9 @@ def doutes(racine, ctx=None, poids=None, seuil=None):
                 raisons.append(RAISONS.get(k, k))
         if sig.get('chiffrage'):
             raisons.insert(0, f"{RAISONS['chiffrage']} (les mesures y font {_temps(u['attendu'])})")
-        m = lu['mesures'][u['mesure']]
+        # une partie plus longue que la première (pages d'un scan mal assemblées) : ses mesures en plus n'ont pas de
+        # rang dans lu['mesures'] ; la mesure douteuse reste montrée (sinon IndexError et le scan semble sans doute)
+        m = lu['mesures'][u['mesure']] if u['mesure'] < len(lu['mesures']) else {'num': str(u['mesure'] + 1)}
         out.append({'mesure': f"m{u['part']}-{u['mesure']}", 'rang': u['mesure'], 'num': m['num'], 'part': u['part'],
                     'staff': u['staff'], 'portee': u['portee'], 'indice': round(x, 3), 'raisons': raisons[:2],
                     'voix': sorted(u['voix'])})

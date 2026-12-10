@@ -102,3 +102,65 @@ def test_note_coupee_par_une_autre_voix_reste_une():
     haut, bas = lignes.construit(p, 2)
     assert [(e['t'], e['dur'], e['pitch']) for e in haut] == [(F(0), F(2), 72)]
     assert [(e['t'], e['pitch']) for e in bas] == [(F(0), 64), (F(1), 62)]
+
+
+# --- double chœur réuni (lignes._tutti) --------------------------------------------------------------------------
+# Une pièce de 8 mesures de 4 temps, 4 systèmes de 2 mesures. Les portées d'un chœur sont dessinées sur les systèmes
+# donnés ; ailleurs elles n'ont rien.
+
+def mesures_8():
+    return [{'n': k + 1, 'orig': k, 'num': str(k + 1), 'passage': 1, 'debut': F(4 * k), 'duree': F(4), 'sys': k // 2}
+            for k in range(8)]
+
+
+def voix(nom, cle, hauteur, systemes, paroles=True):
+    notes = [dict(note(t, hauteur, 'la' if paroles else None)) for s in systemes for t in range(8 * s, 8 * s + 8)]
+    return portee(nom, cle, notes)
+
+
+def chœurs(chœur2=(0,), cles2=('G', 'F')):
+    return {'mesures': mesures_8(),
+            'portees': [voix('Portée 1', 'G', 72, range(4)), voix('Portée 2', 'F', 48, range(4), paroles=False),
+                        voix('Portée 3', cles2[0], 71, chœur2), voix('Portée 4', cles2[1], 47, chœur2, paroles=False)]}
+
+
+def test_double_choeur_reuni_chante_avec_l_autre():
+    # le 2e chœur dialogue au premier système puis n'est plus dessiné : il chante avec le 1er dès le système 2
+    part = chœurs()
+    s = lignes.structure_auto(part)
+    assert [x.get('tutti') for x in s] == [None, None, [0, 3], [1, 3]]
+    L = lignes.toutes(part, s)
+    l3 = L['Portée 3']['evts']
+    assert [e['pitch'] for e in l3 if e['pitch']] == [71] * 8 + [72] * 24
+    assert sum(1 for e in l3 if e.get('texte')) == 32
+    # la portée du bas du 2e chœur, sans paroles, prend celles du chœur réuni
+    assert sum(1 for e in L['Portée 4']['evts'] if e.get('texte')) == 32
+
+
+def test_choeur_qui_revient_ne_double_pas():
+    # le 2e chœur se tait aux systèmes 2 et 3 mais revient au dernier : il se tait vraiment
+    assert lignes._tutti(chœurs(chœur2=(0, 3)), [0, 1, 2, 3]) == {}
+
+
+def test_choeur_qui_se_tait_un_seul_systeme_ne_double_pas():
+    # un seul système de la fin sans le 2e chœur : fin du 1er chœur seul, pas une réunion
+    assert lignes._tutti(chœurs(chœur2=(0, 1, 2)), [0, 1, 2, 3]) == {}
+
+
+def test_choeur_de_cles_differentes_ne_double_pas():
+    # quatre portées ouvertes (sol, fa, sol, sol octaviée...) : les deux qui se taisent ne sont pas un autre chœur
+    assert lignes._tutti(chœurs(cles2=('G', 'G8')), [0, 1, 2, 3]) == {}
+
+
+def test_deux_portees_dont_une_se_tait_ne_doublent_pas():
+    # deux portées de même clé (sol, sol octaviée lue comme sol) : celle qui se tait en fin de pièce n'est pas un
+    # second chœur (« Jésus mon roi » lu par homr 617)
+    part = chœurs()
+    part['portees'] = [part['portees'][0], part['portees'][2]]
+    assert lignes._tutti(part, [0, 1]) == {}
+
+
+def test_soliste_qui_s_arrete_ne_double_pas():
+    part = chœurs()
+    part['portees'] = part['portees'][:3]  # une seule portée qui se tait face à deux qui continuent
+    assert lignes._tutti(part, [0, 1, 2]) == {}

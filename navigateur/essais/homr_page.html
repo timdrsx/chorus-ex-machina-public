@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Chorus ex machina — scans par homr dans la page</title></head>
+<body>
+<pre id="journal">Lecture des scans par homr dans la page (chantier 07h)…</pre>
+<script type="module">
+// Lit des images de pages par homr sous Pyodide + onnxruntime-web (homr_page.mjs) et dépose chaque MusicXML pour la
+// comparaison au Python natif (essais/homr_identite.py), avec le temps par page.
+// ?ep=webgpu|wasm&fils=4&images=<adresse>,<adresse>…&depot=<dossier sous livraisons/04/synthese>
+// &scan=<adresse d'un PDF scanné> : en plus, lecture complète d'un scan comme l'appli (lisPartition, CHORUS_SCANS=homr).
+import { chargePdf, lisPartition, pythonMoteur } from '/synthese.mjs';
+import { installeHomr, lisImage } from '/homr_page.mjs';
+
+const q = new URLSearchParams(location.search);
+const journal = document.getElementById('journal');
+const dit = (s) => { journal.textContent += '\n' + s; console.log(s); };
+const secondes = (t) => +((performance.now() - t) / 1000).toFixed(2);
+const res = { ep_demande: q.get('ep') ?? 'webgpu', fils: Number(q.get('fils') ?? 4), pages: [] };
+const depose = (chemin, corps) => fetch('/depot/' + chemin, { method: 'POST', body: corps });
+try {
+  let t = performance.now();
+  const py = await pythonMoteur({ dit });
+  await chargePdf(py);
+  res.python_s = secondes(t);
+  const homr = await installeHomr(py, { ep: res.ep_demande, fils: res.fils, dit });
+  res.homr = homr.stats;
+  const depot = q.get('depot') ?? 'homr07h';
+  for (const [i, url] of (q.get('images') ?? '').split(',').filter(Boolean).entries()) {
+    const nom = `p${String(i).padStart(3, '0')}`;
+    const rep = await fetch(url);
+    if (!rep.ok) throw new Error('image introuvable : ' + url);
+    py.FS.mkdirTree('/travail/essai');
+    py.FS.writeFile(`/travail/essai/${nom}.png`, new Uint8Array(await rep.arrayBuffer()));
+    const avant = JSON.parse(JSON.stringify(homr.stats.calcul_s));
+    t = performance.now();
+    const x = await lisImage(py, `/travail/essai/${nom}.png`);
+    const page = { url, nom, s: secondes(t), calcul_s: {}, xml: !!x };
+    for (const [k, v] of Object.entries(homr.stats.calcul_s)) page.calcul_s[k] = +(v - (avant[k] ?? 0)).toFixed(2);
+    if (x) await depose(`${depot}/${nom}.musicxml`, py.FS.readFile(x));
+    res.pages.push(page);
+    dit(JSON.stringify(page));
+  }
+  const scan = q.get('scan');
+  if (scan) {
+    const rep = await fetch(scan);
+    t = performance.now();
+    const r = await lisPartition(py, scan.split('/').pop(), new Uint8Array(await rep.arrayBuffer()));
+    res.scan = { url: scan, s: secondes(t), ...r };
+    py.globals.set('ID', r.id);
+    const partition = py.runPython(`
+from pathlib import Path
+from moteur import projet
+P = projet.Projet(ID)
+f = P.dir / 'omr' / 'fusion.musicxml'
+f = f if f.exists() else P.dir / 'omr' / 'lu.musicxml'
+str(f)`);
+    await depose(`${depot}/scan.musicxml`, py.FS.readFile(partition));
+    dit(JSON.stringify(res.scan));
+  }
+} catch (e) { res.erreur = String(e && e.stack || e); dit(res.erreur); }
+dit(JSON.stringify(res));
+window.__resultat = res;
+</script>
+</body>
+</html>

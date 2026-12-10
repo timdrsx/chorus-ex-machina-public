@@ -31,6 +31,13 @@ retour 1 s'il y a un recul, 2 si un banc a planté.
 - Les bancs du lecteur vectoriel (`eval_vect`, `banc_attaques`, `banc_parties`) passent par le Python ARM64 natif
   (`.venv-arm64`) quand il existe : mêmes chiffres au fichier près, ~2,5 à 3,5 fois plus vite.
 
+- **homr de l'appli** (chantier 07r) : quand le code principal de homr (modèle 617, `.venv-wsl/homr617.txt`) est
+  installé, l'appli lit avec lui et les bancs des scans aussi : faux scans par `banc_scans.xml_homr` (lectures du 617
+  à côté de celles de homr 0.7.0, `.../homr617/scan.musicxml`, faites une fois par `lit_homr617.py [reglage|controle]`,
+  ~2 à 3 h pour le contrôle sur un portable chargé), vrais scans par un cache à part (`livraisons/G/omr/<scan>/homr617`),
+  greffes des mesures douteuses dans `livraisons/T/pages-617`. `CHORUS_HOMR617=0` : l'appli et les bancs d'avant
+  (homr 0.7.0). Les chiffres de référence d'avant le 617 ne se comparent donc plus aux nouveaux (rapport 07r).
+
 Choix des bancs, durées et seuils de bruit : rapport interne. Restent hors de cette commande,
 trop longs : `controle_chant.py`, `eval_omr_fusion.py`, `banc_tempo.py faux`, `campagne_arbitre.py`,
 `banc_vrais_scans.py complet`, `banc_relecture*.py`.

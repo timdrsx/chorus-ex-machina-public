@@ -30,6 +30,12 @@ PY = f'{BASE}/venv/bin/python'
 # homr (seconde lecture des scans), dans son propre venv comme sous Windows : mêmes versions que appli/outils/homr
 HOMR_PAQUETS = ('homr==0.7.0 numpy==2.5.4 onnxruntime==1.31.1 opencv-python-headless==4.14.0.94 pillow==12.3.0 '
                 'shapely==2.2.0 rapidocr==3.10.0 pyclipper==1.4.0 omegaconf==2.4.0 musicxml==1.4 PyYAML==6.0.3')
+# code principal de homr (modèle 617, chantier 07r) : paquet copié par le chantier 07q dans appli/outils/homr617
+# (commit f4b67a3 de github.com/liebharc/homr, modèles compris, PROVENANCE.txt), ses dépendances aux versions de
+# /opt/chorus/homrmain sur le portable. Passe devant homr 0.7.0 dans l'appli (lecture.HOMR_617).
+HOMR617_PAQUETS = ('numpy==2.5.5 onnxruntime==1.31.1 opencv-python-headless==5.1.0.95 pillow==13.0.0 shapely==2.2.0 '
+                   'rapidocr==3.10.1 pyclipper==1.4.0 omegaconf==2.4.0 pyyaml==6.0.4 pypdfium2==5.15.2 '
+                   'colorlog==6.12.0 requests==2.34.2 tqdm==4.70.1')
 
 
 def base_depot():
@@ -73,6 +79,15 @@ def main(args):
         s = f'{BASE}/homr/lib/python3.12/site-packages/homr'
         etapes.append(' && '.join(f'cp --update=none "{chemin_wsl(x)}"/{d}/*.onnx {s}/{d}/'
                                   for d in ('segmentation', 'transformer')))
+    h617 = base_depot() / 'appli' / 'outils' / 'homr617' / 'Lib' / 'site-packages' / 'homr'
+    if h617.is_dir():
+        s = f'{BASE}/homrmain/lib/python3.12/site-packages'
+        etapes.append(f'test -x {BASE}/homrmain/bin/python || UV_PYTHON_INSTALL_DIR={BASE}/python {BASE}/outils/bin/uv '
+                      f'venv -q --python 3.12 {BASE}/homrmain; test -d {s}/homr || (VIRTUAL_ENV={BASE}/homrmain '
+                      f'{BASE}/outils/bin/uv pip install -q {HOMR617_PAQUETS} && cp -a "{chemin_wsl(h617)}" {s}/)')
+        etapes.append(f'test -x {BASE}/homrmain/bin/homr || printf "#!{BASE}/homrmain/bin/python\\nimport sys\\n'
+                      f'from homr.main import main\\nsys.exit(main())\\n" >{BASE}/homrmain/bin/homr && '
+                      f'chmod +x {BASE}/homrmain/bin/homr')
     for e in etapes:
         if dans_wsl(distrib, e):
             sys.exit(f'échec : {e}')
@@ -83,6 +98,8 @@ def main(args):
     if chant.VOIX_DIR.is_dir():
         (d / 'voix.txt').write_text(f'{BASE}/voix', encoding='utf-8')
     (d / 'homr.txt').write_text(f'{BASE}/homr/bin/homr', encoding='utf-8')
+    if h617.is_dir():
+        (d / 'homr617.txt').write_text(f'{BASE}/homrmain/bin/homr', encoding='utf-8')
     print(f'Installé : {d}\nVérification :', flush=True)
     return subprocess.run([sys.executable, '-X', 'utf8', str(RACINE / 'essais' / 'verifie_arm64.py'), '--wsl']).returncode
 

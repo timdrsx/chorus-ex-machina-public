@@ -1,0 +1,11 @@
+{
+  "name": "chorus-ex-machina-site",
+  "private": true,
+  "description": "Site public de Chorus ex machina : dépendances servies par le site lui-même (aucun tiers)",
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "dependencies": {
+    "@fontsource/cormorant-garamond": "5.2.8",
+    "verovio": "4.3.1"
+  }
+}

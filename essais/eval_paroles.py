@@ -531,9 +531,11 @@ def mesure_chant(r, lecteurs=('audiveris', 'homr'), variantes=(), jeu='reglage')
     for p in r['pages']:
         try:
             xa = xml_variante(p, variantes) if 'xml' in p['lecteurs'].get('audiveris', {}) else None
-            lus = {k: lecture.lire_musicxml(xa if k == 'audiveris' else Path(p['lecteurs'][k]['xml']), 'omr',
-                                            reprises=False)
-                   for k in lecteurs if 'xml' in p['lecteurs'].get(k, {})}
+            import banc_scans as B  # homr : la lecture du homr de l'appli (0.7.0 ou 617, banc_scans.xml_homr)
+            xs = {k: B.xml_homr(p['lecteurs']) if k == 'homr' else p['lecteurs'].get(k, {}).get('xml')
+                  for k in lecteurs}
+            lus = {k: lecture.lire_musicxml(xa if k == 'audiveris' else Path(x), 'omr', reprises=False)
+                   for k, x in xs.items() if x}
         except Exception as e:  # noqa: BLE001
             print(f"page sautée : {Path(r['f']).stem} p{p['page']} : {type(e).__name__}: {e}", file=sys.stderr)
             continue

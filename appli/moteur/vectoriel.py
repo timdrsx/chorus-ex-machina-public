@@ -22,7 +22,7 @@ from fractions import Fraction as F
 import numpy as np
 import pymupdf
 
-from . import agogique, fredonne, metronome, texte_pdf
+from . import agogique, cession, fredonne, metronome, texte_pdf
 
 _ACCORDS = itertools.count()  # numéro d'accord unique (id() est réutilisé une fois l'objet libéré)
 
@@ -592,24 +592,30 @@ def _lit(chemin, c_barre, vus):
     reports = {}  # partie -> durée de la note qui enjambe la dernière barre du système précédent (Mensurstrich)
     with doc:
         for pno, page in enumerate(doc):
+            cession.cede()  # site : la page reçoit ses réponses pendant la lecture (moteur.cession)
             portees = texte_pdf.portees_page(page)
             if not portees:
                 continue
             sp = float(np.median([p.sp for p in portees]))
             musicales = set()
+            cession.cede()
             gl = glyphes_page(page, noms_glyphes(doc, page), musicales)
+            cession.cede()
             if not any(g.c in TETES for g in gl):
                 continue
             lus += 1
             tetes_vues += sum(1 for g in gl if g.c in TETES)
             verts, polys, courbes = traits_page(page, sp)
+            cession.cede()
             syl = texte_pdf.syllabes_page(page, musicales)
+            cession.cede()
             mots = page.get_text('words')
             # taille des têtes par interligne : une portée en petit corps (orgue, piano réduit) a des têtes plus
             # petites qui ne sont pas des petites notes
             taille_tetes = np.median([g.taille for g in gl if g.c in TETES]) / sp
             _portees_glyphes(gl, portees, _lignes_supp(page, sp))
             for gsys in systemes_page(portees, verts):
+                cession.cede()
                 sst = [portees[i] for i in gsys]
                 gl_sys = [g for g in gl if g.portee in gsys]
                 # étiquettes (texte à gauche des portées)
@@ -1742,6 +1748,7 @@ def _tempo_image(chemin):
         with pymupdf.open(str(chemin)) as doc:
             pix = doc[0].get_pixmap(dpi=300, colorspace=pymupdf.csGRAY, alpha=False)
         gris = np.frombuffer(pix.samples, np.uint8).reshape(pix.height, pix.stride)[:, :pix.width]
+        cession.cede()
         lus = metronome.lit_image(gris)
     except Exception:  # noqa: BLE001 - lecteur de texte absent ou page illisible : pas de tempo
         return []
@@ -1777,8 +1784,10 @@ def lire_modele(chemin):
     for a in alertes:
         a.pop('court', None)
     tempos = sorted({t['t']: t for t in r['tempos'] if 'qpm' in t}.values(), key=lambda t: t['t'])
+    cession.cede()
     if not tempos:
         tempos = _tempo_image(chemin)
+        cession.cede()
     if not tempos:
         tempos = metronome.par_les_mots([{'t': t['t'], 'texte': t['mot']} for t in r['tempos'] if 'mot' in t])
     indications = [{'t': t['t'], 'texte': t['texte']} for t in r['tempos'] if 'texte' in t]
@@ -1786,6 +1795,7 @@ def lire_modele(chemin):
               'portees': portees, 'alertes': alertes, 'reprises': False, 'tetes_vues': r['tetes_vues'],
               'indications': indications}
     fredonne.applique(modele)
+    cession.cede()
     return agogique.applique(modele)
 
 

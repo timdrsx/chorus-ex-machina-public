@@ -13,9 +13,11 @@ import { chargePdf, copie, pythonMoteur } from '/synthese.mjs';
 
 const q = new URLSearchParams(location.search);
 const PART = Number(q.get('part') ?? 0), PARTS = Number(q.get('parts') ?? 1);
+// &f=<morceau du chemin> (répétable) : seulement ces PDF (essai rapide) ; résultat dans navigateur_<part>_extrait.json
+const SEULS = q.getAll('f');
 const journal = document.getElementById('journal');
 const dit = (s) => { journal.textContent += '\n' + s; console.log(s); };
-const depose = (corps) => fetch(`/depot/lecture/navigateur_${PART}.json`, { method: 'POST', body: corps });
+const depose = (corps) => fetch(`/depot/lecture/navigateur_${PART}${SEULS.length ? '_extrait' : ''}.json`, { method: 'POST', body: corps });
 const res = { part: PART, parts: PARTS };
 try {
   let t = performance.now();
@@ -25,12 +27,15 @@ try {
   await copie(py, '/faisabilite/lecture_empreinte.py', '/travail/navigateur/faisabilite/lecture_empreinte.py');
   py.globals.set('PART', PART);
   py.globals.set('PARTS', PARTS);
+  py.globals.set('SEULS', JSON.stringify(SEULS));
   const mien = JSON.parse(await py.runPythonAsync(`
 import json, os, sys
 os.chdir('/travail')
 sys.path[:0] = ['appli', 'essais', 'navigateur/faisabilite']
 import lecture_empreinte as L
 fs = L.fichiers()
+if json.loads(SEULS):
+    fs = [x for x in fs if any(m in x['f'] for m in json.loads(SEULS))]
 ordre = sorted(range(len(fs)), key=lambda i: -fs[i]['pages'])
 MIEN = [fs[i] for k, i in enumerate(ordre) if k % PARTS == PART]
 RES = []
@@ -45,7 +50,13 @@ json.dumps([x['f'] for x in MIEN])`));
     py.FS.mkdirTree(dest.slice(0, dest.lastIndexOf('/')));
     py.FS.writeFile(dest, new Uint8Array(await rep.arrayBuffer()));
     py.globals.set('I', i);
+    const o = globalThis.chorusOcr?.stats, avant = o ? [o.appels, o.calcul_s] : null;
     await py.runPythonAsync(`RES.append(L.empreinte(MIEN[I])); os.remove(MIEN[I]['f'])`);
+    // PP-OCR (chantier 07) : appels et temps de calcul pour ce PDF (le premier appel compte aussi l'ouverture)
+    if (o && o.appels > avant[0]) {
+      py.globals.set('OCR', JSON.stringify({ appels: o.appels - avant[0], calcul_s: +(o.calcul_s - avant[1]).toFixed(3) }));
+      py.runPython(`RES[-1]['ppocr'] = json.loads(OCR)`);
+    }
     if (i % 20 === 19 || i === mien.length - 1) {
       await depose(py.runPython('json.dumps(RES, ensure_ascii=False)'));
       dit(`${i + 1}/${mien.length} PDF, ${((performance.now() - t) / 1000).toFixed(0)} s`);
@@ -53,6 +64,7 @@ json.dumps([x['f'] for x in MIEN])`));
   }
   res.pdf = mien.length;
   res.lecture_s = +((performance.now() - t) / 1000).toFixed(1);
+  res.ppocr = globalThis.chorusOcr?.stats ?? null;
 } catch (e) {
   res.erreur = String(e && e.stack || e);
 }

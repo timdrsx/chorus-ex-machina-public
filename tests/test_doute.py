@@ -138,6 +138,22 @@ def test_chiffrage_mal_lu_ne_rend_pas_tout_douteux():
     assert all(s.get('chiffrage') for s in sig.values())
 
 
+def test_partie_plus_longue_que_la_premiere():
+    # pages d'un scan mal assemblées : une partie a deux mesures de plus que la première ; le repérage doit répondre
+    # (le site affichait « Aucune mesure douteuse » après un IndexError) et montrer la mesure fausse au bout
+    def partie(n, fausse=None):
+        return ''.join(f'<measure number="{i + 1}">' + ('<attributes><divisions>1</divisions><time><beats>4</beats>'
+                                                         '<beat-type>4</beat-type></time></attributes>' if not i else '')
+                       + ''.join('<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration>'
+                                 '<voice>1</voice><type>quarter</type></note>' for _ in range(5 if i == fausse else 4))
+                       + '</measure>' for i in range(n))
+    r = ET.fromstring('<score-partwise><part-list><score-part id="P1"/><score-part id="P2"/></part-list>'
+                      f'<part id="P1">{partie(4)}</part><part id="P2">{partie(6, fausse=5)}</part></score-partwise>')
+    ds = doute.doutes(r, doute.Contexte(r), seuil=0.0)
+    d = next(d for d in ds if (d['part'], d['rang']) == (1, 5))
+    assert d['num'] == '6' and d['raisons'][0] == 'voix 1 : 5 temps au lieu de 4 temps'
+
+
 def _projet(tmp_path, verite, abime=_deux):
     """Édition (edition.musicxml) d'un projet dont le dossier omr est imité, comme Projet.edition()."""
     omr = _omr(tmp_path, verite, abime)

@@ -17,6 +17,7 @@ let ort = null;
 import { loadPyodide } from '/node_modules/pyodide/pyodide.mjs';
 import { createMp3Encoder } from '/node_modules/wasm-media-encoders/dist/esnext/index.mjs';
 import EspeakModule from '/node_modules/@echogarden/espeak-ng-emscripten/espeak-ng.js';
+import { installeRecyclage, vide } from './tampons_gpu.mjs';
 
 const MODELES = '/livraisons/modeles/web/';
 const CACHE = 'chorus-modeles-v3';  // à changer quand un modèle change
@@ -27,8 +28,14 @@ const BLOC_MP3 = 4096;
 // WASM, sa mémoire croît avec la phrase (2 Go pour 51 s). Morceaux de 1 024 trames avec 32 trames de marge de part
 // et d'autre, chacun partant de la phase où la source sinusoïdale en est : écart au vocodeur d'un bloc 2 à 5e-4,
 // dix fois sous l'écart naturel d'un tirage de bruit à l'autre.
-const VOCODEUR_TRAMES_MAX = { webgpu: 4095, wasm: 2048 };
+// En WebGPU, morceaux dès 1 024 trames (chantier 07b, décision de l'utilisateur du 2026-12-09 pour la bêta) : la
+// mémoire du processus GPU suit la plus longue phrase vocodée d'un bloc, environ 1,1 Mo par trame (pic 3,9 -> 1,8 Go
+// sur « Laissez-vous aimer », de quoi promettre une machine de 8 Go ; onde un peu différente, controle_chant égal).
+// ?vocmax=<trames> : autre seuil pour les essais (4095 : un seul bloc jusqu'à la limite du vocodeur, comme avant).
+const VOCODEUR_TRAMES_MAX = { webgpu: Number(new URLSearchParams(self.location.search).get('vocmax') ?? 1024), wasm: 2048 };
 const MORCEAU = 1024;
+// tampons WebGPU gardés d'un calcul à l'autre (tampons_gpu.mjs) ; ?garde=<Mo> pour les essais
+const GARDE_TAMPONS = Number(new URLSearchParams(self.location.search).get('garde') ?? 0) * 1e6;
 const MARGE = 32;
 const HOP = 512;
 const PHASES = '/generator/m_source/l_sin_gen/RandomUniform_output_0';
@@ -110,7 +117,11 @@ async function vocodeParMorceaux(session, feeds) {
 // cache : storageBufferCacheMode du WebGPU (onnxruntime-web : 'bucket' par défaut, garde tous les tampons d'une
 // taille déjà vue ; 'lazyRelease' les rend à la fin de chaque calcul ; 'disabled' tout de suite). Sur une carte
 // intégrée, la mémoire de la carte est celle de la machine (chantier 04b).
-async function moteurs(stats, ep, voc, ht, cache) {
+// tampons : 'recycle' (défaut) : tampons WebGPU recyclés et rendus après chaque calcul (tampons_gpu.mjs, chantier
+// 07b) ; 'onnx' : cache d'onnxruntime-web seul (processus GPU jusqu'à 12 Go).
+async function moteurs(stats, ep, voc, ht, cache, tampons) {
+  const recycle = ep === 'webgpu' && tampons !== 'onnx';
+  if (recycle) stats.recyclage = installeRecyclage();
   const webgpu = cache ? { name: 'webgpu', storageBufferCacheMode: cache } : 'webgpu';
   const session = async (nom, e) => {
     const t = performance.now();
@@ -132,7 +143,37 @@ async function moteurs(stats, ep, voc, ht, cache) {
   const hauteur = {};
   const eph = ht === 'auto' ? ep : ht;
 
+  // Après une erreur de calcul, la session d'onnxruntime-web est rendue et refaite au prochain appel : en WebGPU, un
+  // nouveau calcul sur une session qui a échoué bloque le fil du Worker (onnxruntime-web 1.31.1, chantier
+  // 07b-hauteur, navigateur/essais/hauteur_courte.mjs) ; le moteur du site ne répondait plus jusqu'au rechargement.
+  const oublie = (genre, banque) => {
+    let s = null;
+    if (genre === 'linguistique') [s, hauteur.l] = [hauteur.l, undefined];
+    else if (genre === 'hauteur') [s, hauteur.h] = [hauteur.h, undefined];
+    else if (genre === 'acoustique') {
+      const p = partage[banque] ?? banque;
+      [s, voix[p]] = [voix[p], undefined];
+    } else {
+      const e = voc === 'auto' ? ep : voc;
+      [s, vocodeur[e]] = [vocodeur[e], undefined];
+    }
+    Promise.resolve(s).then((x) => Promise.all([x].flat().filter(Boolean).map((y) => y.release())))
+      .catch(() => {});
+    stats.sessions_refaites = (stats.sessions_refaites ?? 0) + 1;
+  };
+
   async function calcule(genre, banque, feeds) {
+    try {
+      return await calculeSession(genre, banque, feeds);
+    } catch (e) {
+      oublie(genre, banque);
+      throw e;
+    } finally {
+      if (recycle) vide(GARDE_TAMPONS);
+    }
+  }
+
+  async function calculeSession(genre, banque, feeds) {
     const t = performance.now();
     let sortie;
     if (genre === 'linguistique') {
@@ -235,22 +276,76 @@ export async function pythonMoteur({ dit = () => {} } = {}) {
   return py;
 }
 
-// PyMuPDF (roue wasm), chargé au premier PDF lu.
+// PyMuPDF (roue wasm), chargé au premier PDF lu, et PP-OCR (installeOcr).
 export async function chargePdf(py) {
+  if (py.__pdf) return;
   const roues = await (await fetch('/paquets/liste.json')).json();
-  await py.loadPackage(['fonttools', 'scipy', 'opencv-python'], { messageCallback: () => {} });
+  // pillow : découpe et mise à l'échelle des zones lues par PP-OCR (metronome.lit_image, ocr_paroles.ppocr_lignes)
+  await py.loadPackage(['fonttools', 'scipy', 'opencv-python', 'pillow'], { messageCallback: () => {} });
   // sans dépendances : la roue wasm de PyMuPDF déclare pytest et pipcl (outils de sa construction), que micropip irait
   // chercher sur PyPI
   await py.pyimport('micropip').install.callKwargs(
     roues.filter((r) => /pymupdf/.test(r)).map((r) => location.origin + '/paquets/' + r), { deps: false });
+  await installeOcr(py);
+  py.__pdf = true;
+}
+
+// PP-OCR (reconnaissance de lignes de texte du moteur, py/ocr_web.py) sous onnxruntime-web, en WASM : le tempo écrit
+// des PDF au texte en contours (vectoriel._tempo_image) et, plus tard, les paroles des scans. Seul l'alphabet
+// (2 ko) est lu ici ; le modèle (7,9 Mo, gardé dans le cache du navigateur) n'est téléchargé et ouvert qu'au premier
+// appel, c'est-à-dire seulement pour un PDF qui en a besoin. globalThis.chorusOcr.stats : téléchargement, ouverture,
+// appels et temps de calcul.
+export async function installeOcr(py) {
+  if (globalThis.chorusOcr) return;
+  const rep = await fetch(MODELES + 'ppocr.json');
+  if (!rep.ok) return;  // modèle non préparé (prepare_modeles.py ppocr) : le moteur fait comme sans PP-OCR
+  const { character } = await rep.json();
+  if (!ort) {
+    ort = await import('/node_modules/onnxruntime-web/dist/' + PAQUET_ORT);
+    ort.env.wasm.wasmPaths = '/node_modules/onnxruntime-web/dist/';
+  }
+  const stats = { depuis_cache: {}, ouverture_s: {}, appels: 0, calcul_s: 0, detail: [] };
+  let session = null;
+  globalThis.chorusOcr = {
+    stats,
+    // x : tableau numpy float32 [1, 3, 48, L], copié tout de suite (Pyodide libère son mandataire au retour)
+    async ppocr(x) {
+      const b = x.getBuffer('f32');
+      const entree = new ort.Tensor('float32', b.data.slice(), b.shape);
+      b.release();
+      const t = performance.now();
+      session ??= octetsModele('ppocr.onnx', stats).then((o) => ort.InferenceSession.create(o,
+        { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })).then((s) => {
+        stats.ouverture_s['ppocr.onnx'] = secondes(t);
+        return s;
+      });
+      const s = await session;
+      const t2 = performance.now();
+      const y = (await s.run({ x: entree }))[s.outputNames[0]];
+      stats.calcul_s = +(stats.calcul_s + secondes(t2)).toFixed(3);
+      stats.appels += 1;
+      if (stats.detail.length < 200) stats.detail.push([entree.dims[3], secondes(t2)]);  // [largeur, secondes]
+      return { data: y.data, dims: y.dims };
+    },
+  };
+  await copie(py, '/py/ocr_web.py', '/travail/navigateur/py/ocr_web.py');
+  py.globals.set('PPOCR_CHARACTER', character);
+  await py.runPythonAsync(`
+import sys
+for d in ('/travail/appli', '/travail/navigateur/py'):  # avant ou après os.chdir('/travail') : chemins absolus
+    if d not in sys.path:
+        sys.path.insert(0, d)
+import ocr_web
+ocr_web.installe_navigateur(PPOCR_CHARACTER)
+`);
 }
 
 // Démarre le moteur de synthèse : Python et le moteur, les voix, et les appuis WASM.
 // options : ep 'webgpu' | 'wasm', voc et ht (EP du vocodeur et du flot de hauteur, 'auto' : ep), fils (WASM),
 // graine (bruit), dit(texte) pour suivre le démarrage.
-export async function demarre({ ep = 'webgpu', voc = 'auto', ht = 'auto', cache = null, fils = 4, graine = 0,
-                                 dit = () => {} } = {}) {
-  const stats = { ep_demande: ep, voc, ht, cache, ort: PAQUET_ORT, depuis_cache: {}, ouverture_s: {},
+export async function demarre({ ep = 'webgpu', voc = 'auto', ht = 'auto', cache = null, tampons = 'recycle', fils = 4,
+                                 graine = 0, dit = () => {} } = {}) {
+  const stats = { ep_demande: ep, voc, ht, cache, tampons, ort: PAQUET_ORT, depuis_cache: {}, ouverture_s: {},
                   calcul_s: { linguistique: 0, hauteur: 0, acoustique: 0, vocodeur: 0 },
                   appels: { linguistique: 0, hauteur: 0, acoustique: 0, vocodeur: 0 }, vocodeur_morceaux: 0,
                   demarrage_s: {} };
@@ -279,7 +374,7 @@ export async function demarre({ ep = 'webgpu', voc = 'auto', ht = 'auto', cache 
     }
   }
   await copie(py, '/py/synthese_web.py', '/travail/navigateur/py/synthese_web.py');
-  await moteurs(stats, ep, voc, ht, cache);
+  await moteurs(stats, ep, voc, ht, cache, tampons);
   py.globals.set('GRAINE', graine);
   await py.runPythonAsync(`
 import os, sys
@@ -351,17 +446,22 @@ JOURNAL = json.dumps(RES['journal'], ensure_ascii=False)
 }
 
 // Lit un PDF numérique ou un MusicXML comme l'appli (projet.Projet.creer puis lire) : rend l'identifiant du projet.
-// Une partition scannée demande Audiveris, et un fichier MuseScore le programme MuseScore : ni l'un ni l'autre ne
-// tourne dans un navigateur, l'utilisateur est renvoyé vers l'appli locale (ou l'export MusicXML).
+// Une partition scannée (PDF ou image) est lue par homr seul si homr_page.installeHomr a été appelé (chantier 07h),
+// sinon l'utilisateur est renvoyé vers l'appli locale. Un fichier MuseScore demande le programme MuseScore, qui ne
+// tourne pas dans un navigateur (export MusicXML).
 export async function lisPartition(py, nom, octets) {
   const ext = nom.toLowerCase().split('.').pop();
   if (['mscz', 'mscx'].includes(ext)) {
     throw new Error("Fichier MuseScore : exporte-le en MusicXML depuis MuseScore (Fichier > Exporter), ou lis-le avec l'appli locale.");
   }
-  if (!['pdf', 'musicxml', 'xml', 'mxl'].includes(ext)) throw new Error(`Format non pris en charge : .${ext}`);
-  if (ext === 'pdf') await chargePdf(py);
+  const image = ['png', 'jpg', 'jpeg', 'tif', 'tiff', 'bmp'].includes(ext);
+  if (!['pdf', 'musicxml', 'xml', 'mxl'].includes(ext) && !(image && globalThis.chorusHomr)) {
+    throw new Error(`Format non pris en charge : .${ext}`);
+  }
+  if (ext === 'pdf' || image) await chargePdf(py);
   py.globals.set('NOM', nom);
   py.globals.set('OCTETS', octets);
+  py.globals.set('SCANS', !!globalThis.chorusHomr);
   const r = JSON.parse(await py.runPythonAsync(`
 import json
 from pathlib import Path
@@ -369,7 +469,8 @@ from moteur import lecture
 def _scan(*a, **k):
     raise lecture.ErreurLecture("Partition scannée : la reconnaissance des scans (Audiveris) ne tourne pas dans "
                                 "un navigateur. Lis-la avec l'appli Chorus ex machina sur ton ordinateur.")
-lecture.omr = _scan
+if not SCANS:
+    lecture.omr = _scan
 projet.Projet.pages = lambda self: None  # images des pages : inutiles ici
 projet.RACINE = Path('/travail/projets')
 projet.RACINE.mkdir(parents=True, exist_ok=True)

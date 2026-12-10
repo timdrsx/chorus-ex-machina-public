@@ -78,7 +78,8 @@ async function depose(variante, dossier, r, stats, fluidite) {
 }
 
 const demarreUneFois = () => (demarre ??= moteur.demarre({
-  ep: $('ep').value, voc: q.get('voc') ?? 'auto', ht: q.get('ht') ?? 'auto', cache: q.get('cache'), fils: Number(q.get('fils') ?? 4), graine: Number(q.get('graine') ?? 0) }));
+  ep: $('ep').value, voc: q.get('voc') ?? 'auto', ht: q.get('ht') ?? 'auto', cache: q.get('cache'),
+  tampons: q.get('tampons') ?? 'recycle', fils: Number(q.get('fils') ?? 4), graine: Number(q.get('graine') ?? 0) }));
 
 async function lisEtChante(nom, octets) {
   await demarreUneFois();
@@ -101,6 +102,8 @@ async function lance(id, source) {
     const r = await moteur.chante(id);
     const fluidite = fin();
     montre(r.mp3);
+    // site public (site/web/site.mjs) : le compteur ne reçoit que ce nombre
+    dispatchEvent(new CustomEvent('chorus:pistes', { detail: { n: r.mp3.length } }));
     etat(`Terminé en ${r.secondes} s (${moteur.stats.ep}).`);
     return { r, fluidite };
   } finally {

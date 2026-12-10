@@ -11,6 +11,7 @@ deux portées). Le titre est donc l'indice décisif ; il est cherché selon la s
 
 Le découpage (decoupe) rend, pour chaque partie, une partition au même format que celle de lecture.lire : tout le
 reste du moteur (pupitres, paroles, chant, mixage) s'en sert sans rien savoir des parties."""
+import json
 import difflib
 import re
 import unicodedata
@@ -19,6 +20,8 @@ import zipfile
 from fractions import Fraction as F
 from pathlib import Path
 from statistics import median
+
+from . import cession
 
 # nom affiché -> débuts de titre reconnus (forme simplifiée, voir _forme)
 LEXIQUE = {
@@ -95,6 +98,7 @@ def titres_pdf(chemin, part):
     lignes_page = {}
     with pymupdf.open(str(chemin)) as doc:
         for sy, m in sorted(premiers.items()):
+            cession.cede()
             pg = m['page']
             if pg not in lignes_page:
                 lignes, tailles = [], []
@@ -196,6 +200,78 @@ def titres_livre(livre, part):
     return out
 
 
+def titres_homr(dossier_omr, part, lecteur=None):
+    """Scan lu par homr seul (pas de livre .omr) : {mesure écrite : nom} d'après le texte lu par PP-OCR au-dessus de
+    chaque système, à gauche (un titre commence avant la fin de l'en-tête), à la place des systèmes donnée par homr
+    (homr/pageNNN.positions.json). Placement des systèmes dans la partition lue comme titres_livre (par leur rang
+    quand la page en a autant, sinon le premier seul)."""
+    import numpy as np
+    from PIL import Image
+    from . import etiquettes, paroles_homr
+    par_page, sys_page = {}, {}
+    for m in sorted({m['orig']: m for m in part['mesures']}.values(), key=lambda m: m['orig']):
+        if m.get('page') is None:
+            return {}
+        par_page.setdefault(m['page'], []).append(m['orig'])
+        sys_page.setdefault(m['page'], {}).setdefault(m.get('sys'), m['orig'])
+    fichiers = sorted(Path(dossier_omr).glob('homr/page*.positions.json'))
+    if len(fichiers) != len(par_page):
+        return {}
+    out = {}
+    for pg, f in zip(sorted(par_page), fichiers):
+        try:
+            pos = json.loads(f.read_text(encoding='utf-8'))
+            png = f.with_name(f.name.replace('.positions.json', '.png'))
+            encre = np.asarray(Image.open(png).convert('L')) < 128
+        except (OSError, ValueError):
+            continue
+        if pos.get('recadree'):
+            continue
+        systemes = paroles_homr.systemes(pos)
+        debuts = sorted(sys_page[pg].values())
+        if len(debuts) != len(systemes):
+            debuts = debuts[:1] + [None] * (len(systemes) - 1)
+        bas_avant = 0
+        for o, sy in zip(debuts, systemes):
+            haut, gauche = sy[0][2]['haut'], min(b['gauche'] for _, _, b in sy)
+            il = sy[0][2]['interligne']
+            y0, y1 = int(max(bas_avant, haut - TITRE_HAUT * il)), int(haut - 0.8 * il)
+            bas_avant = max(b['bas'] for _, _, b in sy) + TITRE_SOUS_SYSTEME * il
+            if o is None or y1 - y0 < il:
+                continue
+            boites = [b for b in _lignes_texte(encre, int(max(0, gauche - 3 * il)), y0, encre.shape[1], y1, il)
+                      if b[0] <= gauche + TITRE_DEBUT * il]
+            for (txt, conf), _ in sorted(zip(etiquettes.lit_boites(encre, boites, lecteur), boites),
+                                         key=lambda x: -x[1][3]):  # le plus proche du système d'abord
+                nom = nom_partie(txt, ocr=True) if conf >= etiquettes.CONFIANCE_MIN else None
+                if nom:
+                    out[o] = nom
+                    break
+    return out
+
+
+TITRE_HAUT = 8  # interlignes au-dessus du système où chercher son titre
+TITRE_SOUS_SYSTEME = 6  # interlignes sous le système précédent (ses paroles) écartés
+TITRE_DEBUT = 6  # un titre commence à moins de 6 interlignes du début des portées (avant la fin de l'en-tête)
+
+
+def _lignes_texte(encre, x0, y0, x1, y1, il):
+    """Lignes de texte (x0, y0, x1, y1) dans une zone de l'image : lettres réunies en mots, mots voisins en lignes."""
+    import cv2
+    import numpy as np
+    zone = encre[y0:y1, x0:x1].astype(np.uint8)
+    if not zone.any():
+        return []
+    noyau = np.ones((max(1, int(0.4 * il)), max(1, int(1.5 * il))), np.uint8)
+    n, _, st, _ = cv2.connectedComponentsWithStats(cv2.dilate(zone, noyau), connectivity=8)
+    out = []
+    for k in range(1, n):
+        x, y, w, h, _ = st[k]
+        if 0.8 * il <= h <= 4 * il and w >= 1.5 * il:
+            out.append((x0 + int(x), y0 + int(y), x0 + int(x + w), y0 + int(y + h)))
+    return out
+
+
 def titres_musicxml(chemin, part):
     """MusicXML : {mesure écrite : nom} d'après les textes (<words>) d'une mesure qui commence un système (ou la
     pièce) ou qui suit une double barre ou une barre finale."""
@@ -227,6 +303,8 @@ def titres(part, source, travail):
         livres = sorted((travail / 'omr').glob('essai*/*.omr'))
         if len(livres) == 1 or (livres and len(list(livres[-1].parent.glob('*.mxl'))) == 1):
             return titres_livre(livres[-1], part)
+        if not livres:  # homr seul (site dans le navigateur) : titres lus sur l'image
+            return titres_homr(travail / 'omr', part)
         return {}
     for x in (travail / 'export_musescore.musicxml', Path(source)):
         if x.exists() and x.suffix.lower() in ('.musicxml', '.xml', '.mxl'):

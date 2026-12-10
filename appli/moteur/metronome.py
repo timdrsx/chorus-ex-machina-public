@@ -12,6 +12,8 @@ import re
 
 import numpy as np
 
+from . import cession
+
 # « = 62 », « = c. 62 », « ≈ 90 », « = env. 69 », « = ca 80 » ; le nombre suit le signe
 NOMBRE = re.compile(r'[=≈]\s*(?:c\.|ca\.?|env\.?|circa|~)?\s*(\d{2,3})(?:[.,]\d+)?(?!\d)')
 DEFAUT = 90.0  # tempo de l'appli quand rien n'est écrit
@@ -251,7 +253,9 @@ def lit_image(gris, lecteur=None):
     from PIL import Image
     gris = np.asarray(gris)
     ink = encre(gris, 128)
+    cession.cede()  # site : moteur.cession
     p = premiere_portee(ink)
+    cession.cede()
     if p is None:
         return []
     top, sp = p

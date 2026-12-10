@@ -50,10 +50,27 @@ AUDIVERIS = _programme([OUTILS / 'audiveris' / '*' / 'Audiveris.exe', r'C:\Progr
 HOMR = _programme([OUTILS / 'homr' / 'Scripts' / 'homr.exe', OUTILS / 'homr' / 'bin' / 'homr'], ('homr',))
 # homr de WSL (Linux ARM64, .venv-wsl/homr.txt, essais/installe_wsl.py) : passe devant celui de Windows, dont
 # Smart App Control peut refuser une extension (shapely._geos, 2026-11-19 : homr x64 ne lisait plus rien)
-HOMR_WSL = synthese_externe.programme_wsl('homr')
-HOMR = HOMR or (['homr (WSL)'] if HOMR_WSL else [])
+# Le code principal de homr (modèle 617, .venv-wsl/homr617.txt, essais/installe_wsl.py) passe devant homr 0.7.0 :
+# faux scans du réglage, arbitre 84,6 -> 93,0 % (chantier 07r). CHORUS_HOMR617=0 : homr 0.7.0 (bancs « avant »).
+def _homr_wsl(env=os.environ):
+    """(préfixe de commande du homr de WSL de l'appli ou None, vrai si c'est le 617). Le 617 est lu par homr_lecteur
+    et garde la page dans l'arbitre (arbitre.POIDS_617)."""
+    h617 = synthese_externe.programme_wsl('homr617') if env.get('CHORUS_HOMR617', '1') != '0' else None
+    h = h617 or synthese_externe.programme_wsl('homr')
+    if h and env.get('CHORUS_HOMR_WSL'):
+        # un autre homr de WSL (bancs du chantier 07q : code principal de homr, /opt/chorus/homrmain/bin/homr)
+        h = h[:-1] + [env['CHORUS_HOMR_WSL']]
+    return h, bool(h and h617 and h[-1] == h617[-1])
+
+
+HOMR_WSL, HOMR_617 = _homr_wsl()
+HOMR =HOMR or (['homr (WSL)'] if HOMR_WSL else [])
 # troisième avis pour l'arbitre, s'il est installé : homr du modèle 465 (deux voix par portée), poids du chantier 01
 HOMR2 = _programme([OUTILS / 'homr2' / 'homr2.cmd', OUTILS / 'homr2' / 'homr2'], ())
+# lecteurs des scans (chantier 07h) : « arbitre » = Audiveris + homr (l'appli locale), « homr » = homr seul, sans
+# Audiveris (Java), comme le site où tout se calcule dans le navigateur. Sans Audiveris installé, l'appli lit aussi
+# par homr seul.
+LECTEURS_SCANS = os.environ.get('CHORUS_SCANS', 'arbitre')
 IMAGES = ('.png', '.jpg', '.jpeg', '.tif', '.tiff', '.bmp')
 # secondes qu'Audiveris laisse à une étape sur une page (temps réel : il dépend de la charge de la machine ; les
 # bancs le rallongent par CHORUS_DELAI_AUDIVERIS pour que leurs chiffres n'en dépendent pas)
@@ -210,10 +227,11 @@ def omr(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True):
     Si une page le fait échouer, on recommence sans elle. Si homr est installé, il relit chaque page
     et l'arbitre garde, page par page et portée par portée, la lecture la plus cohérente (_seconde_lecture).
     """
-    if not AUDIVERIS:
+    sans_audiveris = seconde and HOMR and (LECTEURS_SCANS == 'homr' or not AUDIVERIS)
+    if not AUDIVERIS and not sans_audiveris:
         raise ErreurLecture(
-            "Ce PDF n'a pas été exporté par MuseScore : il faut la reconnaissance optique (Audiveris), "
-            "qui n'est pas installée dans appli/outils/audiveris.")
+            "Ce PDF n'a pas été exporté par MuseScore : il faut la reconnaissance optique (Audiveris ou homr), "
+            "qui n'est pas installée dans appli/outils.")
     import cv2
     import pymupdf
     from . import nettoyage
@@ -244,6 +262,8 @@ def omr(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True):
         pg = livre.new_page(width=w * 72 / 300, height=h * 72 / 300)
         pg.insert_image(pg.rect, filename=str(f))
     livre.save(str(out / 'partition.pdf'))
+    if sans_audiveris:
+        return _homr_seul(out, total, progres)
     exclues = []
     for essai in range(3):
         pages = [i for i in range(1, total + 1) if i not in exclues]
@@ -258,18 +278,11 @@ def omr(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True):
     else:
         res = []
     if not res and seconde and HOMR:
-        # Audiveris n'a rien lu : homr seul, page par page (sans paroles, il n'en lit pas)
-        lus = []
-        for pg in range(1, total + 1):
-            if progres:
-                progres(f'Seconde lecture (homr) : page {pg} sur {total}')
-            x = _homr(out / 'homr' / f'page{pg:03d}.png')
-            if x is not None:
-                lus.append((pg, x))
-        if lus:
-            faites = {pg for pg, _ in lus}
-            xml = lus[0][1] if len(lus) == 1 else _assemble(lus, out / 'homr_seul.musicxml')
-            return xml, [pg for pg in range(1, total + 1) if pg not in faites]
+        # Audiveris n'a rien lu : homr seul, page par page
+        try:
+            return _homr_seul(out, total, progres)
+        except ErreurLecture:
+            pass
     if not res:
         raise ErreurLecture("La reconnaissance optique n'a rien produit : le scan est peut-être trop pâle, "
                             "trop petit ou de travers. Essaie un scan à 300 points par pouce, bien droit.")
@@ -327,6 +340,79 @@ def omr(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True):
     return lu, exclues
 
 
+def _homr_seul(out, total, progres=None):
+    """Lecture d'un scan sans Audiveris (site dans le navigateur, ou Audiveris absent ou en échec) : homr lit chaque
+    page (out/homr/pageNNN.png), les pages sont mises bout à bout, puis l'arbitre passe sur chaque page avec les
+    seuls lecteurs homr (_seconde_lecture, trame homr) : octaves des ténors (arbitre.descend_octaves) et, si homr 465
+    est installé, portées et durées prises au meilleur des deux homr. Paroles lues sur l'image et posées à la place
+    des notes donnée par homr (paroles_homr).
+    Renvoie (MusicXML, pages illisibles)."""
+    lus, noms = [], {}
+    for pg in range(1, total + 1):
+        if progres:
+            progres(f'Reconnaissance optique (homr) : page {pg} sur {total}')
+        x = _homr(out / 'homr' / f'page{pg:03d}.png')
+        if x is not None and _lit_omr(x) is not None:
+            lus.append((pg, x))
+            _paroles_page(x, out, pg, progres)
+            noms[pg] = _noms_page(out, pg)
+    if not lus:
+        raise ErreurLecture("La reconnaissance optique n'a rien produit : le scan est peut-être trop pâle, "
+                            "trop petit ou de travers. Essaie un scan à 300 points par pouce, bien droit.")
+    lu = regroupe_parties(_assemble(lus, out / 'homr_seul.musicxml', noms=noms), out / 'lu.musicxml')
+    try:
+        lu = _seconde_lecture(lu, [pg for pg, _ in lus], out, progres, trame='homr')
+    except Exception:  # noqa: BLE001 - au pire on garde la lecture brute de homr
+        traceback.print_exc()
+        (out / 'seconde_lecture_erreur.txt').write_text(traceback.format_exc(), encoding='utf-8')
+    return lu, [pg for pg in range(1, total + 1) if pg not in dict(lus)]
+
+
+def _paroles_page(x, out, pg, progres=None):
+    """Paroles d'une page posées dans le MusicXML de homr de cette page (paroles_homr), avant l'assemblage : ses
+    parties sont exactement les voix que homr a lues sur la page (le nombre de portées change d'une page à l'autre ;
+    les pages mises bout à bout, elles sont regroupées). L'arbitre garde les paroles de la trame."""
+    if progres:
+        progres(f'Lecture des paroles : page {pg}')
+    try:
+        from . import paroles_homr
+        if not hasattr(_paroles_page, 'lecteurs'):
+            _paroles_page.lecteurs = paroles_homr.lecteurs_et_lexique()
+        lecteurs, lexique = _paroles_page.lecteurs
+        paroles_homr.pose(x, out, [pg], lecteurs=lecteurs, lexique=lexique)
+    except Exception:  # noqa: BLE001 - au pire, pas de paroles sur cette page
+        traceback.print_exc()
+        with open(out / 'paroles_erreur.txt', 'a', encoding='utf-8') as f:
+            f.write(f'page {pg}\n{traceback.format_exc()}\n')
+
+
+def _noms_page(out, pg):
+    """Noms des pupitres d'une page lue par homr seul, d'après les étiquettes de la marge (etiquettes.noms_homr) :
+    {(voix de homr, n° de portée dans la voix): pupitre} ; {} sans positions de homr ou en cas de panne."""
+    try:
+        from . import etiquettes, paroles_homr
+        pos = paroles_homr.positions(out, pg)
+        png = out / 'homr' / f'page{pg:03d}.png'
+        if pos is None or pos.get('recadree') or not png.exists():
+            return {}
+        import cv2
+        gris = cv2.imdecode(np.fromfile(str(png), np.uint8), cv2.IMREAD_GRAYSCALE)
+        return etiquettes.noms_homr(pos, gris < 128)
+    except Exception:  # noqa: BLE001 - au pire, les portées gardent leur numéro
+        traceback.print_exc()
+        return {}
+
+
+def _rangs_portees(xml):
+    """(voix, n° de portée dans la voix) de chaque portée d'un MusicXML de homr, dans l'ordre où music21 les lit
+    (une partie à deux portées en donne deux)."""
+    out = []
+    for v, p in enumerate(ET.parse(xml).getroot().findall('part')):
+        st = p.find('measure/attributes/staves')
+        out += [(v, n) for n in range(1, (int(st.text) if st is not None and (st.text or '').isdigit() else 1) + 1)]
+    return out
+
+
 def _audiveris(pdf, dossier, pages, total, langues, progres):
     """Une passe d'Audiveris sur les pages données. Renvoie (fichiers .mxl, pages en échec)."""
     dossier.mkdir(parents=True, exist_ok=True)
@@ -361,7 +447,16 @@ def _audiveris(pdf, dossier, pages, total, langues, progres):
 
 def _homr(png, programme=None):
     """homr (ou un autre lecteur de même interface) sur une page ; renvoie le MusicXML produit, ou None."""
-    if programme is None and HOMR_WSL:
+    lecteur = Path(__file__).with_name('homr_lecteur.py')
+    if programme is None and (LECTEURS_SCANS == 'homr' or HOMR_617) and HOMR_WSL:
+        # homr seul : même lecture par homr_lecteur, avec la place des notes sur la page (page.positions.json)
+        # pour poser les paroles (paroles_homr) ; le 617 l'est aussi dans l'arbitre, pour ses portées rangées
+        # dans les parties du haut (homr_lecteur._aligne_parties : faux scans 90,4 -> 94,1 % en homr seul)
+        cmd = HOMR_WSL[:-1] + [HOMR_WSL[-1].rsplit('/', 1)[0] + '/python', synthese_externe.chemin_wsl(lecteur),
+                               synthese_externe.chemin_wsl(Path(png).resolve())]
+    elif programme is None and LECTEURS_SCANS == 'homr' and _python_homr():
+        cmd = [str(_python_homr()), str(lecteur), str(png)]
+    elif programme is None and HOMR_WSL:
         cmd = HOMR_WSL + [synthese_externe.chemin_wsl(Path(png).resolve())]
     else:
         cmd = [str(programme or HOMR[-1]), str(png)]
@@ -377,8 +472,36 @@ def _homr(png, programme=None):
     return x if x.exists() else None
 
 
+def _python_homr():
+    """Interpréteur Python du homr installé dans appli/outils (à côté de son programme), ou None."""
+    if not HOMR or not Path(HOMR[-1]).exists():
+        return None
+    p = Path(HOMR[-1]).parent / ('python.exe' if os.name == 'nt' else 'python')
+    return p if p.exists() else None
+
+
+LIAISONS_HOMR = False  # liaisons de prolongation écrites par homr : gardées (True) ou retirées (chantier 07q)
+
+
+def _sans_liaisons(x):
+    """Retire du MusicXML d'une page lue par homr ses liaisons de prolongation (<tie>, <tied>), en place. homr 0.7.0
+    n'en écrit jamais ; les homr plus récents (modèles 509, 617) en écrivent beaucoup, presque toutes fausses, entre
+    deux notes répétées : fusionnées, elles faussent le rythme (faux scans du réglage, 617 : 83,2 -> 90,4 %, aucun
+    chant en recul). Une vraie liaison devient deux notes de même hauteur, ce qui se chante encore juste."""
+    if LIAISONS_HOMR or not x:
+        return
+    try:
+        s = Path(x).read_text(encoding='utf-8')
+    except OSError:
+        return
+    t = re.sub(r'<tied?\b[^>]*/>|<tied?\b[^>]*>\s*</tied?>', '', s)
+    if t != s:
+        Path(x).write_text(t, encoding='utf-8')
+
+
 def _lit_omr(x):
-    """Modèle d'une page lue par homr (sans développer les reprises), ou None."""
+    """Modèle d'une page lue par homr (sans développer les reprises, sans ses liaisons), ou None."""
+    _sans_liaisons(x)
     try:
         return lire_musicxml(x, 'omr', reprises=False) if x else None
     except ErreurLecture:
@@ -497,11 +620,14 @@ def grille_commune(M, Ap):
     return 2 * longues < len(M['mesures'])
 
 
-def _seconde_lecture(lu, pages, out, progres):
+def _seconde_lecture(lu, pages, out, progres, trame='audiveris'):
     """homr relit chaque page ; l'arbitre garde, par page, la lecture de base la plus cohérente et, portée par
     portée, la meilleure des deux. Le résultat est écrit sur la trame d'Audiveris (pupitres, reprises, paroles) :
     une portée retenue chez homr y remplace les notes (ses paroles reviennent d'Audiveris) ; si homr gagne la page
-    avec un autre nombre de mesures, la page prend ses mesures. Renvoie le MusicXML retenu."""
+    avec un autre nombre de mesures, la page prend ses mesures. Renvoie le MusicXML retenu.
+
+    trame='homr' (lecture sans Audiveris, _homr_seul) : lu est la lecture de homr elle-même, déjà faite page par
+    page ; l'arbitre ne voit que les lecteurs homr."""
     from music21 import clef as m21c, key, layout, meter, spanner
     from . import arbitre
     part0 = _xml_brut(lu).find('part')
@@ -516,7 +642,7 @@ def _seconde_lecture(lu, pages, out, progres):
         if progres:
             progres(f'Seconde lecture (homr) : page {k + 1} sur {len(pages)}')
         png = out / 'homr' / f'page{pg:03d}.png'
-        lus = {'homr': _lit_omr(_homr(png))}
+        lus = {'homr': _lit_omr(_homr(png))} if trame != 'homr' else {}
         if HOMR2:
             # chaque lecteur écrit son MusicXML à côté de l'image : une copie par lecteur
             (out / 'homr2').mkdir(exist_ok=True)
@@ -524,19 +650,28 @@ def _seconde_lecture(lu, pages, out, progres):
             shutil.copy(png, png2)
             lus['homr2'] = _lit_omr(_homr(png2, HOMR2[-1]))
         lus = {k: v for k, v in lus.items() if v is not None}
-        if not lus:
+        if not lus and trame != 'homr':
             journal.append({'page': pg, 'homr': 'rien lu'})
             continue
         Ap = _extrait(A, s, e)
-        # poids à trois lecteurs seulement quand les deux homr ont lu la page
-        M, j = arbitre.fusionne({'audiveris': Ap, **lus}, arbitre.POIDS_3 if len(lus) == 2 else arbitre.POIDS)
+        huit = []
+        if trame == 'homr':
+            # sans Audiveris, la clé octaviée des ténors se voit sur l'image (cles_image)
+            Ap, huit = _cles_image(Ap, out / f'page{pg:03d}.png')
+        # poids à trois lecteurs seulement quand les deux homr ont lu la page ; avec le 617, homr garde la page
+        # sauf écart net (arbitre.POIDS_617)
+        poids = arbitre.POIDS_3 if len(lus) == 2 else arbitre.POIDS_617 if HOMR_617 and 'homr' in lus             else arbitre.POIDS
+        M, j = arbitre.fusionne({trame: Ap, **lus}, poids)
+        if huit:
+            j['octaves_image'] = huit
         journal.append({'page': pg, **j})
         if M is None:
             continue
-        if j['base'] == 'audiveris':
+        if j['base'] == trame:
             # portées remplacées, et portées d'Audiveris descendues d'une octave (arbitre.descend_octaves)
             # et portées dont des mesures viennent d'un autre lecteur (durées, arbitre.durees_par_mesure)
-            reecrites = {i for i, _, _ in j['remplacees']} | set(j.get('octaves', [])) | {i for i, _, _ in j.get('mesures', [])}
+            reecrites = ({i for i, _, _ in j['remplacees']} | set(j.get('octaves', [])) | set(huit)
+                         | {i for i, _, _ in j.get('mesures', [])})
             portees, grille = {i: M['portees'][i] for i in reecrites}, Ap
         else:
             H = lus[j['base']]
@@ -647,6 +782,24 @@ def _seconde_lecture(lu, pages, out, progres):
     return sortie
 
 
+CLES_IMAGE = True  # clés octaviées vues sur l'image pour homr seul (chantier 07q) ; False pour les bancs
+
+
+def _cles_image(modele, png):
+    """Portées de homr en clé de sol dont le « 8 » des ténors se voit sur la page nettoyée (cles_image.octavie),
+    descendues d'une octave. Renvoie (modèle, [indices des portées descendues]) ; rien si l'image manque."""
+    if not CLES_IMAGE or not Path(png).exists():
+        return modele, []
+    try:
+        import cv2
+        from . import cles_image
+        gris = cv2.imdecode(np.fromfile(str(png), np.uint8), cv2.IMREAD_GRAYSCALE)
+        return cles_image.octavie(modele, gris < 128)
+    except Exception:  # noqa: BLE001 - au pire la lecture de homr telle quelle
+        traceback.print_exc()
+        return modele, []
+
+
 def _voix_suivantes(mesures):
     """Une voix qui déborde de sa mesure (durée lue plus longue que le chiffrage) est coupée et liée sur la mesure
     suivante par music21 (makeTies), qui y cherche la voix de même numéro : si cette mesure a des voix mais pas
@@ -672,13 +825,138 @@ ETAPES_OMR = {'LOAD': 'chargement', 'BINARY': 'image', 'SCALE': 'échelle', 'GRI
               'LINKS': 'liens', 'RHYTHMS': 'rythmes', 'PAGE': 'mise en page'}
 
 
-def _assemble(fichiers, sortie, illisibles=()):
+def _cles_pupitres(noms_page, rangs):
+    """Clé de chaque portée d'une page lue par homr seul : (pupitre, rang parmi les portées de ce nom sur la page),
+    ou None quand la marge n'a rien dit (« Orgue », « Orgue » donnent (Orgue, 0) et (Orgue, 1))."""
+    from collections import Counter
+    vus, out = Counter(), []
+    for c in rangs:
+        n = (noms_page or {}).get(c)
+        out.append((n, vus[n]) if n else None)
+        if n:
+            vus[n] += 1
+    return out
+
+
+def _aligne_pages(lignes, page):
+    """Aligne les portées d'une page sur les lignes déjà assemblées, d'après leurs clés (_cles_pupitres ; None =
+    nom inconnu). Renvoie la suite fusionnée [(ligne ou None, portée ou None)] dans l'ordre de la partition : une
+    portée sans ligne ouvre une ligne nouvelle à cet endroit (soliste qui n'entre qu'à la page 2), une ligne sans
+    portée est absente de la page (remplie de silences).
+
+    Sans aucun nom des deux côtés : par rang, comme avant (portées en trop écartées). Sinon, alignement de coût
+    minimal dans l'ordre : même nom 0, nom inconnu d'un côté ou chœur serré face à l'un de ses pupitres (« S/A » et
+    « Soprano ») 1, deux noms différents 3 (une étiquette mal lue sur une page ne doit pas ouvrir une ligne), ligne
+    ouverte ou absente 2."""
+    if not any(lignes) or not any(page):
+        return [(k, k if k < len(page) else None) for k in range(len(lignes))]
+    from .etiquettes import COMPOSANTES
+
+    def ecart(a, b):
+        if a is None or b is None:
+            return 1
+        if a == b:
+            return 0
+        # « S/A » d'une page face à la ligne « Soprano » : la même portée lue en chœur serré
+        return 1 if a[0] in COMPOSANTES.get(b[0], ()) or b[0] in COMPOSANTES.get(a[0], ()) else 3
+
+    # à coût égal, garder l'ordre du rang : portées appariées en tête, lignes absentes ou ouvertes en fin. Le
+    # retour en arrière ci-dessous préfère les appariements en fin de suite : on le fait sur les suites retournées.
+    lignes, page = lignes[::-1], page[::-1]
+    n, m = len(lignes), len(page)
+    inf = float('inf')
+    cout = [[inf] * (m + 1) for _ in range(n + 1)]
+    cout[0][0] = 0
+    for i in range(n + 1):
+        for j in range(m + 1):
+            c = cout[i][j]
+            if c == inf:
+                continue
+            if i < n and j < m:
+                d = ecart(lignes[i], page[j])
+                cout[i + 1][j + 1] = min(cout[i + 1][j + 1], c + d)
+            if i < n:
+                cout[i + 1][j] = min(cout[i + 1][j], c + 2)
+            if j < m:
+                cout[i][j + 1] = min(cout[i][j + 1], c + 2)
+    out, i, j = [], n, m
+    while i or j:
+        if i and j:
+            d = ecart(lignes[i - 1], page[j - 1])
+            if cout[i][j] == cout[i - 1][j - 1] + d:
+                out.append((i - 1, j - 1))
+                i, j = i - 1, j - 1
+                continue
+        if i and cout[i][j] == cout[i - 1][j] + 2:
+            out.append((i - 1, None))
+            i -= 1
+        else:
+            out.append((None, j - 1))
+            j -= 1
+    return [(None if x is None else n - 1 - x, None if y is None else m - 1 - y) for x, y in out]
+
+
+def _entrees_page(cles, noms_lignes):
+    """Portées d'une page à aligner sur les lignes : [(portée, voix, nombre de voix, clé)]. Une portée de chœur serré
+    (« S/A ») d'une page alors que les pages d'avant ont une ligne par pupitre (« Soprano », « Alto ») compte pour
+    une portée par pupitre : la voix 0 (note du haut des accords) va au Soprano, la voix 1 à l'Alto."""
+    from .etiquettes import COMPOSANTES
+    sur_page = {c[0] for c in cles if c}
+    out = []
+    for k, c in enumerate(cles):
+        comp = [x for x in COMPOSANTES.get(c[0], ()) if x in noms_lignes and x not in sur_page] if c else []
+        if len(comp) >= 2:
+            out += [(k, i, len(comp), (x, 0)) for i, x in enumerate(comp)]
+        else:
+            out.append((k, 0, 1, c))
+    return out
+
+
+def _voix_serree(mesure, voix, n):
+    """Copie d'une mesure d'une portée de chœur serré réduite à une de ses n voix : la note de son rang dans chaque
+    accord (0 = la plus haute) ; une note seule est chantée par toutes les voix (unisson)."""
+    mm = copy.deepcopy(mesure)
+    for c in list(mm.recurse().getElementsByClass(chord.Chord)):
+        hauteurs = sorted(c.pitches, key=lambda x: -x.ps)
+        h = hauteurs[round(voix * (len(hauteurs) - 1) / max(1, n - 1))]
+        nn = note.Note(h, duration=copy.deepcopy(c.duration))
+        nn.lyrics = copy.deepcopy(c.lyrics)
+        nn.tie = copy.deepcopy(c.tie)
+        nn.expressions = copy.deepcopy(c.expressions)
+        nn.stemDirection = c.stemDirection
+        c.activeSite.replace(c, nn)
+    return mm
+
+
+def _mesure_de_silences(mm, m):
+    """Mesure vide mm d'une ligne absente, en face de la mesure m d'une autre ligne : silences de sa durée, et ses
+    sauts de page et de système (la place des mesures sur le scan les lit sur la première ligne, qui peut être
+    celle-ci : un soliste qui n'entre qu'à la page 2)."""
+    from music21 import layout
+    for el in m.getElementsByClass((layout.PageLayout, layout.SystemLayout)):
+        mm.insert(0, copy.deepcopy(el))
+    mm.append(_silences(m.barDuration.quarterLength))
+
+
+def _silences(duree):
+    """Silences qui remplissent une mesure vide d'une ligne absente d'une page, en durées que MusicXML sait écrire (une
+    mesure de 5 noires lue par homr : 4 + 1)."""
+    return list(note.Rest(quarterLength=duree).splitAtDurations())
+
+
+def _assemble(fichiers, sortie, illisibles=(), noms=None):
     """Pages (ou mouvements) reconnues séparément, mises bout à bout portée par portée.
 
     Chaque page commence par un saut de page, pour que l'affichage suive celui du PDF.
+    noms : {page: {(voix, n° de portée dans la voix): pupitre}} (homr seul, _noms_page) ; les portées d'une page
+    rejoignent les lignes des pages précédentes par leur nom quand la marge l'a dit, par leur rang sinon
+    (_aligne_pages) ; une portée nouvelle (soliste de la page 2) ouvre une ligne, remplie de silences avant. Chaque
+    ligne prend le nom lu le plus souvent. Une accolade dont les portées sont nommées est défaite : chaque portée
+    devient une partie à son nom (« S/A », « T/B » d'un chœur serré).
     """
+    from collections import Counter
     from music21 import layout, metadata
-    base = None
+    base, lignes, votes, ouvertes = None, [], {}, False  # lignes : [(partie de base, clé)] dans l'ordre de la partition
     for page, f in fichiers:
         sc = converter.parse(str(f))
         parts = list(sc.parts)
@@ -686,35 +964,118 @@ def _assemble(fichiers, sortie, illisibles=()):
             ms = list(p.getElementsByClass(stream.Measure))
             if ms and page is not None:
                 ms[0].insert(0, layout.PageLayout(isNew=True, pageNumber=page))
+        cles = [None] * len(parts)
+        if noms and noms.get(page):
+            try:
+                cles = (_cles_pupitres(noms[page], _rangs_portees(f)) + cles)[:len(parts)]
+            except (ET.ParseError, OSError):
+                pass
         if base is None:
             base = sc
+            lignes = list(zip(parts, cles))
+            # homr 617 : les parties de la première page peuvent aussi avoir des longueurs différentes (8 et 10
+            # mesures) ; les pages suivantes s'ajoutent à toutes les lignes, l'écart resterait jusqu'à la fin
+            longue = max(parts, key=lambda p: len(p.getElementsByClass(stream.Measure)), default=None)
+            for p in parts:
+                for m in list(longue.getElementsByClass(stream.Measure))[len(p.getElementsByClass(stream.Measure)):]:
+                    mm = stream.Measure()
+                    _mesure_de_silences(mm, m)
+                    p.append(mm)
+            for k, c in enumerate(cles):
+                if c:
+                    votes.setdefault(id(parts[k]), Counter())[c[0]] += 1
             continue
-        bparts = list(base.parts)
-        nb = len(bparts[0].getElementsByClass(stream.Measure))
-        for k, pb in enumerate(bparts):
-            # portées associées par rang ; une portée absente de la page est remplie de silences
-            src = parts[k] if k < len(parts) else None
-            ref = parts[0]
+        # la partie la plus longue de la page donne le nombre de mesures : les autres sont complétées de silences
+        ref = max(parts, key=lambda p: len(p.getElementsByClass(stream.Measure)))
+        entrees = _entrees_page(cles, {c[0] for _, c in lignes if c})
+        fusion = _aligne_pages([c for _, c in lignes], [e[3] for e in entrees])
+        # mesures des pages d'avant, prises avant que la page ne s'ajoute aux lignes : une ligne ouverte après une ligne
+        # déjà rallongée de cette page (Ténor et Basse qui n'entrent qu'à la page 2) aurait sinon trop de silences
+        avant = list(lignes[0][0].getElementsByClass(stream.Measure))
+        nouvelles = []
+        for i, e in fusion:
+            k, voix, nv, cle = entrees[e] if e is not None else (None, 0, 1, None)
+            if i is None:
+                # ligne ouverte sur cette page : silences pour les pages d'avant, avec la clé et le chiffrage
+                pb = stream.Part()
+                pb.partName = parts[k].partName
+                deb = parts[k].getElementsByClass(stream.Measure)[0]
+                for j, m in enumerate(avant):
+                    mm = stream.Measure()
+                    if j == 0:
+                        for el in deb.getElementsByClass(('Clef', 'KeySignature', 'TimeSignature')):
+                            mm.insert(0, copy.deepcopy(el))
+                    _mesure_de_silences(mm, m)
+                    pb.append(mm)
+                ins = parts[k].getInstrument(returnDefault=False)
+                if ins is not None:
+                    pb.insert(0, copy.deepcopy(ins))
+                ligne = (pb, cle)
+            else:
+                ligne = lignes[i]
+                pb = ligne[0]
+                if ligne[1] is None and cle:
+                    ligne = (pb, cle)
+            nouvelles.append(ligne)
+            if cle:
+                votes.setdefault(id(pb), Counter())[cle[0]] += 1
+            # homr 617 : une partie d'une page peut avoir moins de mesures que la première ; le reste en silences
+            mesures_k = list(parts[k].getElementsByClass(stream.Measure)) if k is not None else []
             for j, m in enumerate(ref.getElementsByClass(stream.Measure)):
-                if src is not None:
-                    mm = src.getElementsByClass(stream.Measure)[j]
+                if j < len(mesures_k):
+                    mm = mesures_k[j]
+                    if nv > 1:
+                        mm = _voix_serree(mm, voix, nv)
                 else:
                     mm = stream.Measure()
-                    mm.append(note.Rest(quarterLength=m.barDuration.quarterLength))
+                    _mesure_de_silences(mm, m)
                 pb.append(mm)
+        if any(i is None for i, _ in fusion):
+            ouvertes = True
+            for p in list(base.parts):
+                base.remove(p)
+            for pb, _ in nouvelles:
+                base.insert(0, pb)
+        lignes = nouvelles
     for p in base.parts:
         for j, m in enumerate(p.getElementsByClass(stream.Measure)):
             m.number = j + 1
+    if ouvertes:
+        for k, p in enumerate(base.parts):
+            p.id = f'P{k + 1}'
+    if votes:
+        parts = list(base.parts)
+        nommees = set()
+        for k, p in enumerate(parts):
+            if id(p) in votes:
+                nommees.add(k)
+                p.partName = votes[id(p)].most_common(1)[0][0]
+                p.partAbbreviation = None  # celle de homr (« Pno ») ne va plus avec le nom lu
+                for ins in p.recurse().getElementsByClass('Instrument'):
+                    ins.partAbbreviation = ins.instrumentAbbreviation = None
+                    # l'instrument de homr (« Piano » pour toute accolade) ne dit rien face au nom lu dans la marge :
+                    # gardé, il ferait prendre la ligne « Soprano » d'une accolade S/A pour un clavier (lignes)
+                    ins.instrumentName = p.partName
+        defaites = [g for g in base.getElementsByClass(layout.StaffGroup)
+                    if any(parts.index(p) in nommees for p in g.getSpannedElements() if p in parts)]
+        for g in defaites:
+            base.remove(g)
+        if defaites:
+            for k, p in enumerate(parts):
+                p.id = f'P{k + 1}'
     if base.metadata is None:
         base.metadata = metadata.Metadata()
     base.metadata.title = base.metadata.title or ''
     if illisibles:
         base.metadata.addCustom('pages_illisibles', ' '.join(map(str, illisibles)))
+    from music21.exceptions21 import StreamException
     try:
         base.write('musicxml', fp=str(sortie))
-    except KeyError:
+    except (KeyError, StreamException):
         # music21 refait les liaisons d'une mesure à l'autre et plante quand une voix d'une page manque à la
-        # suivante ; les mesures viennent déjà de MusicXML bien formés, on les écrit telles quelles
+        # suivante (KeyError), ou quand une note liée déborde de sa mesure vers une mesure déjà rangée (homr 617,
+        # deux voix par portée : StreamException) ; les mesures viennent déjà de MusicXML bien formés, on les
+        # écrit telles quelles
         base.write('musicxml', fp=str(sortie), makeNotation=False)
     return sortie
 

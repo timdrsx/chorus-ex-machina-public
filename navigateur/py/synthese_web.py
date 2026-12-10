@@ -33,6 +33,7 @@ ENTREES = {
 GENRES = {'acoustic.onnx': 'acoustique', 'linguistic-pitch.onnx': 'linguistique', 'pitch.onnx': 'hauteur'}
 BRUIT_A = ('/fs2/RandomUniformLike_output_0', '/diffusion/RandomNormalLike_output_0')
 BRUIT_H = ('/RandomUniformLike_output_0', '/pitch_predictor/RandomNormalLike_output_0')
+TIRAGE_PRE = 5  # longueur du tirage de « /pre » du modèle de hauteur (Bruit.hauteur)
 BRUIT_V = ('/generator/m_source/l_sin_gen/RandomUniform_output_0',
            '/generator/m_source/l_sin_gen/RandomNormalLike_output_0')
 HOP = 512
@@ -49,9 +50,13 @@ class Bruit:
                 BRUIT_A[1]: self.rng.standard_normal((1, 1, 128, trames), dtype=np.float32)}
 
     def hauteur(self, tokens, trames):
-        # tirage de « /pre » (un par groupe de phonèmes : on en tire un par phonème, le modèle du prototype garde
-        # le début, prepare_modeles.tirage_coupe) et bruit de départ du flot rectifié (64 canaux)
-        return {BRUIT_H[0]: self.rng.random((1, tokens), dtype=np.float32),
+        # tirage de « /pre » et bruit de départ du flot rectifié (64 canaux). Le tirage d'origine a toujours la
+        # forme (1, TIRAGE_PRE) (constante arange(5) du graphe), quel que soit le nombre de phonèmes : le modèle
+        # du prototype n'en garde que ce début (prepare_modeles.tirage_coupe). On en tire un par phonème, et au
+        # moins TIRAGE_PRE : une phrase fredonnée sur « a » (SP AP a SP, 4 phonèmes) faisait échouer le modèle
+        # (« Shape mismatch … {1,4} != {1,5} » en WebGPU, erreur de diffusion en WASM et en natif). Au-delà de 4
+        # phonèmes, le tirage est le même qu'avant.
+        return {BRUIT_H[0]: self.rng.random((1, max(tokens, TIRAGE_PRE)), dtype=np.float32),
                 BRUIT_H[1]: self.rng.standard_normal((1, 1, 64, trames), dtype=np.float32)}
 
     def vocodeur(self, trames):

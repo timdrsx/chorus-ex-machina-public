@@ -1,0 +1,6 @@
+// Entrée de l'interface complète (07a) dans le site public, page /chanter/ (site/assemble.mjs --appli web).
+// Chargé avant /chanter/api.js : celui-ci appelle CHORUS_AVANT_MOTEUR avant de lancer le moteur (Worker, Pyodide),
+// donc le site est prêt à marcher hors ligne (service worker aux commandes, fichiers lourds en cache, avec
+// progression) avant le premier calcul. Un fichier et non un script en ligne : la CSP du site l'interdit.
+'use strict';
+window.CHORUS_AVANT_MOTEUR = () => import('/site/site.mjs').then((m) => m.pret(document.querySelector('main')));

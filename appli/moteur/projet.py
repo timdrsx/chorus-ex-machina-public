@@ -1,4 +1,5 @@
 """Un projet = une partition déposée, ses réglages, ses pistes. Enchaîne les étapes."""
+import copy
 import hashlib
 import io
 import json
@@ -16,12 +17,15 @@ from pathlib import Path
 
 import numpy as np
 
-from . import (agogique, chant, couplets as mcouplets, edition, langue as mlangue, lecture, lignes as mlignes,
+from . import (agogique, cession, chant, couplets as mcouplets, edition, langue as mlangue, lecture, lignes as mlignes,
                metronome, mixage, paroles, parties as mparties, synthese_externe)
 
 RACINE = Path(__file__).resolve().parent.parent / 'projets'
 RACINE.mkdir(exist_ok=True)
 TRAVAUX = {}  # id -> état de la génération en cours
+# résumé des portées et des lignes (Projet.resume) : la page le redemande sans cesse, et sur le site (Pyodide) il coûte
+# quelques secondes ; gardé tant que la partition lue, la structure et les réglages ne changent pas
+_RESUMES = {}
 
 FEMMES = ('sopran', 'soprane', 'alto', 'mezzo', 'contralto', 'femme', 'women', 'dessus', 'sop', 'girl', 'fille')
 HOMMES = ('ténor', 'tenor', 'basse', 'bass', 'baryton', 'bariton', 'homme', 'men', 'contre', 'tén', 'ten')
@@ -152,6 +156,7 @@ class Projet:
         try:
             ancien = self.etat.get('structure'), self.etat.get('reglages')
             base, part = self._lit(corrige)
+            cession.cede()  # site : la page reçoit ses réponses pendant la lecture (moteur.cession)
             (self.dir / 'partition.pkl').write_bytes(pickle.dumps(part))
             self._part = part
             if corrige:
@@ -162,6 +167,7 @@ class Projet:
                 self.etat['titre'] = part['titre']
             self.etat['source'] = part['source'] if not corrige else self.etat.get('source', part['source'])
             auto = mlignes.structure_auto(part)
+            cession.cede()
             if ancien[0] and len(ancien[0]) == len(auto):
                 # relecture après correction : on garde les choix de l'utilisateur
                 self.etat['structure'] = ancien[0]
@@ -174,12 +180,22 @@ class Projet:
             self.etat['statut'] = 'pret'
             self.etat.pop('progres', None)
             self.etat.pop('erreur', None)
+            cession.cede()
             if not corrige and (self.etat['ext'] == '.pdf' or self.etat['ext'] in lecture.IMAGES):
                 self.pages()
             self.etat['a_relire'] = False
             if part.get('omr'):
                 self.etat['omr'] = part['omr']
+            cession.cede()
             self.controle()
+            cession.cede()
+            if cession.actif():
+                # site : le résumé que la page demande dès la fin de la lecture est fait ici, en cédant la main,
+                # plutôt que dans sa requête (quelques secondes sous Pyodide, sans réponse aux autres requêtes)
+                try:
+                    self._resume_lignes()
+                except Exception:  # noqa: BLE001 - la requête le refera
+                    traceback.print_exc()
             if not self.etat.get('parent'):
                 try:
                     self._maj_parties(base, corrige)
@@ -220,6 +236,7 @@ class Projet:
         import pymupdf
         doc = pymupdf.open(str(self.source))
         for i, page in enumerate(doc):
+            cession.cede()
             page.get_pixmap(dpi=150).save(str(out / f'{i + 1}.png'))
         self.etat['nb_pages'] = len(doc)
 
@@ -242,6 +259,7 @@ class Projet:
             except Exception:  # noqa: BLE001 - sans titres lisibles, la partition reste d'un seul tenant
                 traceback.print_exc()
                 titres = {}
+            cession.cede()
             trouvees = mparties.detecte(base, titres)
             self.etat.pop('parties_manuelles', None)
         self.etat['parties'] = trouvees
@@ -285,6 +303,7 @@ class Projet:
         for k, p in enumerate(voulues):
             p['id'] = f'{self.id}-p{k + 1}'
         for k, p in enumerate(voulues):
+            cession.cede()
             ident = p['id']
             d = RACINE / ident
             titre = f"{self.etat['titre']} – {p['nom']}"
@@ -523,6 +542,9 @@ class Projet:
             'souffle': 'phrase',
             'metronome': 'decompte', 'decompte': None, 'clics_db': -14, 'autres_db': -10, 'piano_db': None,
             'stereo': 'spatial', 'sorties': ['avec_choeur', 'seule', 'tutti'], 'debit': 160,
+            # une seule ligne chantée (son nom), les autres jouées au piano dans le mixage : bien plus court à
+            # calculer (site sans WebGPU, bêta du 2026-12-10) ; None : toutes les lignes chantées
+            'seulement': None,
         }
         self.etat['reglages'] = r
         r['voix'] = self.voix_defaut()
@@ -543,7 +565,6 @@ class Projet:
         if e.get('statut') != 'pret':
             return e
         part = self.partition
-        lig = self.lignes()
         e['mesures'] = len(part['mesures'])
         e['mesures_info'] = [{'n': m['n'], 'num': m['num'], 'ts': m['ts'], 'passage': m['passage']}
                              for m in part['mesures']]
@@ -556,18 +577,9 @@ class Projet:
             for x in mcouplets.passages(part)]
         e['forme_couplets'] = 'tout' if self.etat.get('enchainer', 1) > 1 else (
             'passage' if part.get('couplets_passages') else 'une')
-        e['portees'] = [{'nom': p['nom'], 'notes': len(p['notes']), 'cle': p['cle'],
-                         'paroles': sum(1 for n in p['notes'] if n['paroles']),
-                         'divisions_max': mlignes.divisions_max(p),
-                         'divisions_max2': mlignes.divisions_max(p, 2)} for p in part['portees']]
+        e.update(self._resume_lignes())
         histo = self.dir / 'historique'
         e['edition'] = histo.exists() and any(histo.glob('*.musicxml'))  # au moins une correction faite ici
-        e['lignes'] = {}
-        for k, L in lig.items():
-            ps = [x['pitch'] for x in L['evts'] if x['pitch'] is not None]
-            e['lignes'][k] = {'portee': L['portee'], 'min': min(ps, default=None), 'max': max(ps, default=None),
-                              'notes': len(ps), 'syllabes': sum(1 for x in L['evts'] if x.get('texte'))}
-        e['points_orgue'] = len(points_orgue(part))
         e['banques'] = chant.banques()
         num = dict(mparties.ecrites(part))
         e['parties'] = []
@@ -584,6 +596,32 @@ class Projet:
             except KeyError:
                 e['parent_titre'] = None
         return e
+
+    def _resume_lignes(self):
+        """Partie coûteuse du résumé (portées, lignes, points d'orgue), gardée en mémoire (_RESUMES) pour la même
+        partition lue, la même structure et les mêmes réglages."""
+        st = (self.dir / 'partition.pkl').stat()
+        cle = (str(self.dir), st.st_mtime_ns, st.st_size,
+               json.dumps([self.etat.get('structure'), self.etat.get('reglages')], sort_keys=True, default=str))
+        if _RESUMES.get(self.id, (None,))[0] != cle:
+            part = self.partition
+            portees = []
+            for p in part['portees']:
+                cession.cede()  # site : moteur.cession
+                portees.append({'nom': p['nom'], 'notes': len(p['notes']), 'cle': p['cle'],
+                                'paroles': sum(1 for n in p['notes'] if n['paroles']),
+                                'divisions_max': mlignes.divisions_max(p),
+                                'divisions_max2': mlignes.divisions_max(p, 2)})
+            lignes = {}
+            for k, L in self.lignes().items():
+                ps = [x['pitch'] for x in L['evts'] if x['pitch'] is not None]
+                lignes[k] = {'portee': L['portee'], 'min': min(ps, default=None), 'max': max(ps, default=None),
+                             'notes': len(ps), 'syllabes': sum(1 for x in L['evts'] if x.get('texte'))}
+            if len(_RESUMES) >= 50:
+                _RESUMES.clear()
+            _RESUMES[self.id] = (cle, {'portees': portees, 'lignes': lignes,
+                                       'points_orgue': len(points_orgue(part))})
+        return copy.deepcopy(_RESUMES[self.id][1])
 
     def prononciation(self):
         P = paroles.Prononciation(self.etat['reglages'])
@@ -637,14 +675,25 @@ class Projet:
         beat = float(pulse) * 60 / tm.qpm_a(depart)
         return n * beat + 0.6
 
-    def taches(self, vitesse):
-        """Une tâche de synthèse par ligne, avec sa clé de cache."""
+    def seulement(self, lignes=None):
+        """Nom de la seule ligne à chanter (réglage 'seulement'), ou None : toutes. Un nom qui n'est plus une ligne
+        (pupitres refaits) ne compte pas."""
+        nom = self.etat['reglages'].get('seulement')
+        return nom if nom and nom in (lignes if lignes is not None else self.lignes()) else None
+
+    def taches(self, vitesse, toutes=False):
+        """Une tâche de synthèse par ligne, avec sa clé de cache ; seulement la ligne du réglage 'seulement' s'il y
+        en a une, sauf avec toutes=True."""
         r = self.etat['reglages']
         d = self.depart()
         tmap = self.carte(vitesse, self.avance(vitesse, d), d)
         P = paroles.Prononciation(r)
         out = []
-        for nom, L in self.lignes().items():
+        lignes = self.lignes()
+        seule = None if toutes else self.seulement(lignes)
+        for nom, L in lignes.items():
+            if seule and nom != seule:
+                continue
             v = r['voix'][nom]
             syl, _ = P.ligne(L['evts'])
             syl = {i: (tuple(t), n, tuple(sorted(vv))) for i, (t, n, vv) in syl.items()}
@@ -701,8 +750,17 @@ class Projet:
                 job['message'] = f'Mixages{suffixe}…'
                 lig = self.lignes()
                 tr = {t['nom']: t['p']['transpose'] for t in taches}
+                au_piano = ()
+                if self.seulement(lig):
+                    # une seule ligne chantée : les autres jouées au piano, à leur place dans le chœur
+                    n = max(len(x) for x in stems.values())
+                    au_piano = [k for k in lig if k not in stems]
+                    for k in au_piano:
+                        tr[k] = int(r['voix'].get(k, {}).get('transpose', 0))
+                        stems[k] = mixage.piano(lig[k]['evts'], tmap, tr[k], n)
+                    stems = {k: stems[k] for k in lig if k in stems}  # ordre des lignes (place dans la stéréo)
                 job['fichiers'] += [f.name for f in mixage.mixe(stems, lig, self.partition, tmap, tr, r, pistes,
-                                                                titre, suffixe)]
+                                                                titre, suffixe, au_piano=au_piano)]
             with zipfile.ZipFile(pistes / f'Pistes - {titre}.zip', 'w', zipfile.ZIP_STORED) as z:
                 for f in job['fichiers']:
                     z.write(pistes / f, f)

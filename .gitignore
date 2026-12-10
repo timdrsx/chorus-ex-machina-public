@@ -29,6 +29,7 @@
 !appli/chorus.ico
 !appli/serveur.py
 !appli/reglages.py
+!appli/api.py
 !appli/moteur/
 !appli/moteur/*.py
 # bibliothèque de formes apprise (formes de symboles seulement), nécessaire au lecteur
@@ -90,3 +91,38 @@
 !navigateur/essais/*.py
 !navigateur/essais/*.mjs
 !navigateur/essais/*.html
+# chantier 07a : le site (interface de l'appli servie par le moteur du navigateur)
+!navigateur/site/
+!navigateur/site/*.mjs
+!navigateur/site/*.js
+!navigateur/site/*.html
+
+# chantier 07c : site public (code, pages et textes seulement ; site/dist, site/node_modules restent hors git)
+!LICENSE
+!site/
+!site/*.md
+!site/*.mjs
+!site/*.html
+!site/*.toml
+!site/package.json
+!site/package-lock.json
+!site/textes/
+!site/textes/*.json
+!site/pages/
+!site/pages/fr/
+!site/pages/fr/*.html
+!site/web/
+!site/web/*.mjs
+!site/web/*.js
+!site/web/*.css
+!site/web/*.png
+!site/functions/
+!site/functions/*.js
+!site/d1/
+!site/d1/*.sql
+!site/essais/
+!site/essais/*.mjs
+!site/essais/*.musicxml
+!site/essais/*.py
+!site/outils/
+!site/outils/*.py

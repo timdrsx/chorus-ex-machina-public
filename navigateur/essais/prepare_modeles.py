@@ -10,9 +10,14 @@
     chantier voix 1 : configs/dspitch, files/linguistic-pitch.onnx et files/pitch.onnx, mêmes fichiers pour les deux
     voix), poids float16 ; hauteur.onnx sans hasard (le tirage de « /pre » et le bruit du flot rectifié sont des
     entrées). Le timbre (spk_embed) est une entrée : un seul fichier pour les deux voix.
+  - ppocr.onnx, ppocr.json : reconnaissance de lignes de texte PP-OCRv5 « latin » (appli/moteur/ocr_paroles.PPOCR),
+    poids float16 (4,0 Mo, 3,7 Mo compressé, contre 7,9 / 7,3 Mo ; mêmes lettres lues sur les zones de tempo du
+    réglage, écart des probabilités ≤ 0,0034), et son alphabet (métadonnée « character », que onnxruntime-web ne lit
+    pas) ; chargés au premier besoin (py/ocr_web.py : tempo écrit des PDF en contours, chantier 07).
 Le bruit des modèles est une entrée : py/synthese_web.py le tire (numpy, graine fixée).
 
   navigateur/.outils/Scripts/python.exe -u navigateur/essais/prepare_modeles.py [banque ...]
+  ... prepare_modeles.py ppocr    (seulement PP-OCR)
 """
 import sys
 import tempfile
@@ -48,10 +53,10 @@ TIRAGE_PRE = '/RandomUniformLike_output_0'
 
 
 def tirage_coupe(chemin):
-    """Le tirage uniforme de « /pre » (RandomUniformLike, devenu une entrée) a une longueur qui dépend des données
-    (un tirage par groupe de phonèmes, calculé dans le graphe) : l'entrée reçoit un tirage par phonème (borne
-    supérieure, py/synthese_web.py), et le graphe n'en garde que le début, à la forme du tenseur dont
-    RandomUniformLike copiait la forme."""
+    """Le tirage uniforme de « /pre » (RandomUniformLike, devenu une entrée) prend la forme d'un tenseur calculé
+    dans le graphe, en fait toujours (1, 5) (constante arange(5)) : l'entrée reçoit un tirage par phonème, et au
+    moins 5 (py/synthese_web.Bruit.hauteur), et le graphe n'en garde que le début, à la forme du tenseur dont
+    RandomUniformLike copiait la forme. Un tirage plus court que 5 fait échouer le modèle."""
     m = onnx.load(str(chemin))
     noeuds = list(m.graph.node)
     forme_de = next(n.input[0] for n in onnx.load(MODELE_HAUTEUR).graph.node
@@ -96,6 +101,20 @@ def partage():
     return out
 
 
+def ppocr():
+    """PP-OCR du moteur natif, poids float16, et son alphabet."""
+    import json
+    sys.path.insert(0, 'appli')
+    from moteur import ocr_paroles
+    if ocr_paroles.PPOCR is None:
+        raise SystemExit('PP-OCR absent (appli/outils/ppocr ou livraisons/05b/ppocr)')
+    m = onnx.load(str(ocr_paroles.PPOCR), load_external_data=False)
+    meta = {p.key: p.value for p in m.metadata_props}
+    poids_fp16.en_fp16(ocr_paroles.PPOCR, WEB / 'ppocr.onnx')
+    (WEB / 'ppocr.json').write_text(json.dumps({'character': meta['character'], 'source': ocr_paroles.PPOCR.name},
+                                               ensure_ascii=False), encoding='utf-8')
+
+
 def prepare(banque, tmp):
     modele_sans_hasard.SORTIE = tmp
     modele_sans_hasard.variantes(f'{banque}_acoustic', modele_sans_hasard.SOURCES[f'{banque}_acoustic'])
@@ -112,6 +131,9 @@ if __name__ == '__main__':
         with tempfile.TemporaryDirectory(dir='livraisons/04/modeles') as d:
             hauteur(Path(d))
         sys.exit()
+    if sys.argv[1:] == ['ppocr']:  # seulement PP-OCR (chantier 07)
+        ppocr()
+        sys.exit()
     if sys.argv[1:] == ['vocodeur']:  # seulement la retouche du vocodeur déjà préparé (sans ScatterND)
         phase_libre(WEB / 'vocoder.onnx')
         sys.exit()
@@ -126,6 +148,7 @@ if __name__ == '__main__':
         poids_fp16.en_fp16(tmp / 'vocoder_sans_hasard.onnx', WEB / 'vocoder.onnx')
         phase_libre(WEB / 'vocoder.onnx')
         hauteur(tmp)
+    ppocr()
     partage()
     for f in sorted(WEB.iterdir()):
         print(f'{f.name}: {f.stat().st_size / 1e6:.1f} Mo')

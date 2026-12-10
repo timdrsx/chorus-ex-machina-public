@@ -26,6 +26,22 @@ POIDS = {'portees': 4.0, 'mesures': 2.0, 'tessiture': 2.0, 'desequilibre': 0.5, 
          'marge': 0.1}
 # avec un troisième lecteur (lecture.HOMR2), réglés de même
 POIDS_3 = dict(POIDS, mesures=4.0, tessiture=0.0)
+# avec le code principal de homr (modèle 617, lecture.HOMR_617) : la marge passe à homr, nommé en second, qui garde la
+# page sauf écart net. Faux scans du réglage (essais/banc_homr_seul.py --lecteurs=audiveris,homr617p) : marge 0,1
+# 91,30 %, -0,1 92,56 %, -0,3 à -2 92,99 % ; vrais scans du réglage, hauteurs contre la partition 75,4 -> 77,3 %
+# (chantier 07r)
+POIDS_617 = dict(POIDS, marge=-1.0)
+
+def _poids_essai():
+    """Bancs seulement : CHORUS_POIDS_ARBITRE=« nom:valeur,... » remplace des poids de POIDS, POIDS_3 et POIDS_617 (les bancs
+    qui lisent en plusieurs processus ne peuvent pas les changer autrement)."""
+    import os
+    for x in filter(None, os.environ.get('CHORUS_POIDS_ARBITRE', '').split(',')):
+        k, v = x.split(':')
+        POIDS[k] = POIDS_3[k] = POIDS_617[k] = float(v)
+
+
+_poids_essai()
 
 
 def _notes(portee):

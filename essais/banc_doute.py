@@ -15,7 +15,11 @@ Deux temps :
    « --regle » réapprend les poids de doute.POIDS sur le réglage (régression logistique) et les affiche ; on les
    recopie dans doute.py à la main. Jamais sur le contrôle.
 
-Usage : python -X utf8 essais/banc_doute.py prepare [controle] [-j=4]
+Variante « homr seul » (chantier 07, scans sur le site, sans Audiveris) : --homr. La page est relue comme
+lecture._homr_seul (lecture de homr en cache mise en partition, arbitre sur la trame de homr), dans
+livraisons/T/pages/<jeu>-homr/ ; la vérité est la même.
+
+Usage : python -X utf8 essais/banc_doute.py prepare [controle] [-j=4] [--homr]
         python -X utf8 essais/banc_doute.py mesure [controle] [--regle] [--sortie=f.json] [--detail]
         python -X utf8 essais/banc_doute.py tout [--sortie=f.json]   (les trois, pour apres_fusion.py)
         python -X utf8 essais/banc_doute.py vrais    (parties d'un projet, corrigées à la main)
@@ -40,7 +44,10 @@ try:
 except ImportError:  # « prepare » n'en a pas besoin
     doute = None
 
-CACHE = RACINE / 'livraisons' / 'T' / 'pages'
+import banc_scans as B  # noqa: E402  (après le moteur : CHORUS_APPLI garde le sien)
+
+# pages greffées par le homr de l'appli : à part pour le code principal de homr (617, chantier 07r)
+CACHE = RACINE / 'livraisons' / 'T' / ('pages-617' if getattr(lecture, 'HOMR_617', False) else 'pages')
 BANCS = {'reglage': ICI / 'banc_scans.json', 'controle': ICI / 'banc_scans_controle.json'}
 
 
@@ -76,7 +83,8 @@ def prepare_chant(args):
     ref, faites = None, 0
     for p in r['pages']:
         lec = p['lecteurs']
-        if 'xml' not in lec.get('audiveris', {}) or 'xml' not in lec.get('homr', {}):
+        xh = B.xml_homr(lec)
+        if 'xml' not in lec.get('audiveris', {}) or not xh:
             continue
         d = CACHE / jeu / f'{rang:03d}' / f"p{p['page']}"
         if (d / 'verite.json').exists():
@@ -88,7 +96,7 @@ def prepare_chant(args):
         out = d / 'omr'
         (out / 'homr').mkdir(parents=True)
         shutil.copy(RACINE / lec['audiveris']['xml'], out / 'lu.musicxml')
-        shutil.copy(RACINE / lec['homr']['xml'], out / 'homr' / 'page001.musicxml')
+        shutil.copy(RACINE / xh, out / 'homr' / 'page001.musicxml')
         try:
             x = lecture._seconde_lecture(out / 'lu.musicxml', [1], out, None)
         except Exception as e:  # noqa: BLE001
@@ -103,12 +111,49 @@ def prepare_chant(args):
     return faites
 
 
-def prepare(jeu, j):
+def prepare_chant_homr(args):
+    """Variante homr seul : chaque page relue comme lecture._homr_seul (sans paroles ni noms : la vérité n'en a pas
+    besoin), à partir de la lecture de homr en cache."""
+    from moteur import vectoriel
+    rang, r, jeu = args
+    lecture.HOMR2 = []
+    lecture._paroles_page = lambda *a, **k: None
+    lecture._noms_page = lambda *a, **k: {}
+    ref, faites = None, 0
+    for p in r['pages']:
+        lec = p['lecteurs']
+        xh = B.xml_homr(lec)
+        if not xh:
+            continue
+        d = CACHE / f'{jeu}-homr' / f'{rang:03d}' / f"p{p['page']}"
+        if (d / 'verite.json').exists():
+            faites += 1
+            continue
+        ref = ref or vectoriel.lire_modele(r['f'])
+        shutil.rmtree(d, ignore_errors=True)
+        out = d / 'omr'
+        (out / 'homr').mkdir(parents=True)
+        x = out / 'homr' / 'page001.musicxml'
+        shutil.copy(RACINE / xh, x)
+        lecture._homr = lambda png, programme=None, x=x: x
+        try:
+            lecture._homr_seul(out, 1)
+        except Exception as e:  # noqa: BLE001
+            print(r['f'], p['page'], e, flush=True)
+            continue
+        (d / 'verite.json').write_text(json.dumps(dict(_verite(ref, set(p['mesures'])), f=r['f'], page=p['page'],
+                                                       dpi=p['dpi']), ensure_ascii=False), encoding='utf-8')
+        faites += 1
+    return faites
+
+
+def prepare(jeu, j, homr=False):
     R = json.load(open(BANCS[jeu], encoding='utf-8'))
     t = time.time()
     with ProcessPoolExecutor(j) as ex:
-        n = sum(ex.map(prepare_chant, [(k, r, jeu) for k, r in enumerate(R)]))
-    print(f'{jeu} : {n} pages prêtes dans {CACHE / jeu} ({time.time() - t:.0f} s)')
+        n = sum(ex.map(prepare_chant_homr if homr else prepare_chant, [(k, r, jeu) for k, r in enumerate(R)]))
+    nom = f'{jeu}-homr' if homr else jeu
+    print(f'{nom} : {n} pages prêtes dans {CACHE / nom} ({time.time() - t:.0f} s)')
 
 
 # --- 2. mesure ---------------------------------------------------------------------------------------------------
@@ -315,9 +360,9 @@ def mesure(jeu, opts):
     lignes = [x for _, _, l in res for x in l]
     if not lignes:
         sys.exit(f'Rien en cache pour {jeu} : lancer « prepare » d\'abord.')
-    poids = doute.POIDS
+    poids = doute.POIDS_HOMR if jeu.endswith('-homr') else doute.POIDS  # comme doute.poids_de dans l'appli
     if opts.get('regle'):
-        if jeu != 'reglage':
+        if not jeu.startswith('reglage'):
             sys.exit('On ne règle que sur le réglage.')
         poids = regle(lignes)
         print('POIDS =', json.dumps(poids, ensure_ascii=False))
@@ -371,7 +416,7 @@ if __name__ == '__main__':
             (a.split('=', 1)[1] if '=' in a else True) for a in sys.argv[1:] if a.startswith('-')}
     jeu = 'controle' if 'controle' in args else 'reglage'
     if args and args[0] == 'prepare':
-        prepare(jeu, int(opts.get('j', 4)))
+        prepare(jeu, int(opts.get('j', 4)), bool(opts.get('homr')))
     elif args and args[0] == 'tout':
         # banc d'après fusion (apres_fusion.py) : réglage, contrôle et vrais scans, cache préparé s'il manque (~1 min 30)
         r = {}
@@ -387,4 +432,4 @@ if __name__ == '__main__':
         if opts.get('sortie'):
             json.dump(r, open(opts['sortie'], 'w', encoding='utf-8'), indent=1)
     else:
-        mesure(jeu, opts)
+        mesure(f'{jeu}-homr' if opts.get('homr') else jeu, opts)

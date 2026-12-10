@@ -123,7 +123,7 @@ if __name__ == '__main__':
     sortie = next((Path(a[9:]) for a in sys.argv[1:] if a.startswith('--sortie=')),
                   ICI / f"banc_etiquettes{'_controle' if controle else ''}.json")
     R = json.load(open(ICI / ('banc_scans_controle.json' if controle else 'banc_scans.json'), encoding='utf-8'))
-    taches = [(r['f'], p, p['lecteurs'].get('homr', {}).get('xml')) for r in R for p in r['pages']
+    taches = [(r['f'], p, B.xml_homr(p['lecteurs'])) for r in R for p in r['pages']
               if 'xml' in p['lecteurs'].get('audiveris', {})]
     res = []
     with ProcessPoolExecutor(j) as ex:

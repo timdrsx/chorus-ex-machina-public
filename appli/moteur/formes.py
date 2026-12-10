@@ -16,6 +16,8 @@ from pathlib import Path
 import numpy as np
 import pymupdf
 
+from . import cession
+
 PX_SP = 24       # pixels par interligne pour le rendu des formes
 COTE = 20        # côté de la signature (forme ramenée à COTE × COTE)
 SVG = '{http://www.w3.org/2000/svg}'
@@ -171,6 +173,7 @@ class Bibliotheque:
         # le même dessin revient des centaines de fois (têtes de notes, silences) : comparé une seule fois
         cle = (f.l, f.h, f.sig.tobytes())
         if cle not in self._vus:
+            cession.cede()
             if len(self._vus) > 100000:
                 self._vus.clear()  # le serveur tourne longtemps : la mémoire reste bornée
             self._vus[cle] = self._reconnait(f)
@@ -222,6 +225,7 @@ def _cases(sigs, n=4):
 
 def flou(sig):
     from scipy.ndimage import gaussian_filter
+    cession.cede()  # site : la bibliothèque (36 000 formes) se charge en plusieurs secondes (moteur.cession)
     return gaussian_filter(sig, 1.0)
 
 

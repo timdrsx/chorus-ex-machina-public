@@ -291,3 +291,10 @@ body.atelier-ouvert { overflow: hidden; }
 .atelier.relecture .dp-vues.cote-a-cote { flex-direction: row; justify-content: center; align-items: flex-start; gap: 20px; }
 .atelier.relecture .dp-vues.cote-a-cote .dp-lu svg { max-width: var(--l-detail, 100%); }
 .atelier.relecture .dp-lu > svg, .atelier.relecture .dp-vues.cote-a-cote .dp-lu > svg { max-height: none; max-width: none; width: auto; height: auto; }
+
+/* scans sur le site (chantier 07) : alerte de qualité au dépôt, rappel pendant la vérification */
+.alerte-scan { background: var(--alerte-fond); border-left: 4px solid var(--alerte); }
+.alerte-scan h2 { color: var(--alerte); }
+/* rappel des scans dans l'éditeur plein écran (hors plein écran, celui de la page reste visible) */
+.rappel-atelier { display: none; background: var(--alerte-fond); border-left: 4px solid var(--alerte); padding: .25rem .6rem; border-radius: 4px; }
+.atelier.plein .rappel-atelier { display: block; }

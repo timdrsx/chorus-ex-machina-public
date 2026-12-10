@@ -60,10 +60,22 @@ const LANGUES = { la: 'Latin', en: 'Anglais', fr: 'Français', de: 'Allemand', i
 const ACCENTS = { natif: 'Naturel (celui de la langue)', fr: 'Accent français', it: 'Accent italien', de: 'Accent allemand', es: 'Accent espagnol', en: 'Accent anglais', ja: 'Accent japonais', zh: 'Accent chinois (pour rire)' };
 
 const etat = { id: null, P: null, etape: 1 };
+// le site (navigateur/site/api.js) : moteur dans la page, sans MuseScore ; absent dans l'appli locale
+const SITE = window.CHORUS_SITE || null;
+const FORMATS = SITE?.formats || '.pdf,.mscz,.mscx,.musicxml,.xml,.mxl,.png,.jpg,.jpeg,.tif,.tiff';
+const FORMATS_CORRIGE = SITE?.formatsCorrige || '.musicxml,.xml,.mxl,.mscz';
+const mo = n => `${(n / 1e6).toLocaleString('fr', { maximumFractionDigits: n < 1e7 ? 1 : 0 })} Mo`;
 
 // --- navigation ---------------------------------------------------------------------
 
 window.addEventListener('hashchange', route);
+// boutons « ← Réglages », « Déposer un autre fichier »… : par délégation, sans onclick="…" écrit dans le HTML, que la
+// politique de sécurité du site public (CSP sans 'unsafe-inline', chantier 07b) bloque
+document.addEventListener('click', e => {
+  const b = e.target.closest?.('[data-va]');
+  if (b) return va(+b.dataset.va);
+  if (e.target.closest?.('[data-route]')) route();
+});
 document.addEventListener('DOMContentLoaded', route);
 
 function va(etape, id = etat.id) { location.hash = `#/p/${id}/${etape}`; }
@@ -110,17 +122,21 @@ async function vueAccueil() {
     <p class="doux">Dépose une partition chorale : Chorus ex machina en lit les notes, les rythmes et les paroles, sépare les pupitres
     et leurs divisions, puis fait chanter chaque ligne par une voix de synthèse.</p>
     <label class="depot" id="depot">
-      <input type="file" id="fichier" accept=".pdf,.mscz,.mscx,.musicxml,.xml,.mxl,.png,.jpg,.jpeg,.tif,.tiff" hidden>
+      <input type="file" id="fichier" accept="${FORMATS}" hidden>
       <div class="grand">Dépose ta partition ici</div>
       <div class="doux">ou clique pour choisir un fichier</div>
-      <p class="petit doux">Le plus fiable : le fichier MuseScore (.mscz) ou MusicXML. Un PDF exporté par un logiciel de musique est lu exactement ; un scan ou une photo passe par la reconnaissance optique.</p>
+      <p class="petit doux">${esc(SITE?.conseilFormats || 'Le plus fiable : le fichier MuseScore (.mscz) ou MusicXML. Un PDF exporté par un logiciel de musique est lu exactement ; un scan ou une photo passe par la reconnaissance optique.')}</p>
+      ${SITE ? `<p class="petit doux">${esc(SITE.calculLocal)}</p>` : ''}
     </label>
+    <div class="actions"><label class="bouton mini" title="Un projet enregistré (fichier .chorus) : partition, corrections et réglages, sans les pistes">Ouvrir un projet enregistré<input type="file" id="ouvrir" accept=".chorus,.zip" hidden></label><span class="petit doux" id="place"></span></div>
     <div class="carte" style="margin-top:1.2rem"><h2>Partitions récentes</h2><div class="liste-projets" id="liste"><div class="spinner"></div></div></div>`;
   const depot = $('#depot'), input = $('#fichier');
   input.onchange = () => input.files[0] && envoie(input.files[0]);
   depot.ondragover = e => { e.preventDefault(); depot.classList.add('survol'); };
   depot.ondragleave = () => depot.classList.remove('survol');
   depot.ondrop = e => { e.preventDefault(); depot.classList.remove('survol'); e.dataTransfer.files[0] && envoie(e.dataTransfer.files[0]); };
+  $('#ouvrir').onchange = e => e.target.files[0] && envoie(e.target.files[0], '/api/projets/ouvrir');
+  api.get('/api/place').then(r => { if (r.total) $('#place').textContent = `Partitions gardées : ${mo(r.total)}`; }).catch(() => {});
   let liste;
   try { liste = await api.get('/api/projets'); } catch (e) { $('#liste').innerHTML = blocErreur(e.message); return; }
   // les parties (Kyrie, Gloria… d'une messe) viennent juste sous leur partition, dans l'ordre
@@ -135,10 +151,55 @@ async function vueAccueil() {
     : '<p class="doux">Aucune pour l\'instant.</p>';
 }
 
-async function envoie(f) {
+async function envoie(f, adresse = '/api/projets') {
   vue().innerHTML = `<div class="carte"><div class="spinner"></div><p style="text-align:center">Envoi de ${esc(f.name)}…</p></div>`;
-  try { const { id } = await api.fichier('/api/projets', f); va(2, id); }
-  catch (e) { vue().innerHTML = `<div class="carte"><h2>Ce fichier ne peut pas être lu</h2>${blocErreur(e.message, e.detail)}<div class="actions"><a class="bouton" href="#/" onclick="route()">Déposer un autre fichier</a></div></div>`; }
+  try {
+    // site : un scan est annoncé avant d'être lu (qualité, durée, téléchargement), et on peut choisir autre chose
+    if (SITE && adresse === '/api/projets' && !(await alerteScan(f))) return;
+    const { id } = await api.fichier(adresse, f); va(2, id);
+  }
+  catch (e) { vue().innerHTML = `<div class="carte"><h2>Ce fichier ne peut pas être lu</h2>${blocErreur(e.message, e.detail)}<div class="actions"><a class="bouton" href="#/" data-route>Déposer un autre fichier</a></div></div>`; }
+}
+
+// --- scans sur le site (chantier 07) : alerte de qualité avant la lecture, rappel pendant la vérification -----------
+// textes dans site/textes/<langue>.json (« scans »), chargés par navigateur/site/api.js
+const remplit = (t, v) => String(t ?? '').replace(/\{(\w+)\}/g, (_, k) => v[k] ?? '');
+const duree = s => s < 90 ? `${Math.max(10, Math.round(s / 10) * 10)} s` : `${Math.round(s / 60)} min`;
+async function textesScans() { return (await SITE?.textes)?.scans || null; }
+let TS = null;  // les mêmes, une fois chargés (vues qui ne les attendent pas)
+textesScans().then(t => { TS = t; }).catch(() => {});
+
+// Vrai si le fichier doit être lu : ce n'est pas un scan, ou la personne a choisi de le lire quand même.
+async function alerteScan(f) {
+  const T = await textesScans();
+  if (!T || !/\.(pdf|png|jpe?g|tiff?)$/i.test(f.name)) return true;
+  $('.carte p', vue()).textContent = T.examen;
+  const x = await api.fichier('/api/examen', f);  // refus clair (fichier abîmé…) : levé comme pour l'envoi
+  if (!x.scan) return true;
+  const sp = SITE.secondesParPage || 45;
+  let reste = null;
+  try { reste = (await SITE.scans?.())?.reste; } catch { reste = null; }
+  vue().innerHTML = `<div class="carte alerte-scan" role="alertdialog" aria-labelledby="as-titre">
+    <h2 id="as-titre">⚠ ${esc(T.titre)}</h2>
+    <p><b>${esc(T.texte)}</b></p>
+    <p>${esc(T.conseil)}</p>
+    <p class="doux">${esc(remplit(T.duree, { duree: duree(x.pages * sp), pages: x.pages > 1 ? remplit(T.pages, { n: x.pages }) : T.page, secondes: sp }))}</p>
+    ${reste == null ? '' : `<p class="doux">${esc(reste > 0 ? remplit(T.telechargement, { taille: mo(reste) }) : T.deja)}</p>`}
+    <div class="actions"><button class="principal" id="as-lire">${esc(T.continuer)}</button><a class="bouton" href="#/" id="as-autre">${esc(T.autre)}</a></div></div>`;
+  return new Promise(ok => {
+    $('#as-lire').onclick = () => { vue().innerHTML = `<div class="carte"><div class="spinner"></div><p style="text-align:center">Envoi de ${esc(f.name)}…</p></div>`; ok(true); };
+    $('#as-autre').onclick = e => { e.preventDefault(); ok(false); location.hash = '#/'; route(); };
+  });
+}
+
+// rappel permanent sur un projet lu d'un scan (site) : il renvoie vers les mesures douteuses et l'éditeur
+async function rappelScan(P) {
+  const el = $('#rappel-scan');
+  const T = await textesScans();
+  if (!el || !T) return;
+  el.innerHTML = `<p style="margin:0"><b>⚠ ${esc(T.rappel_titre)}.</b> ${esc(T.rappel)}</p>
+    <div class="actions"><button class="mini principal" id="rs-doutes">${esc(T.rappel_doutes)}</button><button class="mini" id="rs-editeur">${esc(T.rappel_editeur)}</button></div>`;
+  el.hidden = false;
 }
 
 function vueLecture() {
@@ -150,9 +211,12 @@ function vueLecture() {
   }
   const scan = P.ext === '.pdf' || ['.png', '.jpg', '.jpeg', '.tif', '.tiff'].includes(P.ext);
   const t = P.lecture_depuis || 0;
+  // site : lecture d'un scan dans la page, page par page : temps restant estimé
+  const pg = SITE && (P.progres || '').match(/page (\d+) sur (\d+)/);
+  const sp = SITE?.secondesParPage || 45;
   const depuis = t >= 60 ? `${Math.floor(t / 60)} min ${t % 60} s` : `${t} s`;
   vue().innerHTML = `<div class="carte"><div class="spinner"></div><p style="text-align:center">${esc(P.progres || 'Lecture de la partition…')}</p>
-    <p class="doux petit" style="text-align:center">${scan ? 'Un scan demande une reconnaissance optique : compte environ 20 à 40 secondes par page.' : 'Notes, rythmes, voix, paroles, reprises.'}
+    <p class="doux petit" style="text-align:center">${pg && TS ? esc(remplit(TS.progression, { reste: duree((+pg[2] - +pg[1] + 1) * sp), secondes: sp })) : scan ? (SITE && TS ? esc(remplit(TS.lecture, { secondes: sp })) : 'Un scan demande une reconnaissance optique : compte environ 20 à 40 secondes par page.') : 'Notes, rythmes, voix, paroles, reprises.'}
     ${t >= 10 ? `<br>En cours depuis ${depuis}. Tu peux laisser cette page ouverte.` : ''}</p></div>`;
   sondage = setTimeout(route, 1500);
 }
@@ -167,6 +231,8 @@ async function vueVerif() {
   const nCouplets = P.couplets.length;
   vue().innerHTML = `
     <h1><input type="text" id="titre" value="${esc(P.titre)}" style="font-size:1.3rem;font-weight:700;width:min(36rem,90vw)" aria-label="Titre"></h1>
+    <div class="actions" style="margin-top:0"><a class="bouton mini" href="/api/projets/${P.id}/projet.chorus" download title="Un fichier .chorus : la partition, ses corrections et ses réglages (sans les pistes, qui se recalculent), à rouvrir ici ou sur un autre ordinateur${P.parent ? ' ; toute la partition, avec ses parties' : ''}">Enregistrer le projet</a>
+      ${P.parent ? '' : '<button class="mini" id="supprimer">Supprimer la partition</button>'}</div>
     <p>
       <span class="pastille">${esc(P.source)}</span>
       <span class="pastille">${P.mesures} mesures</span>
@@ -175,6 +241,7 @@ async function vueVerif() {
       ${al.length ? `<span class="pastille attention">${al.length} point${al.length > 1 ? 's' : ''} à vérifier</span>` : '<span class="pastille ok">aucune anomalie détectée</span>'}
       ${P.edition ? '<span class="pastille">corrigée à la main</span>' : ''}
     </p>
+    ${SITE && SCAN(P) && /optique/i.test(P.source || '') ? '<div class="carte alerte-scan" id="rappel-scan" role="note" hidden></div>' : ''}
     ${P.parent ? `<div class="carte"><p style="margin:0">Partie <b>« ${esc(P.partie?.nom)} »</b> de <a href="#/p/${P.parent}/2">${esc(P.parent_titre || 'la partition entière')}</a> : elle a ses propres pistes. Le découpage se change dans la partition entière.</p></div>` : ''}
     ${!P.parent ? blocParties(P) : ''}
     ${nCouplets > 1 || P.enchainer > 1 ? `<div class="carte ligne-champs" style="align-items:center">
@@ -204,12 +271,29 @@ async function vueVerif() {
   $('#titre').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/reglages`, { titre: e.target.value }); toast('Titre enregistré'); };
   if ($('#enchainer')) $('#enchainer').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/enchainer`, e.target.value === 'passage' ? { forme: 'passage' } : { n: +e.target.value }); route(); };
   $('#vers3').onclick = async () => { await relireSiBesoin(); va(3); };
+  if ($('#supprimer')) $('#supprimer').onclick = async () => {
+    if (!confirm(`Supprimer « ${P.titre} »${(P.parties || []).length ? ' et ses parties' : ''}, ses corrections et ses pistes ? Enregistre d'abord le projet pour le garder.`)) return;
+    try { await api.envoie('DELETE', `/api/projets/${P.id}`); location.hash = '#/'; } catch (e) { toast(e.message, true); }
+  };
   dessineStructure(P);
   brancheParties(P);
   const ong = $$('.onglets button');
-  const ouvre = o => { ong.forEach(x => x.classList.toggle('actif', x.dataset.o === o)); document.body.classList.remove('atelier-ouvert'); o === 'correction' ? vueCorrection() : vueLignes(); };
+  // chargement de l'éditeur en cours : le rappel des scans l'attend (sinon sa fin efface la mesure choisie)
+  let enCours = null;
+  const ouvre = o => { ong.forEach(x => x.classList.toggle('actif', x.dataset.o === o)); document.body.classList.remove('atelier-ouvert'); if (o === 'correction') enCours = vueCorrection(); else vueLignes(); };
   ong.forEach(b => b.onclick = async () => { if (b.dataset.o === 'lignes') await relireSiBesoin(); ouvre(b.dataset.o); });
   ouvre(SCAN(P) || P.edition ? 'correction' : 'lignes');
+  rappelScan(P).then(() => {
+    const editeur = async doutes => {
+      ong.forEach(x => x.classList.toggle('actif', x.dataset.o === 'correction'));
+      await enCours?.catch(() => {});
+      if (!ed.index || !$('#v-lu')) await (enCours = vueCorrection());
+      $('#onglet')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      if (doutes) allerDoute(1);
+    };
+    if ($('#rs-doutes')) $('#rs-doutes').onclick = () => editeur(true);
+    if ($('#rs-editeur')) $('#rs-editeur').onclick = () => editeur(false);
+  });
 }
 
 // --- parties (messe : Kyrie, Gloria…) ---------------------------------------------------
@@ -457,6 +541,8 @@ async function vueCorrection() {
   const P = etat.P;
   const pages = SCAN(P) ? (P.nb_pages || 0) : 0;
   const plein = preference('atelier', '1') === '1';
+  // projet lu d'un scan (site) : l'éditeur plein écran couvre le rappel de la page, il porte donc le sien
+  const TR = SITE && SCAN(P) && /optique/i.test(P.source || '') ? await textesScans().catch(() => null) : null;
   $('#onglet').innerHTML = `
     <div id="atelier" class="atelier ${plein ? 'plein' : ''}">
     <div class="at-barre petit">
@@ -481,10 +567,11 @@ async function vueCorrection() {
       <label title="Taille de la partition lue">Taille <input type="range" class="at-zoom" id="ed-zoom" min="25" max="60" value="${+preference('zoom', '38') || 38}"></label>
       <details class="at-plus"><summary>Fichier</summary><div class="at-aide-corps">
         <a class="bouton mini" href="/api/projets/${P.id}/edition.musicxml">Télécharger (MusicXML)</a>
-        <label class="bouton mini">Envoyer une version corrigée<input type="file" id="corrige" accept=".musicxml,.xml,.mxl,.mscz" hidden></label>
+        <label class="bouton mini">Envoyer une version corrigée<input type="file" id="corrige" accept="${FORMATS_CORRIGE}" hidden></label>
       </div></details>
       <button class="mini" id="ed-plein" title="Éditeur de notes : il occupe toute la fenêtre, sans défilement de la page. Le quitter ramène à la page de vérification.">${plein ? '⤡ Quitter l’éditeur' : '⤢ Éditeur de notes'}</button>
     </div>
+    ${TR ? `<div class="rappel-atelier petit" id="rappel-atelier" role="note">⚠ <b>${esc(TR.rappel_titre)}.</b> ${esc(TR.rappel_atelier)}</div>` : ''}
     <div id="doutes" class="petit"></div>
     <div class="at-bas">
     <div class="at-centre">
@@ -1735,9 +1822,64 @@ function arreteLecture() {
 // --- étape 3 : réglages ---------------------------------------------------------------
 
 let enregistre = null;
+// site : durée estimée de la génération (lignes, phrases, moteur WebGPU ou WASM : CHORUS_SITE.estimeGeneration)
+let estimationEnCours = 0;
+let derniereEstimation = null;  // la dernière annoncée : l'étape 4 s'en sert tant que la progression est trop courte
+async function estimationComptes(id) {
+  if (!window.CHORUS_SITE?.estimeGeneration) return null;
+  try { return await api.get(`/api/projets/${id}/estimation`); } catch { return null; }
+}
+async function majEstimation() {
+  const n = ++estimationEnCours;
+  if (!$('#estimation')) return;
+  const c = await estimationComptes(etat.id);
+  const e = c && window.CHORUS_SITE.estimeGeneration(c);
+  const el = $('#estimation');
+  if (n === estimationEnCours && el) { el.textContent = e ? e.texte : ''; el.classList.toggle('alerte', !!e?.lent); }
+  if (n === estimationEnCours && e) derniereEstimation = { id: etat.id, ...e };
+  if (n === estimationEnCours) majSeuleVoix(c, e);
+}
+// site sans WebGPU (bêta du 2026-12-10) : le chant se calcule sur le processeur, plusieurs fois plus lentement ; le choix
+// « seulement ma voix » (réglage 'seulement' : une ligne chantée, les autres jouées au piano) est proposé en
+// évidence, au-dessus du bouton, avec la durée de chaque ligne
+function majSeuleVoix(c, e) {
+  const box = $('#seule-voix');
+  if (!box) return;
+  const lignes = Object.keys(c?.par_ligne || {});
+  if (!e?.lent || lignes.length < 2) { box.hidden = true; return; }
+  const duree = x => window.CHORUS_SITE.estimeGeneration(x)?.duree || '';
+  box.hidden = false;
+  if (c.seulement) {
+    box.innerHTML = `<p><b>Seule la ligne « ${esc(c.seulement)} » sera chantée</b> (${esc(duree(c))}) ; les autres voix
+      seront jouées au piano dans « ta ligne + le chœur » et le tutti. Toutes les voix chantées : ${esc(duree(c.toutes))}.</p>
+      <div class="actions"><button class="mini" id="sv-toutes">Chanter toutes les voix</button></div>`;
+    $('#sv-toutes').onclick = () => choisitSeulement(null);
+  } else {
+    box.innerHTML = `<p><b>Sans WebGPU, chanter les ${lignes.length} lignes prend ${esc(duree(c))}.</b> Pour aller plus vite,
+      chante seulement ta voix : les autres seront jouées au piano.</p>
+      <div class="ligne-champs"><select id="sv-ligne">${lignes.map(k => `<option value="${esc(k)}">${esc(k)} — ${esc(duree(c.par_ligne[k]))}</option>`).join('')}</select>
+      <button class="principal" id="sv-choisit">Chanter seulement cette voix</button></div>`;
+    $('#sv-choisit').onclick = () => choisitSeulement($('#sv-ligne').value);
+  }
+}
+function choisitSeulement(nom) {
+  const r = etat.P.reglages;
+  r.seulement = nom;
+  if ($('#r-seulement')) $('#r-seulement').value = nom || '';
+  majPistesChantees();
+  sauveReglages({ seulement: nom }, true).catch(e => toast(e.message, true));
+}
+function majPistesChantees() {
+  const el = $('#pistes-chantees');
+  if (!el) return;
+  const noms = Object.keys(etat.P.lignes), seule = noms.includes(etat.P.reglages.seulement) ? etat.P.reglages.seulement : null;
+  el.textContent = seule ? `1 piste chantée (${seule}), ${noms.length - 1} au piano`
+    : `${noms.length} piste${noms.length > 1 ? 's' : ''} chantée${noms.length > 1 ? 's' : ''}`;
+}
+
 function sauveReglages(r, immediat = false) {
   clearTimeout(enregistre);
-  const go = async () => { await api.envoie('PUT', `/api/projets/${etat.id}/reglages`, r); };
+  const go = async () => { await api.envoie('PUT', `/api/projets/${etat.id}/reglages`, r); majEstimation(); };
   if (immediat) return go();
   enregistre = setTimeout(() => go().then(() => toast('Réglages enregistrés')).catch(e => toast(e.message, true)), 500);
 }
@@ -1797,6 +1939,7 @@ function vueReglages() {
         <label class="champ"><span>Qualité du rendu</span><select id="r-qualite">${opt({ 4: 'Rapide (brouillon)', 20: 'Standard', 40: 'Maximale (plus lent)' }, String(r.qualite))}</select></label>
         <label class="champ"><span>Vibrato sur les notes longues</span><input type="range" id="r-vibrato" min="0" max="2" step="0.1" value="${r.vibrato}"></label>
         <label class="case"><input type="checkbox" id="r-resp" ${r.respirations ? 'checked' : ''}>Respirations audibles avant les phrases</label>
+        ${noms.length > 1 ? `<label class="champ"><span>Voix chantées</span><select id="r-seulement"><option value="">Toutes les lignes</option>${noms.map(n => `<option value="${esc(n)}" ${n === r.seulement ? 'selected' : ''}>Seulement « ${esc(n)} » (les autres au piano)</option>`).join('')}</select></label>` : ''}
       </div>
       <div class="carte">
         <h2>Mixage</h2>
@@ -1814,9 +1957,13 @@ function vueReglages() {
           ${[['avec_choeur', 'Ta ligne + le chœur'], ['seule', 'Ta ligne seule'], ['tutti', 'Tout le chœur']].map(([k, t]) => `<label class="case"><input type="checkbox" class="r-sortie" value="${k}" ${r.sorties.includes(k) ? 'checked' : ''}>${t}</label>`).join('')}</div></div>
       </div>
     </div>
-    <div class="actions"><button onclick="va(2)">← Vérification</button><span class="espace"></span>
-      <span class="doux petit">${noms.length} piste${noms.length > 1 ? 's' : ''} chantée${noms.length > 1 ? 's' : ''}</span>
-      <button class="principal" id="lancer">Générer les pistes →</button></div>`;
+    ${window.CHORUS_SITE?.estimeGeneration ? '<div id="seule-voix" class="alerte" role="status" hidden></div>' : ''}
+    <div class="actions"><button data-va="2">← Vérification</button><span class="espace"></span>
+      <span class="doux petit" id="pistes-chantees"></span>
+      <button class="principal" id="lancer">Générer les pistes →</button></div>
+    ${window.CHORUS_SITE?.estimeGeneration ? '<p class="doux petit" id="estimation" role="status" style="text-align:right"></p>' : ''}`;
+  majPistesChantees();
+  majEstimation();
 
   // voix
   const corps = $('#voix');
@@ -1895,6 +2042,7 @@ function vueReglages() {
   $('#r-qualite').onchange = e => sauveReglages({ qualite: r.qualite = +e.target.value });
   $('#r-vibrato').onchange = e => sauveReglages({ vibrato: r.vibrato = +e.target.value });
   $('#r-resp').onchange = e => sauveReglages({ respirations: r.respirations = e.target.checked });
+  if ($('#r-seulement')) $('#r-seulement').onchange = e => choisitSeulement(e.target.value || null);
   $('#r-metro').onchange = e => sauveReglages({ metronome: r.metronome = e.target.value });
   $('#r-decompte').onchange = e => sauveReglages({ decompte: r.decompte = e.target.value ? +e.target.value : null });
   $('#r-autres').oninput = e => $('#v-autres').textContent = e.target.value + ' dB';
@@ -1958,7 +2106,7 @@ async function vuePistes() {
     catch (e) { el.innerHTML = `<div class="carte">${blocErreur(e.message)}<p class="doux petit">Nouvel essai dans quelques secondes…</p></div>`; sondage = setTimeout(suivre, 4000); return; }
     if (j.etat === 'aucun') {
       el.innerHTML = `<div class="carte"><p>Aucune piste générée pour l'instant.</p>
-        <div class="actions"><button onclick="va(3)">← Réglages</button><button class="principal" id="gen">Générer les pistes</button></div></div>`;
+        <div class="actions"><button data-va="3">← Réglages</button><button class="principal" id="gen">Générer les pistes</button></div></div>`;
       $('#gen').onclick = async () => {
         try { await api.envoie('POST', `/api/projets/${P.id}/generer`, {}); } catch (e) { toast(e.message, true); }
         suivre();
@@ -1970,10 +2118,13 @@ async function vuePistes() {
       const fait = lignes.length ? lignes.reduce((s, [, v]) => s + v, 0) / lignes.length : 0;
       const ecoule = Math.round(Date.now() / 1000 - j.debut);
       const reste = fait > 0.03 ? Math.round(ecoule * (1 - fait) / fait) : null;
+      const est = derniereEstimation?.id === P.id ? derniereEstimation : null;
+      const resteEst = reste == null && est ? Math.max(0, est.secondes - ecoule) : null;
       el.innerHTML = `<div class="carte"><h2>${esc(j.message)}</h2>
         <div class="barre-prog" style="margin:.5rem 0 1rem"><div style="width:${(fait * 100).toFixed(1)}%"></div></div>
-        <p class="doux petit">${Math.floor(ecoule / 60)} min ${ecoule % 60} s écoulées${reste != null ? ` · environ ${Math.ceil(reste / 60)} min restantes` : ''}.
+        <p class="doux petit">${Math.floor(ecoule / 60)} min ${ecoule % 60} s écoulées${reste != null ? ` · environ ${Math.ceil(reste / 60)} min restantes` : resteEst != null ? ` · environ ${Math.ceil(resteEst / 60)} min restantes (estimation)` : ''}.
         Le calcul se fait sur ton ordinateur ; les lignes déjà chantées avec les mêmes réglages sont reprises telles quelles.</p>
+        ${window.CHORUS_SITE?.lenteur?.() ? `<p class="alerte petit">${esc(window.CHORUS_SITE.lenteur())}</p>` : ''}
         ${lignes.map(([n, v]) => `<div class="prog-ligne"><span>${esc(n)}</span><div class="barre-prog"><div style="width:${v * 100}%"></div></div><span class="petit doux">${Math.round(v * 100)} %</span></div>`).join('')}
       </div>`;
       sondage = setTimeout(suivre, 1000);
@@ -1981,7 +2132,7 @@ async function vuePistes() {
     }
     if (j.etat === 'erreur') {
       el.innerHTML = `<div class="carte"><h2>La génération a échoué</h2>${blocErreur(j.message, j.detail)}
-        <div class="actions"><button onclick="va(3)">← Réglages</button></div></div>`;
+        <div class="actions"><button data-va="3">← Réglages</button></div></div>`;
       return;
     }
     const f = j.fichiers || [];
@@ -1993,7 +2144,11 @@ async function vuePistes() {
       ${f.map(x => `<div class="piste"><span>${esc(x.replace(/\.mp3$/, '').replace(P.titre + ' - ', ''))}</span>
         <audio controls preload="none" src="${url(x)}"></audio><a class="bouton mini" href="${url(x)}" download>MP3</a></div>`).join('')}
       <p class="petit doux" style="margin-top:1rem">Voix : Albus Korde from LUNAI Project et Llane Crow from LUNAI Project (lunaiproject.github.io) — usage non commercial, crédits à mentionner si tu partages.</p>
-      <div class="actions"><button onclick="va(3)">← Modifier les réglages</button></div></div>`;
+      <div class="actions"><button data-va="3">← Modifier les réglages</button><span class="espace"></span><button class="mini" id="purge" title="Les pistes et les lignes chantées gardées sont effacées ; elles se recalculent en générant à nouveau">Effacer les pistes</button></div></div>`;
+    $('#purge').onclick = async () => {
+      if (!confirm('Effacer les pistes de cette partition ? Il faudra les générer à nouveau pour les écouter.')) return;
+      try { const r = await api.envoie('DELETE', `/api/projets/${P.id}/pistes`); toast(`Pistes effacées : ${mo(r.liberes)} libérés`); suivre(); } catch (e) { toast(e.message, true); }
+    };
   };
   suivre();
 }

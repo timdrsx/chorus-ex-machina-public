@@ -246,6 +246,7 @@ def test_homr_de_wsl(monkeypatch, tmp_path):
     prefixe = synthese_externe.programme_wsl('homr')
     assert prefixe[-1] == '/opt/chorus/homr/bin/homr' and prefixe[:3] == [r'C:\Windows\system32\wsl.exe', '-d', 'Ubuntu']
     monkeypatch.setattr(lecture, 'HOMR_WSL', prefixe)
+    monkeypatch.setattr(lecture, 'HOMR_617', False)  # homr 0.7.0 (le 617 : tests/test_homr617_appli.py)
     vu = []
     monkeypatch.setattr(lecture.subprocess, 'run', lambda cmd, **k: vu.append(cmd))
     png = tmp_path / 'page001.png'

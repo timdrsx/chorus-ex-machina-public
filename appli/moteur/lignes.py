@@ -17,7 +17,7 @@ import re
 from collections import defaultdict
 from fractions import Fraction as F
 
-from . import fredonne
+from . import cession, fredonne
 
 CLAVIERS = ('piano', 'orgue', 'organ', 'keyboard', 'clavier', 'harp', 'harpe', 'guitar', 'guitare', 'accomp')
 # instruments (noms entiers ou abréviations d'étiquette : « Tromp. », « Vl. 1 », « Fl. ») : jamais chantés ; « alto »
@@ -256,6 +256,64 @@ def _accompagnement(portees):
     return out
 
 
+TUTTI_SYSTEMES = 2  # systèmes de la fin de la pièce où un chœur n'est plus dessiné, au moins
+
+
+def _tutti(partition, chantees):
+    """Double chœur qui se réunit : {portée qui se tait: (portée qu'elle double, première mesure n de la réunion)}.
+
+    Une pièce à deux chœurs (deux groupes de portées de même forme : sol-fa puis sol-fa) passe souvent, après un début
+    en dialogue, sur les portées d'un seul chœur jusqu'à la fin (couplets du Gloria « tutti »). Les portées de l'autre
+    chœur ne sont plus dessinées : lues telles quelles, ses pupitres se taisent jusqu'à la fin. Quand un groupe de
+    portées chantées ne chante plus à partir d'un système et jusqu'à la fin de la pièce, sur au moins TUTTI_SYSTEMES
+    systèmes où il n'apparaît plus, et que les autres portées chantées, qui chantent jusqu'à la fin, ont autant de
+    portées avec les mêmes clés dans le même ordre, chaque portée du groupe chante dès ce système avec sa pareille.
+    Un soliste qui s'arrête (une portée face à un chœur sur deux, ou face à une autre portée de même clé) ou un chœur à quatre portées réduit à deux (clés
+    différentes) n'est pas concerné."""
+    mesures = partition.get('mesures') or []
+    if len(chantees) < 2 or not mesures or any(m.get('sys') is None for m in mesures):
+        return {}
+    portees = partition['portees']
+    rang = {m['n']: k for k, m in enumerate(mesures)}
+    der = {}
+    for i in chantees:
+        ks = [rang[n['mesure']] for n in portees[i]['notes'] if n['mesure'] in rang]
+        if not ks:
+            return {}
+        der[i] = max(ks)
+
+    def fin_sys(k):  # rang de la dernière mesure du système de la mesure de rang k
+        while k + 1 < len(mesures) and mesures[k + 1]['sys'] == mesures[k]['sys']:
+            k += 1
+        return k
+    seules = [i for i in chantees if fin_sys(der[i]) < len(mesures) - 1]
+    restent = [i for i in chantees if i not in seules]
+    # un chœur a au moins deux portées : deux portées seules (une qui se tait en fin de pièce) ne sont pas deux chœurs
+    if len(seules) < 2 or len(seules) != len(restent) or len({fin_sys(der[i]) for i in seules}) != 1:
+        return {}
+    if [portees[i]['cle'] for i in seules] != [portees[j]['cle'] for j in restent]:
+        return {}
+    queue = mesures[fin_sys(der[seules[0]]) + 1:]
+    dessine = {mesures[rang[n['mesure']]]['sys'] for i in seules for n in portees[i]['notes'] if n['mesure'] in rang}
+    # (une reprise qui ramène aux systèmes du dialogue n'est pas une fin sans le chœur)
+    if len({m['sys'] for m in queue}) < TUTTI_SYSTEMES or any(m['sys'] in dessine for m in queue):
+        return {}
+    return {i: (j, queue[0]['n']) for i, j in zip(seules, restent)}
+
+
+def _chantee(partition, s):
+    """Portée que chante une entrée de structure : la sienne, et, pour un chœur réuni à l'autre (s['tutti'] =
+    [portée, mesure n], voir _tutti), celle de l'autre chœur dès la mesure n."""
+    p = partition['portees'][s['index']]
+    if not s.get('tutti'):
+        return p
+    j, n0 = s['tutti']
+    q = partition['portees'][j]
+    return dict(p, notes=[x for x in p['notes'] if x['mesure'] < n0] + [x for x in q['notes'] if x['mesure'] >= n0],
+                silences=[x for x in p['silences'] if x['mesure'] < n0]
+                + [x for x in q['silences'] if x['mesure'] >= n0])
+
+
 def structure_auto(partition):
     """Réglage initial de l'étape 2 : portées chantées, pupitres par portée, divisions, paroles."""
     out = []
@@ -275,6 +333,16 @@ def structure_auto(partition):
             s['chante'] = bool(portees[s['index']]['notes'])
     for i in _accompagnement(portees):
         out[i]['chante'] = False
+    tutti = _tutti(partition, [s['index'] for s in out if s['chante']])
+    if tutti:
+        # chœur réuni à l'autre : ce qu'il chante (notes, paroles, divisions) compte la fin de l'autre chœur
+        for i, (j, n0) in tutti.items():
+            out[i]['tutti'] = [j, n0]
+        portees = [_chantee(partition, s) for s in out]
+        for s in out:
+            p = portees[s['index']]
+            s['paroles'] = sum(1 for n in p['notes'] if n['paroles'])
+            s['peu_de_paroles'] = s['paroles'] < 0.2 * (len({n['t'] for n in p['notes']}) or 1)
     chantees = [s for s in out if s['chante']]
     # partition serrée : nom explicite, ou deux portées chantées (sol puis fa) chargées d'accords
     serres = {s['index']: _serree(s['nom'], portees[s['index']]['cle']) for s in chantees}
@@ -401,9 +469,11 @@ def toutes(partition, structure, couplet='auto'):
     for s in structure:
         if not s['chante']:
             continue
-        p = partition['portees'][s['index']]
+        cession.cede()  # site : moteur.cession
+        p = _chantee(partition, s)
         src = s.get('paroles_de')
-        emprunt = partition['portees'][src]['notes'] if src is not None and src != s['index'] else None
+        sd = next((x for x in structure if x['index'] == src), {'index': src}) if src is not None else None
+        emprunt = _chantee(partition, sd)['notes'] if src is not None and src != s['index'] else None
         divs = [x['divisions'] for x in pupitres_de(s)]
         for nom, evts in zip(lignes_de(s), [_recitations(x) for x in construit(p, divs, couplet, emprunt)]):
             if evts and evts[-1]['t'] + evts[-1]['dur'] < fin:
@@ -436,6 +506,7 @@ def musicxml_controle(partition, lignes, chemin):
     cles = {'G': clef.TrebleClef, 'G8b': clef.Treble8vbClef, 'F': clef.BassClef, 'C': clef.AltoClef,
             'F8b': clef.Bass8vbClef}
     for li, (nom, L) in enumerate(lignes.items()):
+        cession.cede()
         po = partition['portees'][L['portee']]
         part = stream.Part()
         part.partName = nom
@@ -496,7 +567,21 @@ def musicxml_controle(partition, lignes, chemin):
             part.append(m)
         sc.insert(0, part)
     sc.insert(0, layout.StaffGroup(list(sc.parts), symbol='bracket'))
+    _cession_music21()
     sc.write('musicxml', fp=str(chemin))
+
+
+def _cession_music21():
+    """Site : l'écriture MusicXML de music21 (une dizaine de secondes pour une longue partition) rend la main entre
+    deux parties, deux mesures, deux copies (moteur.cession ; sans effet hors du site)."""
+    if not cession.actif():
+        return
+    from music21 import base, stream
+    from music21.musicxml import m21ToXml
+    for classe, nom in ((stream.Stream, 'makeRests'), (stream.Stream, 'makeNotation'),
+                        (stream.Stream, '_deepcopySubclassable'), (base.Music21Object, '_deepcopySubclassable'),
+                        (m21ToXml.PartExporter, 'parse'), (m21ToXml.MeasureExporter, 'parse')):
+        cession.enveloppe(classe, nom)
 
 
 # --- partition lue, portée par portée (base d'édition quand on n'a pas de MusicXML) ---------

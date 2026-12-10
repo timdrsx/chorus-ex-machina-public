@@ -6,6 +6,33 @@ import numpy as np
 
 SR = 44100
 
+# Crédits écrits dans chaque MP3 (étiquette ID3v2.3 placée devant les trames : le son n'est pas touché).
+# Format exigé par LUNAI : « <personnage> from LUNAI Project ».
+CREDITS_VOIX = {'albus': 'Albus Korde from LUNAI Project', 'llane': 'Llane Crow from LUNAI Project'}
+CREDITS_LOGICIELS = ('Chorus ex machina (AGPL-3.0). Voix : DiffSinger (OpenVPI, Apache-2.0). Logiciels : Pyodide '
+                     '(MPL-2.0), ONNX Runtime (MIT), eSpeak NG (GPL-3.0), LAME (LGPL), PyMuPDF (AGPL-3.0), '
+                     'music21 (BSD-3-Clause), Verovio (LGPL-3.0), homr (AGPL-3.0).')
+
+
+def credit_voix(banque):
+    b = str(banque or '').lower()
+    return next((c for k, c in CREDITS_VOIX.items() if k in b), str(banque))
+
+
+def etiquette_id3(titre, album, voix):
+    """Étiquette ID3v2.3 (UTF-16) : titre, album, interprètes (voix LUNAI), crédits complets en commentaire."""
+    def texte(ident, t):
+        corps = b'\x01' + '\ufeff'.encode('utf-16-le') + t.encode('utf-16-le')
+        return ident + len(corps).to_bytes(4, 'big') + b'\x00\x00' + corps
+    interpretes = ' / '.join(dict.fromkeys(credit_voix(v) for v in voix)) or ' / '.join(CREDITS_VOIX.values())
+    com = (b'\x01fra' + '\ufeff'.encode('utf-16-le') + b'\x00\x00' + '\ufeff'.encode('utf-16-le')
+           + f'{interpretes}. {CREDITS_LOGICIELS}'.encode('utf-16-le'))
+    cadres = (texte(b'TIT2', titre) + texte(b'TALB', album) + texte(b'TPE1', interpretes)
+              + texte(b'TSSE', 'Chorus ex machina') + b'COMM' + len(com).to_bytes(4, 'big') + b'\x00\x00' + com)
+    n = len(cadres)
+    taille = bytes([(n >> 21) & 0x7F, (n >> 14) & 0x7F, (n >> 7) & 0x7F, n & 0x7F])  # entier « synchsafe »
+    return b'ID3\x03\x00\x00' + taille + cadres
+
 
 def niveau(x, cible_db=-20):
     v = x[np.abs(x) > 1e-3]
@@ -86,7 +113,7 @@ def piano(evts, tmap, transpose, n):
     return out
 
 
-def mp3(chemin, gauche, droite=None, debit=160):
+def mp3(chemin, gauche, droite=None, debit=160, etiquette=b''):
     droite = gauche if droite is None else droite
     st = np.stack([gauche, droite], 1)
     pic = np.abs(st).max()
@@ -101,11 +128,13 @@ def mp3(chemin, gauche, droite=None, debit=160):
     enc.set_channels(2)
     enc.set_quality(2)
     data = enc.encode((st * 32767).astype(np.int16).tobytes()) + enc.flush()
-    Path(chemin).write_bytes(data)
+    Path(chemin).write_bytes(etiquette + data)
 
 
-def mixe(stems, lignes, partition, tmap, transposes, r, dossier, titre, suffixe='', progres=None):
-    """Écrit les MP3 demandés. stems : {ligne: audio}. Renvoie la liste des fichiers."""
+def mixe(stems, lignes, partition, tmap, transposes, r, dossier, titre, suffixe='', progres=None, au_piano=()):
+    """Écrit les MP3 demandés. stems : {ligne: audio}. Renvoie la liste des fichiers. au_piano : lignes jouées au
+    piano et non chantées (réglage 'seulement') : elles restent dans le chœur, sans fichiers à elles ni crédit de
+    voix."""
     dossier = Path(dossier)
     dossier.mkdir(parents=True, exist_ok=True)
     n = max(len(x) for x in stems.values())
@@ -118,15 +147,18 @@ def mixe(stems, lignes, partition, tmap, transposes, r, dossier, titre, suffixe=
     fichiers = []
     sorties = r.get('sorties', ['avec_choeur', 'seule', 'tutti'])
     debit = r.get('debit', 160)
+    banque = {k: r['voix'].get(k, {}).get('banque') for k in noms}
+    tag = lambda f, ks: etiquette_id3(f.stem, titre, [banque[x] for x in ks if x not in au_piano])
+    chantes = [k for k in noms if k not in au_piano]
     if 'tutti' in sorties:
         g = sum(stems[k] * (1 - pan[k]) / 2 * 0.6 for k in noms) + clics
         d = sum(stems[k] * (1 + pan[k]) / 2 * 0.6 for k in noms) + clics
         f = dossier / f'{titre} - Tutti{suffixe}.mp3'
-        mp3(f, g, d, debit)
+        mp3(f, g, d, debit, tag(f, noms))
         fichiers.append(f)
     autres_db = db(r.get('autres_db', -10))
     piano_db = r.get('piano_db')
-    for i, k in enumerate(noms):
+    for i, k in enumerate(chantes):
         moi = stems[k]
         if piano_db is not None:
             moi = moi + niveau(piano(lignes[k]['evts'], tmap, transposes.get(k, 0), n), -20) * db(piano_db)
@@ -139,12 +171,12 @@ def mixe(stems, lignes, partition, tmap, transposes, r, dossier, titre, suffixe=
                 g = moi + sum(stems[o] * (1 - pan[o]) / 2 for o in autres) * autres_db + clics
                 d = moi + sum(stems[o] * (1 + pan[o]) / 2 for o in autres) * autres_db + clics
             f = dossier / f'{titre} - {k}{suffixe}.mp3'
-            mp3(f, g, d, debit)
+            mp3(f, g, d, debit, tag(f, noms))
             fichiers.append(f)
         if 'seule' in sorties:
             f = dossier / f'{titre} - {k} (seule){suffixe}.mp3'
-            mp3(f, moi + clics, None, debit)
+            mp3(f, moi + clics, None, debit, tag(f, [k]))
             fichiers.append(f)
         if progres:
-            progres(i + 1, len(noms))
+            progres(i + 1, len(chantes))
     return fichiers

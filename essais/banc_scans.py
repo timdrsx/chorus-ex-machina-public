@@ -38,7 +38,28 @@ from moteur import arbitre, lecture, vectoriel  # noqa: E402
 HOMR = next((p for p in (ICI / 'venv_homr' / 'Scripts' / 'homr.exe', ICI / 'venv_homr' / 'bin' / 'homr') if p.exists()),
             Path(lecture.HOMR[-1]) if lecture.HOMR else ICI / 'venv_homr' / 'bin' / 'homr')
 TRAVAIL = ICI / 'banc_scans_travail'
-DPI = (150, 200, 300)  # un tiers des vrais scans de la base est à 150 dpi ou moins
+
+
+def chemin_local(x):
+    """Chemin d'un fichier du banc (relatif à la racine du projet, ou absolu)."""
+    x = Path(x)
+    return x if x.is_absolute() else ICI.parent / x
+
+
+def xml_homr(lecteurs):
+    """MusicXML de la page lu par le homr de l'appli (chantier 07r) : homr 0.7.0 (lecteurs['homr']['xml']) ou, si
+    l'appli lit avec le code principal de homr (lecture.HOMR_617), sa lecture à côté (.../homr617/scan.musicxml,
+    essais/lit_homr617.py). None si la page n'a pas cette lecture."""
+    x = lecteurs.get('homr', {}).get('xml')
+    if not x:
+        return None
+    if getattr(lecture, 'HOMR_617', False):  # un moteur d'avant le chantier 07r n'a que homr 0.7.0
+        x = chemin_local(x).parent.parent / 'homr617' / 'scan.musicxml'
+        return str(x) if x.exists() else None
+    return x
+
+
+DPI =(150, 200, 300)  # un tiers des vrais scans de la base est à 150 dpi ou moins
 DPI_DEFAUT = 200
 
 

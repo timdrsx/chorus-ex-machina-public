@@ -1,0 +1,128 @@
+# Site public de Chorus ex machina (chantier 07c)
+
+Le site ne fait que servir des fichiers : tout le calcul (lecture, voix, MP3) se fait dans le navigateur (Pyodide,
+onnxruntime-web). Hébergement prévu : Cloudflare Pages (`*.pages.dev`). **Rien n'est déployé par ce dossier.**
+
+## Contenu
+
+| Fichier | Rôle |
+|---|---|
+| `assemble.mjs` | assemble le dossier à déployer (`site/dist/`, hors git) : pages, appli, moteur, voix, modèles en morceaux, `_headers`, `_routes.json`, manifeste des fichiers, service worker versionné |
+| `gabarit.html`, `pages/fr/*.html` | pages du site (accueil, crédits, licence, mentions légales, vie privée, 404) |
+| `textes/fr.json` | textes de l'habillage et des scripts (traduire = copier `pages/fr/` et `textes/fr.json`) |
+| `web/site.mjs` | module de chaque page : service worker, compteur, case « Ne pas me compter », premier chargement (`pret()`) |
+| `web/sw.js` | service worker : site hors ligne, gros fichiers recollés, listes de dossiers |
+| `web/entree-web.js` | entrée de `/chanter/` (interface complète, défaut) : pose `window.CHORUS_AVANT_MOTEUR`, qui appelle `pret()` |
+| `web/entree-prototype.mjs` | entrée de `/chanter/` avec `--appli prototype` : `pret()` puis le prototype `navigateur/index.mjs` |
+| `web/site.css`, `web/icone-*.png` | habillage (palette d'`appli/web/style.css`) et icônes de l'appli installable (`outils/icones.py`) |
+| `functions/compte.js`, `d1/schema.sql` | compteur (Pages Function + base D1) : des totaux par jour, rien d'autre |
+| `wrangler.toml` | configuration Cloudflare (identifiant de la base à remplir) |
+| `essais/serveur_site.mjs` | faux Cloudflare Pages local (fichiers, `_headers`, redirections, Function sur SQLite) |
+| `essais/compteur_essai.mjs` | essai du compteur (~1 s) |
+| `essais/hors_ligne.mjs` | banc complet dans Chrome, en une commande |
+| `essais/lecture_fluide.mjs` | gel du moteur pendant la lecture de PDF numériques (délai des réponses ; chantier 07b, rapport interne) |
+| `essais/duree_chant.mjs`, `essais/etalonne_duree.mjs` | durée réelle de la génération contre la durée annoncée (WebGPU ou `--sans-webgpu`), et étalonnage des coefficients de `navigateur/site/api.js` (chantier 07b) |
+
+## Installer (une fois)
+
+Depuis la racine du dépôt, après l'installation du prototype (`navigateur/LISEZ-MOI.md` : `npm install`,
+`prepare.mjs`, modèles dans `livraisons/04/modeles/web/`) :
+
+```
+cd site && npm install && cd ..
+```
+
+`site/node_modules/` reçoit la police Cormorant Garamond (`@fontsource`, OFL) et Verovio (LGPL) : le site les sert
+lui-même, sans Google Fonts ni jsDelivr.
+
+## Commandes (depuis la racine)
+
+| Quoi | Commande |
+|---|---|
+| Assembler | `node site/assemble.mjs [--sortie site/dist] [--appli web\|prototype] [--sans-compteur] [--lien-code <url>]` (`web`, l'interface complète, par défaut depuis la bêta du 2026-12-10) |
+| Essayer à la main | `node site/essais/serveur_site.mjs` puis http://127.0.0.1:8655/ |
+| Essai du compteur | `node site/essais/compteur_essai.mjs` |
+| Gel pendant la lecture (~2 min) | `node site/essais/lecture_fluide.mjs [--sans-assembler] [pdf…]` (code 0 : tout gel sous 2 s) |
+| **Banc complet** (~5 à 10 min) | `node site/essais/hors_ligne.mjs --dossier site/dist-web --sortie livraisons/07-beta/hors_ligne_web.json` (interface complète par défaut : un PDF du réglage lu, gravé et chanté en ligne puis hors ligne) |
+| Banc complet du prototype | `node site/essais/hors_ligne.mjs --appli prototype --captures livraisons/07c/captures --sortie livraisons/07c/hors_ligne.json` (un MusicXML chanté) |
+| Durée de la génération | `node site/essais/duree_chant.mjs [--sans-webgpu] <partition…>` puis `node site/essais/etalonne_duree.mjs livraisons/07b/duree_*.json` |
+
+Le banc complet : pages du site isolées (COOP/COEP), premier chargement coupé au milieu puis repris, une partition
+chantée en ligne, puis le serveur arrêté : la page recharge et rechante hors ligne ; aucune requête de Chrome hors du
+site (journal réseau `--log-net-log`) ; aucune violation de la CSP ; le compteur n'a reçu que des POST sans corps ni
+cookie avec `e` et `n`, et sa base ne garde que `(jour, evenement, total)`. Code 0 : tout juste.
+
+## Comment marche le hors-ligne
+
+- **Coquille** (pages, styles, scripts du site, ~0,2 Mo) : mise en cache par le service worker à son installation,
+  un cache par version (`chorus-coquille-<version>`), l'ancien effacé à l'activation.
+- **Fichiers lourds** (Pyodide, roues, moteur, onnxruntime-web, espeak-ng, voix, modèles) : téléchargés une fois par
+  `pret()`, qui annonce la taille, montre la progression, demande le stockage persistant (`navigator.storage.persist()`)
+  et reprend tout seul après une coupure. Chaque entrée porte l'empreinte de son contenu (`x-empreinte`) : une mise à
+  jour du site ne retélécharge que ce qui a changé.
+- **Morceaux** : un fichier de plus de 20 Mio est servi en morceaux (`<fichier>.<empreinte>.000.morceau`, …), sous la
+  limite de 25 Mio par fichier de Cloudflare Pages. Le service worker garde chaque morceau (la reprise repart du
+  morceau coupé), puis recolle le fichier et le range à son adresse d'origine. Les modèles vont dans le cache que lit
+  `navigateur/synthese.mjs` (`CACHE`, lu par `assemble.mjs`) : le moteur n'a pas changé.
+- **Listes de dossiers** : `synthese.mjs` demande `<dossier>/?liste` ; le service worker répond d'après le manifeste
+  (`/site/fichiers.json`). La page attend donc que le service worker la tienne avant de démarrer le moteur.
+- **Mise à jour** : un nouveau service worker attend ; un bandeau propose de recharger (un calcul en cours n'est
+  jamais coupé sans le demander).
+
+## Point d'entrée pour l'interface (07a)
+
+L'interface complète a remplacé le prototype à `/chanter/` (défaut d'`assemble.mjs` depuis la bêta du
+2026-12-10 ; `--appli prototype` remet le prototype). Elle n'a que deux choses à faire :
+
+1. avant de démarrer le moteur (Worker, Pyodide) :
+   ```js
+   import { pret } from '/site/site.mjs';
+   await pret(document.querySelector('main'));  // SW aux commandes, fichiers lourds en cache
+   ```
+2. après une génération de pistes :
+   ```js
+   dispatchEvent(new CustomEvent('chorus:pistes', { detail: { n: nombreDeMp3 } }));
+   ```
+
+`node site/assemble.mjs` (`--appli web`) prend alors `appli/web/` comme page `/chanter/` : il remplace Google Fonts par
+`/site/polices/polices.css`, Verovio de jsDelivr par `/chanter/verovio-toolkit-wasm.js` (copie de `site/node_modules`),
+et ajoute le manifeste et `site.mjs`. L'assemblage échoue si une page, une feuille ou un script de la coquille charge
+encore quelque chose d'un autre site. Un fichier ou un modèle de plus se déclare dans `assemble.mjs`
+(modèles : tout nom `'xxx.onnx'` cité dans `navigateur/*.mjs` est pris de lui-même).
+
+**Branché (07a, 2026-12-08)** : avec `--appli web`, la page charge `/site/entree-web.js` (pose
+`window.CHORUS_AVANT_MOTEUR`, qui appelle `pret()`), puis `/chanter/api.js` (aiguillage de 07a : il attend
+`pret()`, lance le Worker `/chanter/travail_site.mjs`, et lance `chorus:pistes` à chaque génération finie, avec le
+nombre de MP3), puis `app.js`. `sw.js` relaie toute requête `/api/…` à la page (même relais que
+`navigateur/site/sw.js`, celui du serveur de développement). Le moteur lit aussi `/appli/api.py` et
+`/py/site_web.py` (fichiers lourds). Essai fait : assemblé, servi par `site/essais/serveur_site.mjs`, `/chanter/?auto`
+télécharge 338 Mo puis lit un MusicXML, génère, rend les MP3 et lance `chorus:pistes` (`n: 3`), sans erreur de CSP.
+Rapport : rapport interne.
+
+## Mise en ligne (marche à suivre — à ne faire qu'avec l'accord de l'utilisateur)
+
+Prérequis : un compte Cloudflare (gratuit), l'identité de l'éditeur communiquée à Cloudflare (mentions légales,
+LCEN art. 1-1 II), le dépôt public ouvert (lien `--lien-code`), et `npx wrangler login`.
+
+1. Base du compteur : `npx wrangler d1 create chorus-compteur`, reporter son `database_id` dans `site/wrangler.toml`,
+   puis `npx wrangler d1 execute chorus-compteur --remote --file site/d1/schema.sql`.
+2. Assembler : `node site/assemble.mjs --lien-code https://github.com/<compte>/<dépôt>`.
+3. Projet Pages : `cd site/dist && npx wrangler pages project create chorus-ex-machina --production-branch main`.
+4. Déployer : `npx wrangler pages deploy` (depuis `site/dist` : `public/` et `functions/` partent ensemble ; la
+   liaison D1 `DB` vient de `wrangler.toml`).
+5. Dans le tableau de bord du projet Pages : **ne pas** activer Web Analytics ; vérifier que les journaux des Functions
+   (Workers Logs / Logpush) sont désactivés ; vérifier après déploiement qu'aucun cookie n'est posé (`__cf_bm` :
+   protections contre les robots désactivées).
+6. Contrôle : `curl -sI https://<projet>.pages.dev/` montre COOP, COEP et CSP ; `curl -X POST "https://<projet>.pages.dev/compte?e=visite"`
+   rend 204 ; ouvrir le site dans Chrome, puis le recharger hors connexion.
+
+Lire les totaux : `npx wrangler d1 execute chorus-compteur --remote --command "SELECT * FROM totaux ORDER BY jour"`.
+
+## Licences
+
+Code du site : AGPL-3.0 (`LICENSE` à la racine, aussi servi à `/licence/agpl-3.0.txt`). Voix LUNAI : usage non
+commercial avec l'autorisation écrite de LUNAI, crédits « Albus Korde from LUNAI Project » et « Llane Crow from LUNAI
+Project » sur la page Crédits et dans chaque MP3 (`appli/moteur/mixage.py`, étiquette ID3).
+homr (lecture des scans, code principal depuis 07q) : code AGPL-3.0 avec la permission additionnelle de son
+`LICENSE_EXCEPTION.md` (mention « Uses homr (https://github.com/liebharc/homr), licensed under AGPL-3.0 » sur la page
+Crédits), poids des modèles CC BY-SA 4.0 (attribution sur la page Crédits) ; provenance `appli/outils/homr617/PROVENANCE.txt`.

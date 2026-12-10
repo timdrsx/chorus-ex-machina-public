@@ -1,0 +1,10 @@
+# Configuration Cloudflare Pages du site public (copiée par assemble.mjs dans le dossier assemblé).
+# Rien n'est créé ni déployé par ce fichier : voir site/LISEZ-MOI.md, « Mise en ligne ».
+name = "chorus-ex-machina"
+pages_build_output_dir = "public"
+compatibility_date = "2026-12-01"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "chorus-compteur"
+database_id = "A-REMPLIR-apres-wrangler-d1-create"

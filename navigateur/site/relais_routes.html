@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>Banc des routes — relais</title>
+  <!-- Page d'essai du banc des routes (navigateur/essais/banc_routes.py) : elle ne fait que relayer. Elle demande
+       au banc la requête suivante (?relais=<port>), l'envoie à /api/… comme app.js (fetch : Service Worker du site,
+       puis moteur du Worker), et rend la réponse au banc. {recharge: true} recharge la page (onglet rouvert). -->
+  <script src="/api.js?v=2" defer></script>
+</head>
+<body>
+<p id="etat">Relais du banc des routes.</p>
+<script type="module">
+const q = new URLSearchParams(location.search);
+const R = `http://127.0.0.1:${q.get('relais')}`;
+const b64 = (u8) => { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); };
+const deb64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+const etat = (t) => { document.getElementById('etat').textContent = t; };
+await new Promise((ok) => (document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', ok) : ok()));
+try {
+  await window.CHORUS_SITE.pret;
+  await fetch(`${R}/pret`, { method: 'POST', body: JSON.stringify(window.CHORUS_SITE.stats ?? {}) });
+  for (;;) {
+    const m = await (await fetch(`${R}/suivante`)).json();
+    if (m.fin) { window.__resultat = { ok: true }; etat('Fini.'); break; }
+    if (m.recharge) { etat('Rechargement…'); location.reload(); break; }
+    etat(`${m.methode} ${m.chemin}`);
+    const init = { method: m.methode };
+    if (m.fichier) {
+      const fd = new FormData();
+      fd.append('fichier', new File([deb64(m.fichier.octets)], m.fichier.nom));
+      init.body = fd;
+    } else if (m.corps != null) {
+      init.body = deb64(m.corps);
+      init.headers = { 'Content-Type': 'application/json' };
+    }
+    let rep;
+    try {
+      const r = await fetch(m.chemin, init);
+      rep = { n: m.n, statut: r.status, entetes: Object.fromEntries(r.headers), corps: b64(new Uint8Array(await r.arrayBuffer())) };
+    } catch (e) {
+      rep = { n: m.n, statut: 0, entetes: {}, corps: b64(new TextEncoder().encode(String(e))) };
+    }
+    await fetch(`${R}/reponse`, { method: 'POST', body: JSON.stringify(rep) });
+  }
+} catch (e) {
+  window.__resultat = { erreur: String(e && (e.stack || e.message) || e) };
+}
+</script>
+</body>
+</html>

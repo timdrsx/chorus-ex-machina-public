@@ -1,0 +1,139 @@
+// Worker du site : le moteur de l'appli (Pyodide) sert les routes de l'appli locale (appli/api.py, par
+// navigateur/py/site_web.py). La page (api.js) lui passe chaque requête que son Service Worker (sw.js) a
+// interceptée ; il répond {statut, entetes, corps}, comme serveur.py.
+//
+// Messages : la page envoie {id, type: 'api', methode, chemin, contenu (type), corps (ArrayBuffer)} ; le Worker
+// répond {id, statut, entetes, corps}. Pendant le démarrage : {type: 'etat', texte}, puis {type: 'pret'} ou
+// {type: 'panne', texte}. Ensuite, {type: 'etat', texte} montre un long chargement (lecture des scans au premier
+// scan), et un texte vide le cache. {id, type: 'scans'} : ce que coûte la lecture d'un scan (octets à télécharger).
+import { chargePdf, copie, demarre } from './synthese.mjs';
+import { prepareHomr, resteHomr, TAILLE_MODELES } from './homr_page.mjs';
+import { Stockage } from './stockage.mjs';
+
+const q = new URLSearchParams(self.location.search);
+const dit = (texte) => postMessage({ type: 'etat', texte });
+const signale = (ou) => (e) => console.error(ou, e?.errno !== undefined ? `ErrnoError ${e.errno}` : e, e?.stack ?? '');
+const taches = new Set();
+const FILS = Number(q.get('fils') ?? 4);
+// lecture des scans par homr : en WASM par défaut (chantier 07h : plus rapide et moitié moins de mémoire que WebGPU
+// sur le portable de mesure, ~42 s par page) ; ?scans=webgpu pour essayer
+const EP_SCANS = q.get('scans') ?? 'wasm';
+let homr = null;
+let homrStats = null;  // temps et téléchargement de homr (diagnostic, bancs)
+let py = null;
+let stockage = null;
+let sert = null;
+
+// appelé par Python (site_web.py)
+self.chorusSite = {
+  attends: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+  tache(f) {
+    // lancée au tour suivant, hors de la pile de la requête qui l'a demandée : une tâche démarrée par callPromising
+    // depuis un appel Python lui-même suspendable corrompt la mémoire de Pyodide à sa première suspension
+    // (« memory access out of bounds », Pyodide 0.29, Chrome 158 ; reproduit dans un Worker minimal)
+    const p = new Promise((ok) => setTimeout(ok, 0))
+      .then(() => f.callPromising())
+      .catch((e) => console.error('tâche', e))
+      .finally(() => { f.destroy(); taches.delete(p); stockage.synchronise().catch(signale('synchronise')); });
+    taches.add(p);
+  },
+  assure: (ident) => stockage.assure(ident),
+  taille: (ident) => stockage.taille(ident),
+  chargeStems: (ident) => stockage.chargeStems(ident),
+  stemsFinis: (ident) => { stockage.stemsFinis(ident).catch(signale('stemsFinis')); },
+  synchronise: () => stockage.synchronise(),
+  pistesFaites: (n) => postMessage({ type: 'pistes', n }),
+  // premier scan (site_web._installe_scans) : partie JavaScript de homr, modèles téléchargés avec leur progression
+  installeHomr() {
+    homr ??= prepareHomr(py, { ep: EP_SCANS, fils: FILS, dit, precharge: true })
+      .then((r) => { homrStats = r.stats; dit(''); return r; })
+      .catch((e) => { homr = null; dit(''); throw e; });
+    return homr;
+  },
+};
+
+const pret = (async () => {
+  // ?ht=wasm : flot de hauteur en WASM ; ?tampons=onnx : sans le recyclage des tampons WebGPU (essais, synthese.mjs)
+  const m = await demarre({ ep: q.get('ep') ?? 'webgpu', fils: FILS, ht: q.get('ht') ?? 'auto',
+                            tampons: q.get('tampons') ?? 'recycle',
+                            graine: Number(q.get('graine') ?? 0), dit });
+  py = m.py;
+  dit('Chargement de la lecture des PDF…');
+  await chargePdf(py);
+  await copie(py, '/appli/api.py', '/travail/appli/api.py');
+  await copie(py, '/py/site_web.py', '/travail/navigateur/py/site_web.py');
+  dit('Ouverture des partitions enregistrées…');
+  stockage = new Stockage(py);
+  await stockage.ouvre();
+  await py.runPythonAsync('import site_web\nsite_web.installe()');
+  const S = py.pyimport('site_web');
+  sert = S.sert;
+  S.reprend.callPromising().catch(signale('reprise'));  // lectures et générations coupées par la fermeture de l'onglet
+  // pendant un calcul long, l'OPFS suit (un onglet fermé reprend où il en était)
+  setInterval(() => { if (taches.size) stockage.synchronise().catch(signale('synchronise')); }, 3000);
+  postMessage({ type: 'pret', stats: m.stats });
+})();
+pret.catch((e) => postMessage({ type: 'panne', texte: String(e?.message ?? e), pile: String(e?.stack ?? '') }));
+
+async function requete(m) {
+  let brut = null;
+  let nom = null;
+  let octets = null;
+  if (m.corps && m.corps.byteLength) {
+    if ((m.contenu ?? '').startsWith('multipart/form-data')) {
+      const f = (await new Response(m.corps, { headers: { 'content-type': m.contenu } }).formData()).get('fichier');
+      if (f && typeof f !== 'string') {
+        nom = f.name;
+        octets = new Uint8Array(await f.arrayBuffer());
+      }
+    } else brut = new Uint8Array(m.corps);
+  }
+  // undefined, pas null : Python reçoit None (null devient pyodide.ffi.JsNull)
+  const r = await sert.callPromising(m.methode, m.chemin, brut ?? undefined, nom ?? undefined, octets ?? undefined);
+  try {
+    const entetes = r.get('entetes').toJs({ dict_converter: Object.fromEntries });
+    const c = r.get('corps');
+    const b = c.getBuffer('u8');
+    const corps = b.data.slice();
+    b.release();
+    c.destroy();
+    return { statut: r.get('statut'), entetes, corps };
+  } finally { r.destroy(); }
+}
+
+const enCours = new Map();  // requêtes en cours (diagnostic)
+
+onmessage = async ({ data: m }) => {
+  if (m.type === 'diag') {  // diagnostic : ce que le moteur fait en ce moment
+    let python = null;
+    try {
+      python = py?.runPython("import json, api; json.dumps({'lectures': list(api.LECTURES), "
+        + "'verrou_lecture': api._verrou_lecture.locked(), 'travaux': list(api.TRAVAUX)})");
+    } catch (e) { python = String(e); }
+    postMessage({ id: m.id, diag: { taches: taches.size, stockage: stockage?.attente ?? 0,
+      stockage_op: stockage?.depuis ? `${stockage.etape ?? '?'} depuis ${Math.round((Date.now() - stockage.depuis) / 1000)} s` : null, python,
+      requetes: [...enCours.values()].map(([c, t]) => `${c} depuis ${Math.round((Date.now() - t) / 1000)} s`) } });
+    return;
+  }
+  if (m.type === 'scans') {  // avant la lecture d'un scan : la page annonce le téléchargement qu'il demande
+    let reste = TAILLE_MODELES;
+    try { reste = await resteHomr(); } catch { /* pas de cache : tout est à télécharger */ }
+    postMessage({ id: m.id, scans: { reste, taille: TAILLE_MODELES, ep: EP_SCANS, stats: homrStats } });
+    return;
+  }
+  if (m.type !== 'api') return;
+  enCours.set(m.id, [`${m.methode} ${m.chemin}`, Date.now()]);
+  let rep;
+  try {
+    await pret;
+    rep = await requete(m);
+  } catch (e) {
+    console.error(e);
+    rep = { statut: 500, entetes: { 'content-type': 'application/json' },
+            corps: new TextEncoder().encode(JSON.stringify({ detail: "Le moteur du site a rencontré un problème inattendu. Recharge la page (F5) ; si cela recommence, signale-le.",
+                                                              detail_technique: String(e?.message ?? e) })) };
+  }
+  enCours.delete(m.id);
+  postMessage({ id: m.id, ...rep }, [rep.corps.buffer]);
+  stockage?.synchronise().catch(signale('synchronise'));
+};

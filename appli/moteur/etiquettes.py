@@ -252,6 +252,35 @@ def etiquettes_systeme(encre, systeme, il, lecteur=None):
     return out
 
 
+def noms_homr(pos, encre, lecteur=None):
+    """Scan lu par homr seul (sans livre d'Audiveris, chantier 07) : étiquette de chaque portée lue par homr, d'après
+    la marge de ses systèmes sur l'image de la page.
+
+    pos : page.positions.json de homr_lecteur (boîtes des portées, voix par voix) ; encre : image binaire de la page.
+    Les systèmes à accolade (homr lit les deux portées d'un chœur serré comme une seule) sont coupés en deux portées
+    (paroles_homr.sous_portees). Chaque portée garde le pupitre lu le plus souvent dans ses systèmes.
+    Renvoie {(voix de homr, n° de portée dans la voix, à partir de 1): pupitre}, seulement pour les portées nommées."""
+    from collections import Counter
+    from statistics import median
+    from . import paroles_homr
+    votes = {}
+    for sy in paroles_homr.systemes(pos):
+        cles, portees = [], []
+        for v, _, b in sy:
+            for n, bb in enumerate(paroles_homr.sous_portees(encre, b), 1):
+                cles.append((v, n))
+                portees.append((bb['gauche'], bb['haut'], bb['bas'], bb['interligne']))
+        if not portees:
+            continue
+        ordre = sorted(range(len(portees)), key=lambda k: portees[k][1])
+        systeme = {'parties': [{'portees': [portees[k][:3] for k in ordre]}]}
+        noms = etiquettes_systeme(encre, systeme, median(p[3] for p in portees), lecteur)
+        for k, (nom, _) in zip(ordre, noms):
+            if nom:
+                votes.setdefault(cles[k], Counter())[nom] += 1
+    return {c: v.most_common(1)[0][0] for c, v in votes.items()}
+
+
 def systemes_livre(livre, lecteur=None):
     """Systèmes du livre dans l'ordre des pages : [{'parties': [{'id', 'portees', 'noms': [pupitre ou None]}],
     'mesures': n, 'page': rang de la feuille}]."""

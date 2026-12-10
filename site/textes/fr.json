@@ -1,0 +1,70 @@
+{
+  "langue": "fr",
+  "nom": "Chorus ex machina",
+  "description": "Pistes de répétition chantées, pupitre par pupitre, calculées dans votre navigateur à partir de votre partition.",
+  "pages": {
+    "accueil": "Chorus ex machina — pistes de répétition chantées",
+    "chanter": "Chanter une partition — Chorus ex machina",
+    "credits": "Crédits — Chorus ex machina",
+    "licence": "Licence — Chorus ex machina",
+    "mentions-legales": "Mentions légales — Chorus ex machina",
+    "vie-privee": "Vie privée — Chorus ex machina",
+    "404": "Page introuvable — Chorus ex machina"
+  },
+  "nav": {
+    "accueil": "Accueil",
+    "chanter": "Ouvrir l'appli",
+    "credits": "Crédits",
+    "licence": "Licence",
+    "mentions-legales": "Mentions légales",
+    "vie-privee": "Vie privée",
+    "contact": "Contact",
+    "pied": "Tout le calcul se fait dans votre navigateur. Vos partitions ne quittent pas votre ordinateur."
+  },
+  "js": {
+    "maj_dispo": "Une nouvelle version du site est prête.",
+    "maj_bouton": "Recharger",
+    "hors_ligne": "Hors ligne : le site fonctionne avec les fichiers déjà téléchargés.",
+    "non_pris_en_charge": "Ce navigateur n'est pas garanti : le site est fait pour Chrome ou Edge sur ordinateur. Vous pouvez essayer quand même.",
+    "sans_sw": "Ce navigateur ne permet pas de garder le site hors ligne (service worker indisponible, ou navigation privée).",
+    "prep_titre": "Premier chargement",
+    "prep_texte": "Pour chanter dans votre navigateur, le site télécharge une seule fois Python, le moteur et les voix : {taille} en tout. Ils restent ensuite sur cet ordinateur, et le site marche même sans connexion.",
+    "prep_reste": "Il reste {reste} à télécharger (sur {taille}).",
+    "prep_bouton": "Télécharger ({reste})",
+    "prep_encours": "Téléchargement : {fait} sur {reste} ({pc} %)",
+    "prep_coupe": "Connexion coupée : nouvel essai dans {s} s. Ce qui est déjà téléchargé est gardé.",
+    "prep_fini": "Tout est téléchargé.",
+    "prep_place": "Place libre dans le navigateur : {libre}. Il en faut environ {taille}.",
+    "prep_persiste_oui": "Le navigateur gardera ces fichiers (stockage persistant accordé).",
+    "prep_persiste_non": "Le navigateur pourra effacer ces fichiers s'il manque de place : installer le site (icône dans la barre d'adresse) aide à les garder.",
+    "prep_erreur": "Le téléchargement a échoué : {erreur}",
+    "compte_coche": "Ne pas me compter (ce choix est gardé dans ce navigateur).",
+    "compte_gpc": "Votre navigateur demande à ne pas être suivi (Global Privacy Control) : vous n'êtes pas compté."
+  },
+  "octets": {
+    "o": "o",
+    "ko": "Ko",
+    "mo": "Mo",
+    "go": "Go"
+  },
+  "scans": {
+    "examen": "Examen du fichier…",
+    "titre": "Cette partition est un scan",
+    "texte": "La lecture d'un scan est bien moins juste que celle d'un PDF exporté par un logiciel de musique ou d'un fichier MusicXML : il faudra vérifier environ 1 note sur 4 et 1 syllabe sur 2.",
+    "conseil": "Si quelqu'un a cette partition dans un logiciel de gravure (MuseScore, Finale, Sibelius, Dorico…), demande-lui le PDF exporté par le logiciel ou un fichier MusicXML : les pistes seront bien meilleures.",
+    "duree": "Lecture : environ {duree} pour {pages} (à peu près {secondes} s par page sur un ordinateur portable ordinaire). Tu peux laisser la page ouverte pendant ce temps.",
+    "page": "1 page",
+    "pages": "{n} pages",
+    "telechargement": "La première lecture d'un scan télécharge le lecteur de scans : {taille}, une seule fois. Il reste ensuite dans ce navigateur.",
+    "deja": "Le lecteur de scans est déjà dans ce navigateur : rien à télécharger.",
+    "continuer": "Lire ce scan quand même",
+    "autre": "Choisir un autre fichier",
+    "progression": "Il reste environ {reste} (à peu près {secondes} s par page).",
+    "rappel_titre": "Partition lue sur un scan : à vérifier",
+    "rappel": "Environ 1 note sur 4 et 1 syllabe sur 2 peuvent être fausses. Les mesures les plus douteuses sont surlignées : relis-les et corrige-les dans l'éditeur avant de générer les pistes.",
+    "rappel_atelier": "Environ 1 note sur 4 et 1 syllabe sur 2 peuvent être fausses : relis les mesures douteuses (bouton « Suivante ▶ » ou touche D) et corrige-les avant de générer les pistes.",
+    "rappel_doutes": "Relire les mesures douteuses",
+    "rappel_editeur": "Ouvrir l'éditeur",
+    "lecture": "Le scan est lu dans ce navigateur : compte environ {secondes} secondes par page."
+  }
+}

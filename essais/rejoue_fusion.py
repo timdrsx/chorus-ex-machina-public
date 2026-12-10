@@ -39,7 +39,8 @@ def un_chant(r):
     ref = None
     for p in r['pages']:
         lec = p['lecteurs']
-        if 'xml' not in lec.get('audiveris', {}) or 'xml' not in lec.get('homr', {}):
+        xh = B.xml_homr(lec)  # lecture du homr de l'appli (0.7.0 ou 617)
+        if 'xml' not in lec.get('audiveris', {}) or not xh:
             continue
         ref = ref or vectoriel.lire_modele(r['f'])
         mesures = set(p['mesures'])
@@ -47,7 +48,7 @@ def un_chant(r):
             out = Path(t) / 'omr'
             (out / 'homr').mkdir(parents=True)
             shutil.copy(lec['audiveris']['xml'], out / 'lu.musicxml')
-            shutil.copy(lec['homr']['xml'], out / 'homr' / 'page001.musicxml')
+            shutil.copy(xh, out / 'homr' / 'page001.musicxml')
             try:
                 x = lecture._seconde_lecture(out / 'lu.musicxml', [1], out, None)
                 m = lecture.lire_musicxml(Path(x), 'Scan (reconnaissance optique)', reprises=False)

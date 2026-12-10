@@ -68,8 +68,10 @@ if __name__ == '__main__':
         ref = None
         for p in r['pages']:
             try:
-                lus = {k: lecture.lire_musicxml(Path(p['lecteurs'][k]['xml']), 'omr', reprises=False)
-                       for k in LECTEURS if 'xml' in p['lecteurs'].get(k, {})}
+                # homr : la lecture du homr de l'appli (0.7.0 ou 617, banc_scans.xml_homr)
+                xs = {k: B.xml_homr(p['lecteurs']) if k == 'homr' else p['lecteurs'].get(k, {}).get('xml')
+                      for k in LECTEURS}
+                lus = {k: lecture.lire_musicxml(Path(x), 'omr', reprises=False) for k, x in xs.items() if x}
             except Exception:  # noqa: BLE001
                 continue
             ref = ref or vectoriel.lire_modele(r['f'])

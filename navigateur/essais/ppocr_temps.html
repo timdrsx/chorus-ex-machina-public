@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="fr">
+<head><meta charset="utf-8"><title>Chorus ex machina — temps de PP-OCR dans le navigateur</title></head>
+<body>
+<pre id="journal">Temps de PP-OCR (reconnaissance de lignes, chantier 07)…</pre>
+<script type="module">
+// Temps d'un appel de PP-OCR (livraisons/04/modeles/web/ppocr.onnx) dans le navigateur, sur une entrée de la forme
+// de celles du moteur ([1, 3, 48, L], L = largeur de la ligne ramenée à 48 px de haut), pour plusieurs moteurs et
+// nombres de fils. Adresse : http://127.0.0.1:8643/banc/ppocr_temps.html?fils=1,4&ep=wasm,webgpu&L=320,1024,3616
+// &variantes=defaut,sans_arene,sans_motif : options de session (arène mémoire du processeur, plan mémoire), chacune
+// sur une session neuve.
+const VARIANTES = { defaut: {}, sans_arene: { enableCpuMemArena: false }, sans_motif: { enableMemPattern: false },
+                    ni_l_un_ni_l_autre: { enableCpuMemArena: false, enableMemPattern: false } };
+const q = new URLSearchParams(location.search);
+const liste = (k, d) => (q.get(k) ?? d).split(',');
+const journal = document.getElementById('journal');
+const dit = (s) => { journal.textContent += '\n' + s; console.log(s); };
+const res = { essais: [] };
+try {
+  const ort = await import('/node_modules/onnxruntime-web/dist/ort.all.min.mjs');
+  ort.env.wasm.wasmPaths = '/node_modules/onnxruntime-web/dist/';
+  const fils = liste('fils', '1,4').map(Number);
+  ort.env.wasm.numThreads = Math.max(...fils);  // fixé une fois pour toutes au premier chargement du WASM
+  res.numThreads = ort.env.wasm.numThreads;
+  res.crossOriginIsolated = self.crossOriginIsolated;
+  const octets = new Uint8Array(await (await fetch('/livraisons/modeles/web/ppocr.onnx')).arrayBuffer());
+  for (const ep of liste('ep', 'wasm')) {
+    for (const f of ep === 'wasm' ? fils : [0]) for (const v of liste('variantes', 'defaut')) {
+      const opts = { executionProviders: [ep], graphOptimizationLevel: 'all', ...VARIANTES[v] };
+      if (ep === 'wasm') opts.intraOpNumThreads = f;
+      let t = performance.now();
+      const s = await ort.InferenceSession.create(octets, opts);
+      const ouverture = (performance.now() - t) / 1000;
+      for (const L of liste('L', '320,1024,3616').map(Number)) {
+        const x = new ort.Tensor('float32', Float32Array.from({ length: 3 * 48 * L }, (_, i) => Math.sin(i) * 0.9), [1, 3, 48, L]);
+        t = performance.now();
+        await s.run({ x });  // premier appel à cette largeur : à part
+        const premier = (performance.now() - t) / 1000;
+        t = performance.now();
+        const n = 3;
+        for (let i = 0; i < n; i++) await s.run({ x });
+        const e = { ep, fils: f, variante: v, L, ouverture_s: +ouverture.toFixed(2), premier_s: +premier.toFixed(3),
+                    appel_s: +((performance.now() - t) / 1000 / n).toFixed(3) };
+        res.essais.push(e);
+        dit(JSON.stringify(e));
+      }
+    }
+  }
+} catch (e) {
+  res.erreur = String(e && e.stack || e);
+}
+window.__resultat = res;
+</script>
+</body>
+</html>

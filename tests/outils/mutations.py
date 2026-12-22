@@ -691,6 +691,21 @@ MUTATIONS = [
      "repérage", 'appli/moteur/doute.py',
      "m = lu['mesures'][u['mesure']] if u['mesure'] < len(lu['mesures']) else {'num': str(u['mesure'] + 1)}",
      "m = lu['mesures'][u['mesure']]"),
+    # chantier « paroles des vrais scans » (2026-12-22)
+    ('pvs_confiance_lettres', 'Paroles des scans : confiance sur les lettres seules', 'appli/moteur/paroles_homr.py',
+     "return [x for x in lettres if x[0].isalpha()]", "return list(lettres)"),
+    ('pvs_blancs', 'Paroles des scans : grands blancs resserrés', 'appli/moteur/ocr_paroles.py',
+     "            if b - a - 1 > blanc:", "            if False:"),
+    ('pvs_prolongation', 'Paroles des scans : traits de prolongation effacés', 'appli/moteur/ocr_paroles.py',
+     "    g[cv2.dilate(traits, np.ones((3, 3), np.uint8)) > 0] = 255", "    pass"),
+    ('pvs_place', "Paroles des scans : lettres d'une bande resserrée rendues à leur place", 'appli/moteur/ocr_paroles.py',
+     "return float(xs[min(len(xs) - 1, max(0, int(v)))])", "return float(v)"),
+    ('pvs_basse_imposee', "Paroles des scans : accord à basse imposée abîmé par le lecteur", 'appli/moteur/place_paroles.py',
+     "ACCORD.match(m) or BASSE_IMPOSEE.search(m)", "ACCORD.match(m)"),
+    ('pvs_pose', 'Paroles des scans par homr seul : pose tolérante', 'appli/moteur/paroles_homr.py',
+     "SAUT = 3.0", "SAUT = 1.5"),
+    ('pvs_serre', 'Paroles des scans par homr seul : bandes resserrées', 'appli/moteur/paroles_homr.py',
+     "RESSERRE = True", "RESSERRE = False"),
 ]
 
 

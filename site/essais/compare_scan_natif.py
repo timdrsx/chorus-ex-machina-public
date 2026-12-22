@@ -71,7 +71,10 @@ def compare(site, natif):
         ecarts = [(op, i1, i2, j1, j2) for op, i1, i2, j1, j2 in sm.get_opcodes() if op != 'equal'][:5]
         sa = [n['paroles'] for n in a if not n['silence']]
         sb = [n['paroles'] for n in b if not n['silence']]
-        pe = sum(1 for x, y in zip(sa, sb) if x == y)
+        # paroles comparées note à note, sur les notes appariées : par rang, une note de plus d'un côté décalait toutes
+        # les suivantes (2026-12-22 : 186 / 268 affichés pour deux mesures différentes)
+        pe = sum(1 for bl in sm.get_matching_blocks() for d in range(bl.size)
+                 if not a[bl.a + d]['silence'] and a[bl.a + d]['paroles'] == b[bl.b + d]['paroles'])
         out['portees'].append({'notes_site': len(a), 'notes_natif': len(b), 'egales': eg,
                                'paroles_egales': pe, 'paroles': max(len(sa), len(sb)),
                                'ecarts': [{'op': op, 'site': [a[i]['texte'] + f" m{a[i]['num']}" for i in range(i1, min(i2, i1 + 3))],

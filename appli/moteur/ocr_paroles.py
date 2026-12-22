@@ -233,12 +233,58 @@ def _ppocr_session(modele=None):
     return _SESSIONS[modele]
 
 
-def ppocr_decodeur(lexique, poids=None, modele=None):
-    """Lecteur PP-OCR dont chaque syllabe est départagée par le lexique (decodage_ctc)."""
+BLANC_MAX = 0.6  # hauteurs de bande : un blanc plus large est ramené à cette largeur avant la lecture
+TRAIT_PROLONGE = 0.9  # hauteurs de bande : un trait horizontal au moins aussi long n'est pas un trait d'union
+ENCRE = 140  # niveau de gris sous lequel un point de la bande est de l'encre
+
+
+def resserre(image):
+    """Bande de paroles aux syllabes très espacées, ramenée à une ligne de texte ordinaire : PP-OCR saute des lettres
+    quand de grands blancs séparent les syllabes (« Fi r st No-el »). Les traits de prolongation des mélismes sont
+    effacés, puis chaque blanc de plus de BLANC_MAX hauteur de bande est ramené à cette largeur. Renvoie (image
+    resserrée, abscisse d'origine de chacune de ses colonnes)."""
+    import cv2
+    import numpy as np
+    from PIL import Image
+    g = np.asarray(image.convert('L')).copy()
+    h, w = g.shape
+    traits = cv2.morphologyEx((g < ENCRE).astype(np.uint8), cv2.MORPH_OPEN,
+                              np.ones((1, max(8, int(TRAIT_PROLONGE * h))), np.uint8))
+    g[cv2.dilate(traits, np.ones((3, 3), np.uint8)) > 0] = 255
+    blanc = max(4, int(BLANC_MAX * h))
+    garde = np.ones(w, bool)
+    encre = np.flatnonzero((g < ENCRE).any(0))
+    if len(encre):
+        bords = [0, *(int(x) for x in encre), w - 1]
+        for a, b in zip(bords, bords[1:]):
+            if b - a - 1 > blanc:
+                garde[a + 1 + blanc // 2:b - (blanc - blanc // 2)] = False
+    xs = np.flatnonzero(garde)
+    return Image.fromarray(g[:, xs]), xs
+
+
+def lit_resserre(images, lit):
+    """Lettres lues par « lit » sur les bandes resserrées, rendues à leur place sur les bandes d'origine."""
+    out = []
+    for image in images:
+        im, xs = resserre(image)
+
+        def x(v):
+            return float(xs[min(len(xs) - 1, max(0, int(v)))])
+        out.append([(c, x(a), x(b), conf) for c, a, b, conf in lit([im])[0]])
+    return out
+
+
+def ppocr_decodeur(lexique, poids=None, modele=None, serre=False):
+    """Lecteur PP-OCR dont chaque syllabe est départagée par le lexique (decodage_ctc) ; « serre » : bandes
+    resserrées avant la lecture (resserre)."""
     from . import decodage_ctc
     _, alphabet = _ppocr_session(modele)
     dec = decodage_ctc.Decodeur(lexique, alphabet, **({} if poids is None else {'poids': poids}))
-    return lambda images: ppocr_lignes(images, modele, decodeur=dec)
+
+    def lit(images):
+        return ppocr_lignes(images, modele, decodeur=dec)
+    return (lambda images: lit_resserre(images, lit)) if serre else lit
 
 
 def ppocr_lignes(images, modele=None, decodeur=None):

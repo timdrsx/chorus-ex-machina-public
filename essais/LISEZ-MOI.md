@@ -42,6 +42,16 @@ Choix des bancs, durées et seuils de bruit : rapport interne. Restent hors de c
 trop longs : `controle_chant.py`, `eval_omr_fusion.py`, `banc_tempo.py faux`, `campagne_arbitre.py`,
 `banc_vrais_scans.py complet`, `banc_relecture*.py`.
 
+## Paroles des scans sur le site : `banc_paroles_site.py`
+
+```
+python -X utf8 essais/banc_paroles_site.py faux controle [--avant]    # faux scans, vérité exacte (~1 min, 5 min la première fois)
+python -X utf8 essais/banc_paroles_site.py vrais controle [--avant]   # vrais scans, vérité approchée (Claude en cache) (~15 s)
+```
+
+Syllabe juste sur la bonne note, chemin du site (homr seul, PP-OCR seul). Contrôle : totaux seulement. Depuis un
+worktree : `CHORUS_DONNEES` = racine du dépôt principal. Rapport : rapport interne.
+
 ## Mesures douteuses : `banc_doute.py` (chantier T)
 
 ```

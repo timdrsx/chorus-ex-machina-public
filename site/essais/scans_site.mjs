@@ -1,7 +1,9 @@
 // Scénario d'un scan sur le site public, de bout en bout, en une commande (Chrome sans tête, profil jetable) :
 //   node site/essais/scans_site.mjs [--sans-assembler] [--dossier site/dist-scans] [--port 8657]
 //                                   [--captures livraisons/07s/captures] [--sortie livraisons/07s/scans_site.json]
-//                                   [--chant 042] [--pages 3] [--sans-chant] [--delai-lecture 600]
+//                                   [--chant 042 | --pdf <vrai scan.pdf>] [--pages 3] [--sans-chant]
+//                                   [--delai-lecture 600]
+//    (--pdf : un vrai scan du réglage à la place du faux scan ; --pages est alors son nombre de pages)
 // 1. un faux scan de 2 ou 3 pages (pages d'un chant du réglage, essais/banc_scans_travail/<chant>/p<k>/scan.png)
 //    est rangé dans un PDF ;
 // 2. le site est assemblé avec l'interface complète (site/assemble.mjs --appli web --sans-compteur), servi par
@@ -30,6 +32,7 @@ const PORT = Number(arg('--port', 8657));
 const CAPTURES = arg('--captures', 'livraisons/07s/captures');
 const SORTIE = arg('--sortie', 'livraisons/07s/scans_site.json');
 const CHANT = arg('--chant', '042');
+const VRAI = arg('--pdf');
 const NPAGES = Number(arg('--pages', 3));
 const CHANTER = !process.argv.includes('--sans-chant');
 const DELAI_LECTURE = Number(arg('--delai-lecture', 600));  // secondes
@@ -44,12 +47,13 @@ const autres = execSync('powershell -NoProfile -Command "(Get-CimInstance Win32_
 if (Number(autres) > 0) { console.error(`Refusé : un autre Chrome d'essai tourne (${autres} processus chrome-04-*).`); process.exit(2); }
 
 // ---- 1. faux scan en PDF ----
-const pages = Array.from({ length: NPAGES }, (_, k) => path.resolve(`essais/banc_scans_travail/${CHANT}/p${k + 1}/scan.png`));
+const pages = VRAI ? [] : Array.from({ length: NPAGES }, (_, k) => path.resolve(`essais/banc_scans_travail/${CHANT}/p${k + 1}/scan.png`));
+if (VRAI && !fs.existsSync(VRAI)) { console.error(`Scan introuvable : ${VRAI}`); process.exit(2); }
 if (!pages.every((p) => fs.existsSync(p))) { console.error(`Pages du faux scan ${CHANT} introuvables (banc_scans.py).`); process.exit(2); }
 fs.mkdirSync(path.dirname(SORTIE), { recursive: true });
 fs.mkdirSync(CAPTURES, { recursive: true });
-const PDF = path.resolve(path.dirname(SORTIE), `faux-scan-${CHANT}.pdf`);
-execFileSync(PYTHON, ['-X', 'utf8', '-c', `
+const PDF = VRAI ? path.resolve(VRAI) : path.resolve(path.dirname(SORTIE), `faux-scan-${CHANT}.pdf`);
+if (!VRAI) execFileSync(PYTHON, ['-X', 'utf8', '-c', `
 import sys, pymupdf
 from PIL import Image
 doc = pymupdf.open()
@@ -69,7 +73,7 @@ const resume = JSON.parse(fs.readFileSync(path.join(DOSSIER, 'resume.json'), 'ut
 const PROFILS = process.env.PROFILS ?? os.tmpdir();
 const PROFIL = fs.mkdtempSync(path.join(PROFILS, 'chrome-04-07s-'));
 const serveur = await demarre({ dossier: DOSSIER, port: PORT });
-const res = { version: resume.version, chant: CHANT, pages: NPAGES, a_la_demande_mo: resume.a_la_demande_mo,
+const res = { version: resume.version, chant: VRAI ? path.basename(VRAI) : CHANT, pages: NPAGES, a_la_demande_mo: resume.a_la_demande_mo,
               etapes: {}, criteres: {}, erreurs: [] };
 
 // mémoire de tous les processus du Chrome d'essai (comme navigateur/faisabilite/pilote.mjs)

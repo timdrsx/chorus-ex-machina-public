@@ -73,6 +73,32 @@ def test_paroles_posees_sur_les_notes_de_homr(tmp_path):
     assert lues == [('1', 'C', 'lu'), ('1', 'D', 'mi'), ('1', 'E', 'ne'), ('2', 'F', 'bel'), ('2', 'A', 'le')]
 
 
+def test_syllabe_lue_un_peu_loin_de_sa_note_est_posee(tmp_path):
+    """La première syllabe est écrite à 2 interlignes de sa note, seule attaque libre : elle est posée (la place des
+    notes que donne homr n'est pas exacte), sans déplacer les autres."""
+    _page(tmp_path)
+    xml = tmp_path / 'lu.musicxml'
+    xml.write_text(XML, encoding='utf-8')
+
+    def decale(crops):
+        return [[(c, a - 20, b - 20, k) if i < 2 else (c, a, b, k) for i, (c, a, b, k) in enumerate(ligne)]
+                for ligne in _lecteur(crops)]
+    assert paroles_homr.pose(xml, tmp_path, [1], lecteurs=[decale], lexique=None) == 5
+    assert ET.parse(xml).getroot().find('.//note').findtext('lyric/text') == 'lu'
+
+
+def test_chemin_du_site_lit_des_bandes_resserrees(monkeypatch):
+    """Les paroles de homr seul sont lues par un PP-OCR à bandes resserrées ; celles d'Audiveris non."""
+    demandes = []
+    monkeypatch.setattr(paroles_homr.ocr_paroles, 'PPOCR', 'x')
+    monkeypatch.setattr(paroles_homr.ocr_paroles, 'MODELE', None)
+    monkeypatch.setattr(paroles_homr.ocr_paroles.Lexique, 'charge', classmethod(lambda cls: object()))
+    monkeypatch.setattr(paroles_homr.ocr_paroles, 'ppocr_decodeur',
+                        lambda lexique, serre=False, **k: demandes.append(serre) or (lambda ims: []))
+    paroles_homr.lecteurs_et_lexique()
+    assert demandes == [True]
+
+
 def test_portees_de_homr_rangees_par_systeme():
     """homr numérote les portées voix par voix (voix × systèmes + système) : chaque système regroupe ses portées de
     haut en bas."""

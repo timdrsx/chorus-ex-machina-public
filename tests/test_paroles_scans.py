@@ -11,7 +11,7 @@ import pytest
 
 # la copie cassée par tests/outils/mutations.py (CHORUS_APPLI) si elle est donnée, sinon appli/
 sys.path.insert(0, os.environ.get('CHORUS_APPLI') or str(Path(__file__).resolve().parents[1] / 'appli'))
-from moteur import decodage_ctc, place_paroles as P, texte_connu as T  # noqa: E402
+from moteur import decodage_ctc, paroles_homr as H, place_paroles as P, texte_connu as T  # noqa: E402
 
 
 def lettres(texte, x0=0, pas=10, espace=10):
@@ -109,6 +109,9 @@ def test_lignes_de_nuances_et_d_accords():
     assert P.accords(syl('La', 'Mi', 'Fa#m', 'Ré'))
     assert P.accords(syl('Am', 'D7', 'G'))
     assert not P.accords(syl('la', 'la', 'la', 'Mi', 'nuit'))
+    # accords français abîmés par le lecteur : les basses imposées trahissent la ligne (ténors et basses la chantaient)
+    assert P.accords(syl('Fatr', 'Dotto/Mi', 'Bé', 'Si', 'La', 'Bé', 'SiraZ/Mi', 'Mi'))
+    assert not P.accords(syl('et/ou', 'Si', 'tu', 'viens', 'à', 'moi'))
 
 
 def test_bande_ressemble_a_des_paroles():
@@ -117,6 +120,15 @@ def test_bande_ressemble_a_des_paroles():
     assert not P.ressemble_paroles(syl[:2], lettres('Gloire'))
     faible = [(c, a, b, 20) for c, a, b, _ in lettres('Gloire à Dieu')]
     assert not P.ressemble_paroles(syl, faible)
+
+
+def test_confiance_d_une_bande_sur_ses_lettres_seules():
+    """Du bruit lu avec assurance dans ses points et ses chiffres n'est pas une ligne de paroles."""
+    syl = [(t, 0, 'single') for t in ('me', 'im', 'Psuo')]
+    bruit = [(c, 0, 0, 40 if c.isalpha() else 99) for c in '5.me.i.mPsuo......']
+    assert not P.ressemble_paroles(syl, H.confiance_sur(bruit))
+    assert P.ressemble_paroles(syl, H.confiance_sur([(c, 0, 0, 90 if c.isalpha() else 20)
+                                                     for c in 'me - - - im - - - Psuo']))
 
 
 # --- bandes de texte repérées sur l'image ----------------------------------------------------------------
@@ -153,6 +165,56 @@ def test_bande_deja_vue_par_audiveris_ecartee():
     page, g = _page_avec_paroles()
     g['lignes'] = {(0, 0): [{'haut': 180, 'h': 20}]}
     assert P.bandes(page, g) == {}
+
+
+# --- bande resserrée avant la lecture (syllabes très espacées) --------------------------------------------
+
+def _bande_espacee():
+    """Bande haute de 40 : trois « syllabes » de 30 de large à x = 100, 500 et 560, un trait de prolongation de 150
+    à 480 et un trait d'union court (12) de 535 à 547."""
+    from PIL import Image
+    a = np.full((40, 900), 255, np.uint8)
+    for x in (100, 500, 560):
+        a[10:30, x:x + 30] = 0
+    a[27:29, 150:480] = 0
+    a[19:21, 538:550] = 0
+    return Image.fromarray(a)
+
+
+def test_bande_resserree_grands_blancs_reduits_petits_gardes():
+    from moteur import ocr_paroles as O
+    im, xs = O.resserre(_bande_espacee())
+    a = np.asarray(im) < 128
+    plein = np.flatnonzero(a.any(0))
+    trous = np.diff(plein)
+    assert trous.max() <= 0.6 * 40 + 1  # le grand blanc, prolongation effacée, ne fait plus que 0,6 hauteur
+    assert im.width < 250 and len(xs) == im.width
+    assert a[20, np.searchsorted(xs, 543)]  # le trait d'union reste
+    assert not a[28, np.searchsorted(xs, 160):np.searchsorted(xs, 470)].any()  # la prolongation est effacée
+    # une ligne ordinaire n'est pas touchée entre ses syllabes
+    assert np.searchsorted(xs, 560) - np.searchsorted(xs, 530) == 30
+
+
+def test_lettres_d_une_bande_resserree_rendues_a_leur_place():
+    from moteur import ocr_paroles as O
+
+    def lit(images):
+        # lecteur factice : une lettre par pavé d'encre
+        out = []
+        for im in images:
+            x = np.flatnonzero((np.asarray(im)[12:16] < 128).any(0))
+            blocs = np.split(x, np.flatnonzero(np.diff(x) > 1) + 1)
+            out.append([(c, int(b[0]), int(b[-1]), 90.0) for c, b in zip('abc', blocs)])
+        return out
+    lues = O.lit_resserre([_bande_espacee()], lit)[0]
+    assert [(c, a, b) for c, a, b, _ in lues] == [('a', 100, 129), ('b', 500, 529), ('c', 560, 589)]
+
+
+def test_bande_vide_resserree_sans_erreur():
+    from PIL import Image
+    from moteur import ocr_paroles as O
+    im, xs = O.resserre(Image.new('L', (300, 20), 255))
+    assert im.width == len(xs) >= 1
 
 
 # --- texte connu --------------------------------------------------------------------------------------

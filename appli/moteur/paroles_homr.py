@@ -242,10 +242,25 @@ def debuts_pages(part):
     return [k for k, m in enumerate(ms) if k == 0 or m.find('print[@new-page="yes"]') is not None]
 
 
+RESSERRE = True  # bandes resserrées avant PP-OCR (ocr_paroles.resserre)
+# Pose des syllabes plus tolérante que place_paroles.SAUT_SYLLABE et ECART_MAX : la place des notes vient du décodeur de
+# homr, moins précise que les têtes d'Audiveris, et une syllabe lue à 1,5 à 3 interlignes de la seule attaque libre était
+# jetée (débuts de ligne surtout). Plateau de 2 à 4 sur le réglage.
+SAUT = 3.0
+ECART = 3.5
+
+
+def confiance_sur(lettres):
+    """Caractères d'une bande sur lesquels se juge la confiance du lecteur : les lettres seules. Points, tirets et
+    chiffres sont lus avec assurance même dans du bruit (« 5.me.i.mPsuo.... », lu dans des notes, prenait la place du
+    premier couplet)."""
+    return [x for x in lettres if x[0].isalpha()]
+
+
 def lecteurs_et_lexique():
     lexique = ocr_paroles.Lexique.charge() if ocr_paroles.LEXIQUE.exists() else None
     if ocr_paroles.PPOCR is not None and lexique is not None:
-        return [ocr_paroles.ppocr_decodeur(lexique)] + (
+        return [ocr_paroles.ppocr_decodeur(lexique, serre=RESSERRE)] + (
             [ocr_paroles.reseau_lignes] if ocr_paroles.MODELE is not None else []), lexique
     return ocr_paroles.lecteurs_installes(), lexique
 
@@ -304,8 +319,9 @@ def pose(xml, dossier_omr, pages, lecteurs=None, lexique=None, journal=None):
                 tirets = [b[0] + t for t in PP.traits_union(crops[n_t], il)]
                 _, syl = PP.segmente(lettres, b[0], tirets, PP.FIN_LIGNE * il)
                 xs_att = [x for x, _, _ in att]
-                garde = PP.ressemble_paroles(syl, lettres) or (
-                    PP.BANDE_ALIGNEE and PP.ressemble_paroles(syl, lettres, PP.CONFIANCE_ALIGNEE)
+                sures = confiance_sur(lettres)
+                garde = PP.ressemble_paroles(syl, sures) or (
+                    PP.BANDE_ALIGNEE and PP.ressemble_paroles(syl, sures, PP.CONFIANCE_ALIGNEE)
                     and PP.bande_alignee([x for _, x, _ in syl], xs_att, il))
                 if journal is not None:
                     journal.append({'page': pg, 'systeme': s, 'voix': v, 'boite': b, 'gardee': bool(garde),
@@ -326,7 +342,8 @@ def pose(xml, dossier_omr, pages, lecteurs=None, lexique=None, journal=None):
                 plus = max(len(x) for _, x in lignes)
                 lignes = [x for x in sorted(lignes, key=lambda t: t[0]) if not PP._ecartee(x[1], plus, lexique)]
                 for couplet, (_, syl) in enumerate(lignes, 1):
-                    choix = PP.place_recale([x[1] for x in syl], [x for x, _, _ in att], il)
+                    choix = PP.place_recale([x[1] for x in syl], [x for x, _, _ in att], il, saut=SAUT,
+                                            ecart_max=ECART)
                     textes = [x[0] for x in syl]
                     if lexique is not None:
                         textes = ocr_paroles.choisit([[x[3], x[0], *x[4:]] for x in syl], [x[2] for x in syl],

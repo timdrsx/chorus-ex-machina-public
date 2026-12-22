@@ -160,10 +160,12 @@ def traits_union(image, interligne):
     return sorted(out)
 
 
-def place(xs_syl, xs_att, interligne, saut=SAUT_SYLLABE, ecart_max=ECART_MAX):
+def place(xs_syl, xs_att, interligne, saut=None, ecart_max=None):
     """Programmation dynamique : syllabes (x croissants) -> attaques (x croissants). Renvoie {i syllabe: j attaque}.
     Ordre conservé, au plus une syllabe par attaque, attaques libres sans coût, syllabe laissée : coût « saut »,
-    syllabe posée : écart en interlignes (au plus ecart_max)."""
+    syllabe posée : écart en interlignes (au plus ecart_max). Par défaut SAUT_SYLLABE et ECART_MAX."""
+    saut = SAUT_SYLLABE if saut is None else saut
+    ecart_max = ECART_MAX if ecart_max is None else ecart_max
     n, m = len(xs_syl), len(xs_att)
     inf = float('inf')
     D = [[0.0] * (m + 1) for _ in range(n + 1)]
@@ -189,13 +191,13 @@ def place(xs_syl, xs_att, interligne, saut=SAUT_SYLLABE, ecart_max=ECART_MAX):
     return out
 
 
-def place_recale(xs_syl, xs_att, interligne, tours=RECALAGES, decalage=None):
+def place_recale(xs_syl, xs_att, interligne, tours=RECALAGES, decalage=None, saut=None, ecart_max=None):
     """place(), puis la ligne entière décalée de l'écart médian entre ses syllabes posées et leurs attaques, tant
     que cet écart dépasse un dixième d'interligne (le calage du système vient des syllabes d'Audiveris ou des
     accords : une ligne peut être décalée, par exemple une ligne alignée à gauche plutôt que centrée). Le décalage
     retenu est ajouté à la liste « decalage » si elle est donnée."""
     dx = 0.0
-    choix = place(xs_syl, xs_att, interligne)
+    choix = place(xs_syl, xs_att, interligne, saut, ecart_max)
     for _ in range(tours):
         if len(choix) < 3:
             break
@@ -203,7 +205,7 @@ def place_recale(xs_syl, xs_att, interligne, tours=RECALAGES, decalage=None):
         if abs(e) < 0.1 * interligne:
             break
         dx += e
-        choix = place([x - dx for x in xs_syl], xs_att, interligne)
+        choix = place([x - dx for x in xs_syl], xs_att, interligne, saut, ecart_max)
     if decalage is not None:
         decalage.append(dx)
     return choix
@@ -246,6 +248,8 @@ def geometrie(omr):
 
 ACCORD = re.compile(r'^\(?([A-G]|Do|Ré|Re|Mi|Fa|Sol|La|Si)[#b♯♭]?(m|maj|min|dim|aug|sus|add|M|°|ø)?\d*'
                     r'(/([A-G]|Do|Ré|Re|Mi|Fa|Sol|La|Si)[#b♯♭]?)?\)?$')
+# accord à basse imposée dont le lecteur a abîmé le début (« Do#m7/Mi » lu « Dotto/Mi ») : jamais dans des paroles
+BASSE_IMPOSEE = re.compile(r'\w/([A-G]|Do|Ré|Re|Mi|Fa|Sol|La|Si)[#b♯♭]?\)?$')
 
 
 def bandes(page, g, suivant=None):
@@ -574,8 +578,9 @@ def connues(syl, lexique):
 
 def accords(syl):
     """Ligne d'accords chiffrés (« Am D7 G », « La Mi Fa#m Ré ») : la moitié au moins de ses syllabes, deux au
-    moins, ont la forme d'un nom d'accord (majuscule comprise)."""
-    n = sum(bool(ACCORD.match(x[0].strip(',.;:!?'))) for x in syl)
+    moins, ont la forme d'un nom d'accord (majuscule comprise) ou finissent par une basse imposée (« /Mi »)."""
+    mots = [x[0].strip(',.;:!?') for x in syl]
+    n = sum(bool(ACCORD.match(m) or BASSE_IMPOSEE.search(m)) for m in mots)
     return n >= 2 and n * 2 >= len(syl)
 
 

@@ -50,7 +50,7 @@
   "scans": {
     "examen": "Examen du fichier…",
     "titre": "Cette partition est un scan",
-    "texte": "La lecture d'un scan est bien moins juste que celle d'un PDF exporté par un logiciel de musique ou d'un fichier MusicXML : il faudra vérifier environ 1 note sur 4 et 1 syllabe sur 2.",
+    "texte": "La lecture d'un scan est bien moins juste que celle d'un PDF exporté par un logiciel de musique ou d'un fichier MusicXML : il faudra vérifier environ 1 note sur 10 et 1 syllabe sur 4.",
     "conseil": "Si quelqu'un a cette partition dans un logiciel de gravure (MuseScore, Finale, Sibelius, Dorico…), demande-lui le PDF exporté par le logiciel ou un fichier MusicXML : les pistes seront bien meilleures.",
     "duree": "Lecture : environ {duree} pour {pages} (à peu près {secondes} s par page sur un ordinateur portable ordinaire). Tu peux laisser la page ouverte pendant ce temps.",
     "page": "1 page",
@@ -61,8 +61,8 @@
     "autre": "Choisir un autre fichier",
     "progression": "Il reste environ {reste} (à peu près {secondes} s par page).",
     "rappel_titre": "Partition lue sur un scan : à vérifier",
-    "rappel": "Environ 1 note sur 4 et 1 syllabe sur 2 peuvent être fausses. Les mesures les plus douteuses sont surlignées : relis-les et corrige-les dans l'éditeur avant de générer les pistes.",
-    "rappel_atelier": "Environ 1 note sur 4 et 1 syllabe sur 2 peuvent être fausses : relis les mesures douteuses (bouton « Suivante ▶ » ou touche D) et corrige-les avant de générer les pistes.",
+    "rappel": "Environ 1 note sur 10 et 1 syllabe sur 4 peuvent être fausses. Les mesures les plus douteuses sont surlignées : relis-les et corrige-les dans l'éditeur avant de générer les pistes.",
+    "rappel_atelier": "Environ 1 note sur 10 et 1 syllabe sur 4 peuvent être fausses : relis les mesures douteuses (bouton « Suivante ▶ » ou touche D) et corrige-les avant de générer les pistes.",
     "rappel_doutes": "Relire les mesures douteuses",
     "rappel_editeur": "Ouvrir l'éditeur",
     "lecture": "Le scan est lu dans ce navigateur : compte environ {secondes} secondes par page."

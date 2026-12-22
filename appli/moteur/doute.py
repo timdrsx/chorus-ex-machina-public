@@ -204,6 +204,23 @@ def _ensemble(attr):
     return {tuple(int(x) for x in s.split('-')) for s in (attr or '').split() if s.count('-') == 1}
 
 
+def rangs_corriges(racine):
+    """{rang dans la partition lue: rang dans la partition corrigée}, d'après l'attribut « lu » que l'éditeur pose sur
+    chaque mesure (première partie) ; None si la partition n'a pas eu de mesure ajoutée ni retirée (mêmes rangs)."""
+    if racine is None or racine.get('rangs') != '1':
+        return None
+    part = racine.find('part')
+    if part is None:
+        return None
+    out = {}
+    for mi, m in enumerate(part.findall('measure')):
+        try:
+            out[int(m.get('lu'))] = mi
+        except (TypeError, ValueError):
+            continue
+    return out
+
+
 class Contexte:
     """Ce que l'on sait autour de la partition corrigée : sa racine, les lectures de chaque lecteur (page par page),
     le journal de l'arbitre, le décalage des mesures (une partie d'une messe commence à la mesure « decalage » de la
@@ -224,6 +241,15 @@ class Contexte:
         self.seul = seul  # lu par homr seul (sans Audiveris) : poids POIDS_HOMR
         self.vues = _ensemble(racine.get('vues'))
         self.justes = _ensemble(racine.get('justes'))
+        self._rangs = rangs_corriges(racine)
+
+    def rang(self, g):
+        """Rang dans la partition corrigée de la mesure g de la partition lue entière (celle des lecteurs) ; None si
+        elle a été retirée. Une mesure ajoutée dans l'éditeur n'a pas de mesure lue (edition._pose_rangs)."""
+        mi = g - self.decalage
+        if self._rangs is None:
+            return mi
+        return self._rangs.get(mi)
 
     @classmethod
     def depuis_omr(cls, omr, racine=None, decalage=0):
@@ -333,7 +359,7 @@ def _autres(lu, ctx):
         return out
     A, G = ctx.lecteurs['audiveris'][0], ctx.grille
     for (f0, f1), (s, e), numero in pages:
-        if f1 - ctx.decalage <= 0 or f0 - ctx.decalage >= len(lu['mesures']):
+        if all(ctx.rang(g) is None or not 0 <= ctx.rang(g) < len(lu['mesures']) for g in range(f0, f1)):
             continue
         att_f = [G['mesures'][g]['attendu'] for g in range(f0, f1)]
         lects = [('audiveris', A, s, e)]
@@ -354,8 +380,8 @@ def _autres(lu, ctx):
                 if i >= len(lu['portees']):
                     continue
                 for r in range(r0, r1):
-                    mi = f0 + vers[r - r0] - ctx.decalage
-                    if 0 <= mi < len(lu['mesures']) and r < len(R['portees'][j]['mesures']):
+                    mi = ctx.rang(f0 + vers[r - r0])
+                    if mi is not None and 0 <= mi < len(lu['mesures']) and r < len(R['portees'][j]['mesures']):
                         out[(i, mi)].setdefault(nom, []).extend(
                             n for n in R['portees'][j]['mesures'][r]['notes'] if n['pitch'] is not None)
     return out
@@ -378,8 +404,8 @@ def places(ctx, premiere_page=1):
             continue
         W, H = pg['largeur'], pg['hauteur']
         for g in range(f0, f1):
-            mi = g - ctx.decalage
-            if mi < 0:
+            mi = ctx.rang(g)
+            if mi is None or mi < 0:
                 continue
             # mesure d'Audiveris qui va avec : même rang, ou même place dans la page
             r = g - f0 if f1 - f0 == e - s else min(e - s - 1, int((g - f0 + 0.5) * (e - s) / (f1 - f0)))
@@ -461,9 +487,9 @@ def places_homr(ctx, premiere_page=1):
         for r, k in enumerate(vers):
             de_f.setdefault(k, r)
         for g in range(f0, f1):
-            mi = g - ctx.decalage
+            mi = ctx.rang(g)
             r = de_f.get(g - f0)
-            if mi < 0 or r not in boites:
+            if mi is None or mi < 0 or r not in boites:
                 continue
             s, x0, x1 = boites[r]
             sy = geo[s]
@@ -511,8 +537,10 @@ def signaux(lu, ctx):
     if pages and len(ctx.journal) == len(pages):
         for ((f0, f1), _, _), j in zip(pages, ctx.journal):
             for x in j.get('mesures', []) or []:
-                greffes.add((x[0], f0 + x[1] - ctx.decalage))
-            for mi in range(f0 - ctx.decalage, f1 - ctx.decalage):
+                greffes.add((x[0], ctx.rang(f0 + x[1])))
+            for mi in (ctx.rang(g) for g in range(f0, f1)):
+                if mi is None:
+                    continue
                 for x in j.get('remplacees', []) or []:
                     remplacees.add((x[0], mi))
                 for i in j.get('octaves', []) or []:

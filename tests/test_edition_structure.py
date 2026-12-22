@@ -262,3 +262,104 @@ def test_attributs_par_mesure(tmp_path):
     E.applique('chiffrage', 'm0-1', temps=3, unite=4)
     E.applique('armure', 'm0-1', fifths=-1)
     assert E.index()['attributs'][1] == [[2, 4, 4], [-1, 3, 4]]
+
+
+# --- rétablir ce qu'on vient d'annuler ----------------------------------------------------------------------
+
+def test_retablir_apres_annuler(tmp_path):
+    E = _edition(tmp_path)
+    n = E.index()['portees'][1][0]['id']
+    E.applique('hauteur', n, pas=1)
+    E.applique('hauteur', n, pas=1)
+    assert not E.index()['retablissable']
+    E = E.annule().annule()
+    assert E.index()['retablissable'] and not E.index()['annulable']
+    assert E.index()['portees'][1][0]['step'] == 'D'
+    E = E.retablit()
+    assert E.index()['portees'][1][0]['step'] == 'E'
+    assert E.index()['annulable'] and E.index()['retablissable']
+    E = E.retablit()
+    assert E.index()['portees'][1][0]['step'] == 'F' and not E.index()['retablissable']
+    with pytest.raises(edition.ErreurEdition):
+        E.retablit()
+    # l'annulation du rétablissement ramène à l'étape d'avant
+    E = E.annule()
+    assert E.index()['portees'][1][0]['step'] == 'E'
+
+
+def test_nouvelle_correction_apres_annuler_ne_se_retablit_plus(tmp_path):
+    E = _edition(tmp_path)
+    n = E.index()['portees'][1][0]['id']
+    E.applique('hauteur', n, pas=1)
+    E = E.annule()
+    assert E.index()['retablissable']
+    # une correction refusée ne perd pas ce qu'on peut rétablir
+    with pytest.raises(edition.ErreurEdition):
+        E.applique('voix', n, voix='1')
+    assert E.index()['retablissable']
+    E.applique('hauteur', n, pas=-1)
+    assert not E.index()['retablissable']
+    with pytest.raises(edition.ErreurEdition):
+        E.retablit()
+
+
+# --- notes serrées dans un temps (triolets) -----------------------------------------------------------------
+
+TRIOLET = """<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><part-list>
+<score-part id="P1"><part-name>S</part-name></score-part></part-list><part id="P1">
+<measure number="1"><attributes><divisions>2</divisions><time><beats>2</beats><beat-type>4</beat-type></time>
+<clef><sign>G</sign><line>2</line></clef></attributes>
+<note><pitch><step>C</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>
+<note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>
+<note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type></note>
+<note><pitch><step>F</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type></note>
+</measure>
+<measure number="2"><note><pitch><step>G</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice>
+<type>half</type></note></measure></part></score-partwise>"""
+
+
+def test_triolet_trois_croches_font_un_temps(tmp_path):
+    # homr a lu trois croches sans leur « 3 » : 2,5 temps dans une mesure à 2 temps
+    E = _edition(tmp_path, TRIOLET)
+    assert _comptes(E, 0, 0) == {'1': 2.5}
+    ids = [x['id'] for x in E.index()['portees'][0]]
+    assert E.applique('nolet', ids[0], n=3, dans=2) == 3
+    assert _comptes(E, 0, 0) == {'1': 2.0}
+    assert _voix(E, 0, 0)['1'] == [(0, 'C5', pytest.approx(1 / 3)), (pytest.approx(1 / 3), 'D5', pytest.approx(1 / 3)),
+                                   (pytest.approx(2 / 3), 'E5', pytest.approx(1 / 3)), (1.0, 'F5', 1.0)]
+    infos = E.index()['portees'][0]
+    assert [x['nolet'] for x in infos[:4]] == [[3, 2], [3, 2], [3, 2], False]
+    assert 'triolet' in infos[0]['texte']
+    # crochet « 3 » du début à la fin du groupe
+    notes = E.root.find('part').find('measure').findall('note')
+    assert [[t.get('type') for t in n.findall('notations/tuplet')] for n in notes] == [['start'], [], ['stop'], []]
+    _lisible(E)
+    # la mesure suivante ne bouge pas
+    assert _voix(E, 0, 1)['1'] == [(0, 'G5', 2.0)]
+    # sur une note du groupe, le groupe se défait
+    E.applique('nolet', ids[1])
+    assert _comptes(E, 0, 0) == {'1': 2.5}
+    assert not any(x['nolet'] for x in E.index()['portees'][0])
+    assert not E.root.find('part').find('measure').findall('note/notations/tuplet')
+
+
+def test_triolet_refuse_sans_assez_de_notes(tmp_path):
+    E = _edition(tmp_path, TRIOLET)
+    ids = [x['id'] for x in E.index()['portees'][0]]
+    avant = _voix(E, 0, 0)
+    with pytest.raises(edition.ErreurEdition, match='il en manque 1'):
+        E.applique('nolet', ids[2], n=3, dans=2)
+    assert _voix(E, 0, 0) == avant
+
+
+def test_premiere_mesure_trop_longue_se_lit(tmp_path, monkeypatch):
+    # un triolet lu sans son « 3 » dans la première mesure d'un 2/4 (2,5 temps) : la partition se lit quand même (la
+    # partition de contrôle ne recevait une marge négative, et music21 refusait de l'écrire), pour qu'on la corrige
+    from moteur import projet
+    monkeypatch.setattr(projet, 'RACINE', tmp_path / 'projets')
+    monkeypatch.setattr(projet, '_RESUMES', {})
+    projet.RACINE.mkdir()
+    P = projet.Projet.creer('triolet.musicxml', TRIOLET.encode('utf-8'))
+    P.lire()
+    assert P.etat['statut'] == 'pret', P.etat.get('erreur')
+    assert (P.dir / 'controle.musicxml').exists()

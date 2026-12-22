@@ -12,7 +12,12 @@
 // 4. palette : mots de choriste (pas de « 8ve », de « Voice »...), armure et chiffrage de la mesure dans les menus ;
 //    mesure ajoutée puis retirée (même partition qu'avant) ; la palette ne couvre pas la mesure en grand, à 1366 × 768
 //    et à 800 × 600 ;
-// 5. les pistes séparées suivent la correction (croches de la mesure 2 sur le 2e temps), puis une voix chantée (MP3).
+// 5. les pistes séparées suivent la correction (croches de la mesure 2 sur le 2e temps), puis une voix chantée (MP3) ;
+// finitions (chantier editeur-finitions) :
+// 6. « Rétablir » après « Annuler » (Ctrl+Z, Ctrl+Y, Ctrl+Maj+Z, bouton) : la partition revient octet pour octet ;
+// 7. mesure ajoutée : l'extrait du scan des mesures suivantes reste le leur (places décalées d'un cran) ;
+// 8. accueil : la liste des projets qui arrive après le passage à une autre vue ne lève plus d'erreur ;
+// 9. un triolet lu sans son « 3 » (MusicXML déposé) : la note choisie, puis T ; le compte des temps tombe juste.
 // Code de sortie : 0 tout juste, 1 un critère manqué, 2 impossible ici, 3 erreur.
 import { execFileSync, execSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -33,6 +38,16 @@ const MESURES = [1, 3, 5];   // rangs des mesures 2, 4 et 6 de la page
 const CHANTER = !process.argv.includes('--sans-chant');
 const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const PYTHON = fs.existsSync('.venv/Scripts/python.exe') ? '.venv/Scripts/python.exe' : 'python';
+// une mesure à 2 temps : trois croches lues sans leur « 3 » (2,5 temps), puis une noire
+const TRIOLET = `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><part-list>
+<score-part id="P1"><part-name>Soprano</part-name></score-part></part-list><part id="P1">
+<measure number="1"><attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>2</beats><beat-type>4</beat-type></time>
+<clef><sign>G</sign><line>2</line></clef></attributes>
+${['C', 'D', 'E'].map((p, k) => `<note><pitch><step>${p}</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><type>eighth</type><lyric number="1"><syllabic>single</syllabic><text>${['la', 'li', 'lo'][k]}</text></lyric></note>`).join('')}
+<note><pitch><step>F</step><octave>5</octave></pitch><duration>2</duration><voice>1</voice><type>quarter</type><lyric number="1"><syllabic>single</syllabic><text>lu</text></lyric></note>
+</measure>
+<measure number="2"><note><pitch><step>G</step><octave>5</octave></pitch><duration>4</duration><voice>1</voice><type>half</type><lyric number="1"><syllabic>single</syllabic><text>la</text></lyric></note>
+<barline location="right"><bar-style>light-heavy</bar-style></barline></measure></part></score-partwise>`;
 const t0 = Date.now();
 const dit = (s) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(4)} s] ${s}`);
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -101,6 +116,7 @@ try {
       { timeout: 120_000, polling: 200 });
     await pause(600);
   };
+  const calmeAccueil = () => page.waitForFunction(() => !document.querySelector('#liste .spinner'), { timeout: 120_000, polling: 300 });
   // une note dans la vue visible : la mesure en grand quand une mesure est ouverte (vue « relecture »), sinon la
   // partition entière
   const vise = (id) => page.evaluate((id) => {
@@ -211,17 +227,55 @@ try {
   dit(`Vérité : notes justes (hauteur et durée) ${A.rythme}/${A.notes} -> ${B.rythme}/${B.notes}, en trop ${A.en_trop} -> ${B.en_trop}`);
   critere('notes_justes_en_hausse', B.rythme > A.rythme && B.hauteur >= A.hauteur, res.verite);
 
+  // ---- 2 b. Rétablir après Annuler : la partition revient octet pour octet ----
+  const texte = async () => (await api('GET', `/api/projets/${ident}/edition.musicxml?v=${Date.now()}`)).texte;
+  const corrige = fs.readFileSync(fApres, 'utf8');
+  await page.evaluate(() => document.activeElement?.blur());
+  const etapes = [];
+  for (const [geste, faire] of [['Ctrl+Z', () => page.keyboard.down('Control').then(() => page.keyboard.press('z')).then(() => page.keyboard.up('Control'))],
+    ['Ctrl+Y', () => page.keyboard.down('Control').then(() => page.keyboard.press('y')).then(() => page.keyboard.up('Control'))],
+    ['Ctrl+Z', () => page.keyboard.down('Control').then(() => page.keyboard.press('z')).then(() => page.keyboard.up('Control'))],
+    ['Ctrl+Maj+Z', async () => { await page.keyboard.down('Control'); await page.keyboard.down('Shift'); await page.keyboard.press('Z'); await page.keyboard.up('Shift'); await page.keyboard.up('Control'); }],
+    ['Ctrl+Z', () => page.keyboard.down('Control').then(() => page.keyboard.press('z')).then(() => page.keyboard.up('Control'))],
+    ['bouton Rétablir', () => clique('#ed-retablit')]]) {
+    await faire();
+    await calme();
+    const x = await texte();
+    etapes.push({ geste, identique: x === corrige, retablissable: await page.evaluate(() => !!ed.index.retablissable) });
+  }
+  res.retablir = etapes;
+  critere('retablir_apres_annuler', etapes.every((e, k) => e.identique === (k % 2 === 1) && e.retablissable === (k % 2 === 0)), etapes);
+
   // ---- 3. mesure ajoutée puis retirée : la partition revient à l'identique ----
   const nMes = () => page.evaluate(() => listeMesures().length);
   const n0 = await nMes();
   await page.evaluate(() => ouvreMesure(2));
   await calme();
+  const places0 = await page.evaluate(() => JSON.stringify(ed.places));
   await clique('#p-mes-apres');
   await calme();
   const n1 = await nMes();
+  // l'extrait du scan des mesures suivantes : chaque mesure garde sa place (la nouvelle n'en a pas)
+  const decale = await page.waitForFunction((p0) => {
+    const a = JSON.parse(p0), b = ed.places || {};
+    const attendu = Object.fromEntries(Object.entries(a).map(([k, v]) => [+k <= 2 ? k : String(+k + 1), v]));
+    return JSON.stringify(Object.keys(b).sort()) === JSON.stringify(Object.keys(attendu).sort())
+      && Object.entries(attendu).every(([k, v]) => JSON.stringify(b[k]) === JSON.stringify(v));
+  }, { timeout: 30_000, polling: 300 }, places0).then(() => true).catch(() => false);
+  await page.evaluate(() => ouvreMesure(4));
+  await calme();
+  const extrait = await page.evaluate(() => !!document.querySelector('#doute-panneau .dp-ex-scan'));
+  await capture('06-extrait-apres-mesure-ajoutee');
+  critere('extrait_juste_apres_mesure_ajoutee', decale && extrait && Object.keys(JSON.parse(places0)).length > 3,
+    { places: Object.keys(JSON.parse(places0)).length, decale, extrait });
+  await page.evaluate(() => ouvreMesure(3));
+  await calme();
   await clique('#p-mes-retire');
   await calme();
   const n2 = await nMes();
+  const revenu = await page.waitForFunction((p0) => JSON.stringify(ed.places) === p0, { timeout: 30_000, polling: 300 }, places0)
+    .then(() => true).catch(() => false);
+  critere('extrait_juste_apres_mesure_retiree', revenu);
   const fAllerRetour = await xml('aller-retour.musicxml');
   const v2 = verite([fAllerRetour]).lectures['aller-retour.musicxml'];
   critere('mesure_ajoutee_puis_retiree', n1 === n0 + 1 && n2 === n0 && v2.rythme === B.rythme && v2.hauteur === B.hauteur,
@@ -281,7 +335,49 @@ try {
     dit(`Chant : ${res.etapes.chant_s} s.`);
     critere('voix_chantee', tr?.etat === 'fini' && tailles.length > 0 && tailles.every((n) => n > 10_000), res.chant);
   }
+
+  // ---- 8. accueil : la vue change pendant que la liste des projets arrive ----
+  await page.evaluate(() => { location.hash = '#/'; });
+  await page.waitForSelector('#fichier', { timeout: 120_000 });
+  await calmeAccueil();
+  const course = await page.evaluate(async () => {
+    const p = vueAccueil();
+    vue().innerHTML = '<div class="carte"><p>Alerte d\'un scan</p></div>';  // comme alerteScan, avant la liste
+    try { await p; } catch (e) { return e.message; }
+    return document.querySelector('#liste') ? 'liste écrite dans une autre vue' : null;
+  });
+  critere('accueil_sans_erreur_de_page', course === null, course);
+
+  // ---- 9. triolet lu sans son « 3 » ----
+  await page.evaluate(() => route());
+  await page.waitForSelector('#fichier', { timeout: 120_000 });
+  await calmeAccueil();
+  const fT = path.resolve(path.dirname(SORTIE), 'triolet-sans-3.musicxml');
+  fs.writeFileSync(fT, TRIOLET);
+  await (await page.$('#fichier')).uploadFile(fT);
+  await page.waitForSelector('.onglets button[data-o="correction"]', { timeout: 300_000 });
+  await page.click('.onglets button[data-o="correction"]');
+  await page.waitForFunction(() => document.querySelector('#atelier') && typeof ed !== 'undefined' && ed.index
+    && ed.index.portees[0].length === 5 && document.querySelector('#v-lu svg'), { timeout: 300_000, polling: 500 });
+  await calme();
+  const tri = await page.evaluate(() => ({ id: ed.index.portees[0][0].id, comptes: ed.index.comptes[0][0] }));
+  // la mesure est douteuse (2,5 temps au lieu de 2) : « Suivante ▶ » l'ouvre et choisit sa première note
+  await clique('#d-suiv');
+  await calme();
+  const choisie = await page.evaluate(() => ed.sel);
+  const bouton = await page.evaluate(() => document.querySelector('#p-nolet')?.innerText ?? null);
+  await page.evaluate(() => document.activeElement?.blur());
+  await page.keyboard.press('t');
+  await calme();
+  const apresT = await page.evaluate(() => ({ comptes: ed.index.comptes[0][0], nolet: ed.index.portees[0].map((x) => x.nolet),
+    palette: document.querySelector('#palette')?.innerText ?? '', crochet: !!document.querySelector('#v-lu g.tuplet') }));
+  await capture('07-triolet');
+  res.triolet = { avant: tri.comptes, choisie: choisie === tri.id, bouton, apres: apresT };
+  critere('triolet_corrige', choisie === tri.id && /3 notes dans le temps de 2/.test(bouton ?? '') && tri.comptes[1]['1'] === 2.5
+    && apresT.comptes[1]['1'] === 2 && JSON.stringify(apresT.nolet.slice(0, 4)) === '[[3,2],[3,2],[3,2],false]'
+    && /triolet/.test(apresT.palette) && !/n-olet/.test(apresT.palette) && apresT.crochet, res.triolet);
   res.console_erreurs = journal.filter((l) => /^error|pageerror/.test(l)).slice(0, 20);
+  critere('aucune_erreur_de_page', !journal.some((l) => l.startsWith('pageerror')), journal.filter((l) => l.startsWith('pageerror')).slice(0, 5));
 } catch (e) {
   res.erreurs.push(String(e && e.stack || e));
   code = code || 3;

@@ -318,3 +318,27 @@ def test_seuil_et_niveaux_selon_la_lecture():
     assert doute.indice({'mince': 1.0, 'silences': 1.0}, doute.POIDS_HOMR) < doute.SEUIL_HOMR
     # le compte des temps faux, toujours
     assert doute.indice({'duree': 1.0}, doute.POIDS_HOMR) >= doute.SEUIL_HOMR
+
+
+def test_place_des_mesures_apres_ajout_ou_retrait(tmp_path, verite):
+    # une mesure ajoutée ou retirée dans l'éditeur : les mesures suivantes gardent leur place sur le scan (l'extrait
+    # montré à côté), et ce que les lecteurs y ont lu ; la mesure ajoutée n'a pas de place
+    omr = _omr(tmp_path, verite, _monte)
+    (omr / 'essai0').mkdir()
+    _livre(omr / 'essai0' / 'partition.omr')
+    E = edition.Edition(omr.parent)
+    E.cree(omr / 'fusion.musicxml')
+    E.omr = omr
+    E.charge()
+    x1 = E.places()[1]['x0']
+    E.applique('mesure', 'm0-0', ou='apres')
+    pl = E.places()
+    assert sorted(pl) == [0, 2, 3, 4]
+    assert pl[2]['x0'] == pytest.approx(x1)
+    # le désaccord des lecteurs (alto, 3e mesure lue) suit sa mesure
+    assert {(d['part'], d['rang']) for d in E.index()['doutes'] if d['indice'] >= SUSPECTES} == {(1, 3)}
+    E.applique('supprime_mesure', 'm0-1')
+    E.applique('supprime_mesure', 'm0-1')
+    pl = E.places()
+    assert sorted(pl) == [0, 1, 2] and pl[1]['x0'] == pytest.approx(1000 / 2000)
+    assert {(d['part'], d['rang']) for d in E.index()['doutes'] if d['indice'] >= SUSPECTES} == {(1, 1)}

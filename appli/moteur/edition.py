@@ -23,7 +23,7 @@ TYPES_FR = {'whole': 'ronde', 'half': 'blanche', 'quarter': 'noire', 'eighth': '
 ALT = {-2: '𝄫', -1: '♭', 0: '♮', 1: '♯', 2: '𝄪'}
 ACC_XML = {-2: 'flat-flat', -1: 'flat', 0: 'natural', 1: 'sharp', 2: 'double-sharp'}
 # opérations qui touchent aux notes d'une mesure : la mesure compte ensuite comme relue (doute.py)
-OPS_NOTES = ('hauteur', 'duree', 'silence', 'supprime', 'ajoute', 'liaison', 'voix')
+OPS_NOTES = ('hauteur', 'duree', 'silence', 'supprime', 'ajoute', 'liaison', 'voix', 'nolet')
 # figures des silences qu'on fabrique (la plus longue d'abord) : (type, points, durée en noires)
 FIGURES_SILENCES = sorted(((t, p, v * (2 - F(1, 2 ** p))) for t, v in TYPES.items() if t != 'breve' for p in (0, 1)),
                           key=lambda x: -x[2])
@@ -127,6 +127,7 @@ class Edition:
         shutil.rmtree(self.histo, ignore_errors=True)
         self.root = root
         self._numerote()
+        self._pose_rangs()
         self._ecrit()
 
     def _numerote(self):
@@ -138,6 +139,18 @@ class Edition:
                     n += 1
                     el.set('id', f'e{n}')
         self.root.set('prochain-id', str(n + 1))
+
+    def _pose_rangs(self):
+        """Chaque mesure garde son rang dans la partition lue (attribut « lu ») : une mesure ajoutée n'en a pas, une
+        mesure retirée emporte le sien. Le repérage (doute.py) relie ainsi les mesures corrigées à celles des lecteurs
+        et à leur place sur le scan, même après un ajout ou un retrait. Une fois par fichier (avant le premier ajout ou
+        retrait d'un fichier fait plus tôt, les rangs sont encore ceux de la lecture)."""
+        if self.root.get('rangs') == '1':
+            return
+        for part in self.root.findall('part'):
+            for mi, m in enumerate(part.findall('measure')):
+                m.set('lu', str(mi))
+        self.root.set('rangs', '1')
 
     def _nouvel_id(self):
         n = int(self.root.get('prochain-id', '100000'))
@@ -166,10 +179,36 @@ class Edition:
         for f in sorted(self.histo.glob('*.musicxml'))[:-200]:
             f.unlink()
 
+    @property
+    def retablir(self):
+        """Étapes annulées, qu'on peut rétablir (la dernière annulée en dernier)."""
+        return self.histo / 'retablir'
+
+    def _restaure(self):
+        """Revient à l'étape précédente ; renvoie False s'il n'y en a pas (le fichier courant ne bouge pas)."""
+        etapes = sorted(self.histo.glob('*.musicxml')) if self.histo.exists() else []
+        if not etapes:
+            return False
+        shutil.move(etapes[-1], self.fichier)
+        return True
+
     def annule(self):
+        """Annule la dernière correction ; elle se rétablit ensuite par retablit()."""
         etapes = sorted(self.histo.glob('*.musicxml')) if self.histo.exists() else []
         if not etapes:
             raise ErreurEdition('Rien à annuler.')
+        self.retablir.mkdir(parents=True, exist_ok=True)
+        n = len(list(self.retablir.glob('*.musicxml')))
+        shutil.copy(self.fichier, self.retablir / f'{n:04d}.musicxml')
+        self._restaure()
+        return self.charge()
+
+    def retablit(self):
+        """Refait la dernière correction annulée (l'annulation elle-même s'annule ensuite)."""
+        etapes = sorted(self.retablir.glob('*.musicxml')) if self.retablir.exists() else []
+        if not etapes:
+            raise ErreurEdition('Rien à rétablir.')
+        self._sauve_histo()
         shutil.move(etapes[-1], self.fichier)
         return self.charge()
 
@@ -249,7 +288,12 @@ class Edition:
         nom = TYPES_FR.get(d['type'] or '', d['type'] or '?') + (' pointée' if d['points'] == 1 else
                                                                   ' double pointée' if d['points'] == 2 else '')
         if d['nolet']:
-            nom += ' (n-olet)'
+            tm = el.find('time-modification')
+            a, b = tm.findtext('actual-notes'), tm.findtext('normal-notes')
+            d['nolet'] = [int(a or 3), int(b or 2)]
+            # en mots de choriste : « 3 dans le temps de 2 », le triolet seulement nommé
+            nom += ' (triolet)' if d['nolet'] == [3, 2] else f" ({a} dans le temps de {b})"
+
         if d['silence']:
             d['texte'] = f'Silence : {nom.replace("ronde", "pause").replace("blanche", "demi-pause")}'
         else:
@@ -289,7 +333,8 @@ class Edition:
                 'niveaux': list(doute.niveaux_de(ctx)),
                 'portees_par_partie': portees_par_partie, 'attributs': self.attributs(),
                 'comptes': comptes, 'justes': sorted(f'{a}-{b}' for a, b in ctx.justes),
-                'annulable': self.histo.exists() and any(self.histo.glob('*.musicxml'))}
+                'annulable': self.histo.exists() and any(self.histo.glob('*.musicxml')),
+                'retablissable': self.retablir.exists() and any(self.retablir.glob('*.musicxml'))}
 
     def attributs(self):
         """Armure et chiffrage en vigueur à chaque mesure : [[[dièses (négatif : bémols), temps, unité], ...] par partie]
@@ -403,9 +448,13 @@ class Edition:
                 self._ajoute_a('vues', f'{pi}-{mi}')
             res = getattr(self, 'op_' + op)(ident, **kw)
         except Exception:
-            self.annule()
+            # la partition revient telle qu'avant, et ce qu'on avait annulé se rétablit encore
+            self._restaure()
+            self.charge()
             raise
         self._ecrit()
+        # une nouvelle correction après une annulation : ce qu'on avait annulé ne se rétablit plus
+        shutil.rmtree(self.retablir, ignore_errors=True)
         return res
 
     def _garde_retours(self, m):
@@ -1154,6 +1203,70 @@ class Edition:
         self._repare_poutres(m)
         return voix
 
+    @staticmethod
+    def _tuplet(notes, typ):
+        return any(t.get('type') == typ for n in notes for t in n.findall('notations/tuplet'))
+
+    def op_nolet(self, ident, n=3, dans=2):
+        """Ces n notes (celle-ci et les suivantes de sa voix, dans la mesure ; un accord compte pour une) se chantent
+        dans le temps de « dans » notes de leur figure : le triolet (n = 3, dans = 2) met trois croches dans un temps.
+        Sur une note déjà groupée, le groupe se défait. Les durées suivent (la suite de la voix avance ou recule) ;
+        renvoie le nombre de notes du groupe."""
+        pi, mi, part, m, el = self._trouve(ident)
+        n, dans = int(n), int(dans)
+        voix_m, _ = self._voix_mesure(m)
+        evs = [e for e in sorted(voix_m[el.findtext('voice') or '1'], key=lambda e: e[0])
+               if e[2][0].find('grace') is None]
+        k = next((i for i, e in enumerate(evs) if any(x is el for x in e[2])), None)
+        if k is None:
+            raise ErreurEdition('Une petite note (appoggiature) ne se groupe pas.')
+        groupee = lambda e: e[2][0].find('time-modification') is not None  # noqa: E731
+        if groupee(evs[k]):
+            # le groupe de la note : de son début (crochet ouvert) à sa fin (crochet fermé), sans sortir des notes groupées
+            a = k
+            while a > 0 and groupee(evs[a - 1]) and not self._tuplet(evs[a][2], 'start'):
+                a -= 1
+            b = k
+            while b + 1 < len(evs) and groupee(evs[b + 1]) and not self._tuplet(evs[b][2], 'stop'):
+                b += 1
+            groupe = evs[a:b + 1]
+            for e in groupe:
+                for x in e[2]:
+                    for tm in x.findall('time-modification'):
+                        x.remove(tm)
+                    for nt in x.findall('notations'):
+                        for t in nt.findall('tuplet'):
+                            nt.remove(t)
+                        if not len(nt):
+                            x.remove(nt)
+        else:
+            if not (2 <= n <= 12 and 1 <= dans <= 16 and n != dans):
+                raise ErreurEdition(f'Groupe impossible : {n} notes dans le temps de {dans}.')
+            groupe = evs[k:k + n]
+            if len(groupe) < n:
+                raise ErreurEdition(f'Il faut {n} notes à la suite dans la mesure, celle-ci comprise : il en manque '
+                                    f'{n - len(groupe)}. Ajoute-les d\'abord.')
+            if any(groupee(e) for e in groupe):
+                raise ErreurEdition('Une de ces notes est déjà dans un groupe : défais-le d\'abord.')
+            if any(x.find('type') is None for e in groupe for x in e[2]):
+                raise ErreurEdition('Choisis d\'abord la figure de chaque note (croche, noire…).')
+            for e in groupe:
+                for x in e[2]:
+                    tm = ET.Element('time-modification')
+                    ET.SubElement(tm, 'actual-notes').text = str(n)
+                    ET.SubElement(tm, 'normal-notes').text = str(dans)
+                    x.insert(self._place(x, 'time-modification'), tm)
+            for e, typ in ((groupe[0], 'start'), (groupe[-1], 'stop')):
+                x = e[2][0]
+                nt = x.find('notations')
+                if nt is None:
+                    nt = ET.Element('notations')
+                    x.insert(self._place(x, 'notations'), nt)
+                ET.SubElement(nt, 'tuplet', type=typ, bracket='yes')
+        for e in groupe:
+            self._modifie_duree(pi, part, m, e[2], self._ql(e[2][0]))
+        return len(groupe)
+
     # --- mesures entières, portées entières -----------------------------------------------------------------
     def _renumerote(self, rang, pas):
         """Après l'ajout (pas = 1 : la nouvelle mesure a ce rang) ou le retrait (pas = -1) de la mesure de ce rang :
@@ -1185,6 +1298,7 @@ class Edition:
         les portées. Renvoie l'identifiant de la nouvelle mesure de cette portée."""
         if ou not in ('apres', 'avant'):
             raise ErreurEdition(f'Place inconnue pour la nouvelle mesure : {ou}')
+        self._pose_rangs()
         pi, mi, _, _ = self._mesure(ident)
         rang = mi + (1 if ou == 'apres' else 0)
         for part in self.root.findall('part'):
@@ -1222,6 +1336,7 @@ class Edition:
     def op_supprime_mesure(self, ident):
         """Retire la mesure de toutes les portées (mesure lue en trop). Les attributs qu'elle porte (clé, armure,
         chiffrage) passent à la suivante ; les paroles de ses notes sont perdues."""
+        self._pose_rangs()
         pi, mi, _, _ = self._mesure(ident)
         parts = self.root.findall('part')
         if len(parts[0].findall('measure')) <= 1:

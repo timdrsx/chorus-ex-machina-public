@@ -136,16 +136,19 @@ async function vueAccueil() {
   depot.ondragleave = () => depot.classList.remove('survol');
   depot.ondrop = e => { e.preventDefault(); depot.classList.remove('survol'); e.dataTransfer.files[0] && envoie(e.dataTransfer.files[0]); };
   $('#ouvrir').onchange = e => e.target.files[0] && envoie(e.target.files[0], '/api/projets/ouvrir');
-  api.get('/api/place').then(r => { if (r.total) $('#place').textContent = `Partitions gardées : ${mo(r.total)}`; }).catch(() => {});
+  // la page a pu changer pendant l'attente (alerte d'un scan déposé tout de suite) : on n'écrit que dans ses éléments
+  const place = $('#place'), boite = $('#liste');
+  api.get('/api/place').then(r => { if (r.total && place.isConnected) place.textContent = `Partitions gardées : ${mo(r.total)}`; }).catch(() => {});
   let liste;
-  try { liste = await api.get('/api/projets'); } catch (e) { $('#liste').innerHTML = blocErreur(e.message); return; }
+  try { liste = await api.get('/api/projets'); } catch (e) { if (boite.isConnected) boite.innerHTML = blocErreur(e.message); return; }
+  if (!boite.isConnected) return;
   // les parties (Kyrie, Gloria… d'une messe) viennent juste sous leur partition, dans l'ordre
   const ids = new Set(liste.map(p => p.id));
   const enfants = {};
   liste.filter(p => p.parent && ids.has(p.parent)).forEach(p => (enfants[p.parent] ||= []).push(p));
   Object.values(enfants).forEach(l => l.sort((a, b) => a.id.localeCompare(b.id, 'fr', { numeric: true })));
   const ordre = liste.filter(p => !p.parent || !ids.has(p.parent)).flatMap(p => [p, ...(enfants[p.id] || [])]);
-  $('#liste').innerHTML = ordre.length ? ordre.map(p => `
+  boite.innerHTML = ordre.length ? ordre.map(p => `
     <a href="#/p/${p.id}/${p.statut === 'pret' ? 2 : 1}" class="${p.parent && ids.has(p.parent) ? 'partie' : ''}"><span>${esc(p.titre)} ${p.parent ? '' : `<span class="petit doux">${esc(p.fichier)}</span>`}</span>
     <span class="petit doux">${p.parent ? '' : esc(p.cree)} ${p.statut === 'erreur' ? '<span class="pastille attention">illisible</span>' : ''}</span></a>`).join('')
     : '<p class="doux">Aucune pour l\'instant.</p>';
@@ -587,6 +590,7 @@ async function vueCorrection() {
       <button class="mini principal" id="ed-ajoute" title="Ajouter une note après la note choisie (N) ; avant : I ; dans l'accord : Maj+N">＋ Ajouter une note <kbd>N</kbd></button>
       <button class="mini" id="ed-supprime" title="Supprimer la note choisie (Suppr)">✕ Supprimer</button>
       <button class="mini" id="ed-annule" title="Annuler la dernière correction (Ctrl+Z)">↶ Annuler</button>
+      <button class="mini" id="ed-retablit" title="Refaire ce qu'on vient d'annuler (Ctrl+Y ou Ctrl+Maj+Z)">↷ Rétablir</button>
       <button class="mini" id="ed-paroles" title="Corriger les paroles d'un passage, tous ses couplets, et les copier vers d'autres voix (P)">✎ Paroles…</button>
       <details class="at-aide"><summary>Raccourcis</summary><div class="at-aide-corps">
         <p><b>Choisir</b> : clique une note (ou tout près). <kbd>←</kbd> <kbd>→</kbd> note voisine.</p>
@@ -594,7 +598,8 @@ async function vueCorrection() {
         <p><b>Durée</b> : <kbd>7</kbd> ronde (4 temps), <kbd>6</kbd> blanche (2), <kbd>5</kbd> noire (1), <kbd>4</kbd> croche (½), <kbd>3</kbd> double croche (¼), <kbd>.</kbd> pointée.</p>
         <p><b>Note tenue pendant les suivantes</b> (lue avant elles au lieu d'en même temps) : <kbd>V</kbd>.</p>
         <p><b>Ajouter</b> : <kbd>N</kbd> après, <kbd>I</kbd> avant, <kbd>Maj</kbd>+<kbd>N</kbd> dans l'accord. La nouvelle note reprend la hauteur et la durée : change-les ensuite.</p>
-        <p><b>Retirer</b> : <kbd>Suppr</kbd> ; <kbd>0</kbd> note ↔ silence ; <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule.</p>
+        <p><b>Retirer</b> : <kbd>Suppr</kbd> ; <kbd>0</kbd> note ↔ silence ; <kbd>Ctrl</kbd>+<kbd>Z</kbd> annule, <kbd>Ctrl</kbd>+<kbd>Y</kbd> rétablit.</p>
+        <p><b>Notes serrées dans un temps</b> (trois croches qui font un temps : triolet) : choisis la première, puis <kbd>T</kbd>.</p>
         <p><b>Autres</b> : <kbd>+</kbd> liaison, <kbd>L</kbd> paroles de la note, <kbd>P</kbd> paroles du passage, <kbd>Espace</kbd> écouter d'ici, <kbd>D</kbd> mesure douteuse suivante, <kbd>J</kbd> juste, <kbd>M</kbd> écouter la mesure, <kbd>Échap</kbd> désélectionner.</p>
       </div></details>
       <span class="espace"></span>
@@ -645,6 +650,7 @@ async function vueCorrection() {
   $('#ed-ajoute').onclick = () => ajouteNote('apres');
   $('#ed-supprime').onclick = () => supprimeNote();
   $('#ed-annule').onclick = annule;
+  $('#ed-retablit').onclick = retablit;
   $('#corrige').onchange = async e => {
     const f = e.target.files[0]; if (!f) return;
     try { await api.fichier(`/api/projets/${P.id}/corrige`, f); } catch (err) { e.target.value = ''; return toast(err.message, true); }
@@ -661,7 +667,8 @@ async function vueCorrection() {
   catch (e) { $('#v-lu').innerHTML = blocErreur(e.message, e.detail); return; }
   if (ed.seuil == null || !(ed.index.niveaux || [ed.seuil]).includes(ed.seuil)) ed.seuil = ed.index.seuil;
   // place de chaque mesure sur les pages du scan (extrait montré à côté de la mesure choisie)
-  if (pages) api.get(`/api/projets/${P.id}/edition/places`).then(r => { ed.places = r; panneauDoute(); }).catch(() => {});
+  ed.pages = pages; ed.nbPlaces = null;
+  majPlaces();
   // portées non chantées (accompagnement) : masquées, sauf si on demande à les voir ; seulement quand les
   // parties du fichier lu correspondent une à une aux portées de la structure
   ed.cachees = ed.index.portees.length === P.structure.length
@@ -679,7 +686,20 @@ async function vueCorrection() {
   document.onkeydown = raccourcis;
 }
 
+// place de chaque mesure sur les pages du scan : redemandée quand une mesure est ajoutée ou retirée (ou que
+// l'annulation la remet), le moteur relie alors les mesures suivantes à leur place d'origine sur le scan
+function majPlaces() {
+  const n = ed.index?.attributs?.[0]?.length ?? null;
+  if (!ed.pages || n === ed.nbPlaces) return;
+  ed.nbPlaces = n;
+  const id = etat.id;
+  api.get(`/api/projets/${id}/edition/places`).then(r => { if (etat.id === id) { ed.places = r; panneauDoute(); } }).catch(() => {});
+}
+
 function indexe() {
+  majPlaces();
+  if ($('#ed-annule')) $('#ed-annule').disabled = !ed.index.annulable;
+  if ($('#ed-retablit')) $('#ed-retablit').disabled = !ed.index.retablissable;
   ed.infos = {};
   ed.ordre = {};
   ed.index.portees.forEach((l, pi) => l.forEach((x, k) => { ed.infos[x.id] = x; ed.ordre[x.id] = [pi, k]; }));
@@ -818,7 +838,11 @@ function comptes(pi, mi) {
     .map(([voix, fin]) => ({ voix, fin, attendu: att, ecart: Math.round((fin - att) * 1000) / 1000 }));
 }
 
-const temps = q => `${String(+q.toFixed(3)).replace('.', ',')} temps`;
+// « 1,5 temps » ; notes serrées (triolet) : « 1/3 temps » plutôt que « 0,333 temps »
+const temps = q => {
+  const d = [3, 6, 5, 12, 9].find(d => Math.abs(q * d - Math.round(q * d)) < 1e-6 && Math.abs(q * 8 - Math.round(q * 8)) > 1e-6);
+  return d ? `${Math.round(q * d)}/${d} temps` : `${String(+q.toFixed(3)).replace('.', ',')} temps`;
+};
 
 // « ✓ 4 temps » ou « 3 temps : il en manque 1 » pour chaque voix de la partie
 function compteHtml(pi, mi) {
@@ -1039,10 +1063,12 @@ const ALTERATIONS = { '-2': '𝄫', '-1': '♭', 0: '', 1: '♯', 2: '𝄪' };
 // « noire (1 temps) », « blanche pointée (3 temps) »
 function nomDuree(x) {
   const f = FIGURES.find(f => f[0] === x.type);
-  if (!f) return x.nolet ? 'durée de n-olet' : 'durée inconnue';
-  const q = f[4] * (x.points === 1 ? 1.5 : x.points === 2 ? 1.75 : 1);
+  if (!f) return x.nolet ? 'note serrée' : 'durée inconnue';
+  // notes serrées : 3 croches dans le temps de 2 font chacune 1/3 de temps
+  const [na, nn] = Array.isArray(x.nolet) ? x.nolet : x.nolet ? [3, 2] : [1, 1];
+  const q = f[4] * (x.points === 1 ? 1.5 : x.points === 2 ? 1.75 : 1) * nn / na;
   const nom = x.silence ? f[2].replace('ronde', 'pause').replace('blanche', 'demi-pause') : f[2];
-  return `${nom}${x.points === 1 ? ' pointée' : x.points === 2 ? ' double pointée' : ''}${x.nolet ? ' de triolet' : ''} (${temps(q)})`;
+  return `${nom}${x.points === 1 ? ' pointée' : x.points === 2 ? ' double pointée' : ''}${!x.nolet ? '' : na === 3 && nn === 2 ? ' de triolet' : `, ${na} dans le temps de ${nn}`} (${temps(q)})`;
 }
 
 // texte d'une note pour un choriste : « Ré5 · noire (1 temps) », « Silence · demi-pause (2 temps) »
@@ -1088,6 +1114,7 @@ function palette() {
       <span class="espace"></span>
       <button class="mini" id="p-ecoute" title="Écouter à partir d'ici (Espace)">▶ d'ici</button>
       <button class="mini" id="p-annule" ${ed.index.annulable ? '' : 'disabled'} title="Annuler la dernière correction (Ctrl+Z)">↶ Annuler</button>
+      <button class="mini" id="p-retablit" ${ed.index.retablissable ? '' : 'disabled'} title="Refaire ce qu'on vient d'annuler (Ctrl+Y)">↷ Rétablir</button>
       <button class="mini" id="p-ferme" title="Fermer (Échap)">✕</button></div>
     ${x && x.cache ? '<p class="pal-cache petit">Ce silence est <b>caché</b> sur la partition lue (montré en gris ici) : s\'il n\'est pas sur le scan, supprime-le.</p>' : ''}
     <div class="groupe pal-ajout"><span>Notes</span>
@@ -1106,7 +1133,10 @@ function palette() {
         <span class="doux petit">ou glisse la note vers le haut ou le bas</span></div>`}
       <div class="groupe"><span>Durée</span>
         ${FIGURES.slice(0, 5).map(([t, s, nom, k, q]) => `<button data-op="duree" data-type="${t}" class="${x.type === t ? 'actif' : ''}" title="${nom}, ${temps(q)} (touche ${k})">${s} <small>${nom === 'double croche' ? '¼' : temps(q).replace(' temps', '')}</small></button>`).join('')}
-        <button data-op="duree" data-points="${x.points ? 0 : 1}" class="${x.points ? 'actif' : ''}" title="Pointée : une fois et demie plus longue (.)">· pointée</button></div>
+        <button data-op="duree" data-points="${x.points ? 0 : 1}" class="${x.points ? 'actif' : ''}" title="Pointée : une fois et demie plus longue (.)">· pointée</button>
+        ${x.nolet ? `<button id="p-nolet" class="actif" title="Ces notes ne sont plus serrées : chacune reprend sa durée normale (T)">✕ défaire le triolet <kbd>T</kbd></button>`
+          : `<button id="p-nolet" title="Cette note et les 2 suivantes se chantent dans le temps de 2 : trois croches font un temps, trois noires font deux temps (le « 3 » écrit au-dessus des notes sur la partition) (T)">3 notes dans le temps de 2 <kbd>T</kbd></button>
+        <select id="p-nolet-n" title="Autres groupes de notes serrées"><option value="">autre…</option><option value="2|3">2 notes dans le temps de 3</option><option value="5|4">5 notes dans le temps de 4</option><option value="6|4">6 notes dans le temps de 4</option></select>`}</div>
       ${x.silence ? '' : `<div class="groupe pal-paroles"><span>Paroles</span>
         <select id="p-couplet" title="Couplet">${couplets.map(c => `<option value="${c}" ${c === ed.couplet ? 'selected' : ''}>couplet ${c}</option>`).join('')}<option value="+">+ couplet</option></select>
         <input type="text" id="p-texte" value="${esc(x.paroles[ed.couplet] || '')}" placeholder="syllabe (« glo- » si le mot continue)" size="22">
@@ -1149,6 +1179,9 @@ function palette() {
   const mid = `m${pi}-${mi}`;
   $('#p-ferme').onclick = () => { envoieHauteur(); ed.sel = null; ed.mesure = null; marque(); palette(); panneauDoute(); barreDoutes(); };
   $('#p-annule').onclick = annule;
+  $('#p-retablit').onclick = retablit;
+  if ($('#p-nolet')) $('#p-nolet').onclick = () => nolet();
+  if ($('#p-nolet-n')) $('#p-nolet-n').onchange = e => { const [n, dans] = e.target.value.split('|').map(Number); if (n) nolet(n, dans); };
   $('#p-ecoute').onclick = () => ecouteDepuis(ed.sel);
   $('#p-mes-avant').onclick = () => opereMesure('mesure', mid, { ou: 'avant' }, 'Mesure vide ajoutée avant : remplis-la avec ＋ ou en copiant une voix.');
   $('#p-mes-apres').onclick = () => opereMesure('mesure', mid, { ou: 'apres' }, 'Mesure vide ajoutée après : remplis-la avec ＋ ou en copiant une voix.');
@@ -1186,6 +1219,16 @@ function palette() {
     };
     $('#p-bloc-ouvre').onclick = () => ouvrePassage(ed.sel);
   }
+}
+
+// notes serrées dans un temps (triolet : 3 notes dans le temps de 2) à partir de la note choisie ; sur une note déjà
+// serrée, le groupe se défait
+async function nolet(n = 3, dans = 2) {
+  const x = ed.sel && ed.infos[ed.sel];
+  if (!x) return toast('Clique d\'abord la première note du groupe.');
+  const defait = !!x.nolet;
+  if (await opere('nolet', ed.sel, defait ? {} : { n, dans }))
+    toast(defait ? 'Les notes reprennent leur durée normale.' : `${n} notes dans le temps de ${dans} : vérifie le compte des temps.`);
 }
 
 // la note choisie est tenue pendant les suivantes : elle passe à part (voix de la portée qui ne chante pas ici, ou
@@ -1504,7 +1547,20 @@ async function annule() {
     if (ed.sel && !ed.infos[ed.sel]) ed.sel = null;
     // panneau des paroles : il montre les paroles revenues (sauf un texte tapé et pas encore posé)
     if (ed.passage && !ed.passage.modifie) remplitPassage();
-    toast('Dernière correction annulée');
+    toast('Dernière correction annulée (Ctrl+Y la rétablit)');
+  } catch (e) { toast(e.message, true); }
+  await apresOps();
+}
+
+// refait la dernière correction annulée
+async function retablit() {
+  if (ed.attente) envoieHauteur();
+  try {
+    const r = await enFile(() => api.envoie('POST', `/api/projets/${etat.id}/edition/retablir`, {}));
+    ed.index = r; ed.modifie = true; indexe();
+    if (ed.sel && !ed.infos[ed.sel]) ed.sel = null;
+    if (ed.passage && !ed.passage.modifie) remplitPassage();
+    toast('Correction rétablie');
   } catch (e) { toast(e.message, true); }
   await apresOps();
 }
@@ -1807,7 +1863,8 @@ function raccourcis(e) {
   const fig = { 7: 'whole', 6: 'half', 5: 'quarter', 4: 'eighth', 3: '16th', 2: '32nd' };
   const k = e.key;
   let fait = true;
-  if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') annule();
+  if ((e.ctrlKey || e.metaKey) && (k.toLowerCase() === 'y' || (k.toLowerCase() === 'z' && e.shiftKey))) retablit();
+  else if ((e.ctrlKey || e.metaKey) && k.toLowerCase() === 'z') annule();
   else if (k.toLowerCase() === 'p' && !e.ctrlKey && !e.metaKey && !e.altKey) ouvrePassage(ed.sel);
   // mesures douteuses : D suivante, Maj+D précédente, J juste, M écouter la mesure
   else if (k.toLowerCase() === 'd' && !e.ctrlKey && !e.metaKey && !e.altKey) allerDoute(e.shiftKey ? -1 : 1);
@@ -1818,6 +1875,7 @@ function raccourcis(e) {
   else if (k.toLowerCase() === 'n' && !e.ctrlKey && !e.metaKey && !e.altKey) ajouteNote(e.shiftKey ? 'accord' : 'apres');
   else if (k.toLowerCase() === 'i' && !e.ctrlKey && !e.metaKey && !e.altKey) ajouteNote('avant');
   else if (k.toLowerCase() === 'v' && !e.ctrlKey && !e.metaKey && !e.altKey && x && !x.silence) tenue();
+  else if (k.toLowerCase() === 't' && !e.ctrlKey && !e.metaKey && !e.altKey && x) nolet();
   else if (!x) fait = false;
   else if (k === 'ArrowUp' || k === 'ArrowDown') { const s = k === 'ArrowUp' ? 1 : -1; e.ctrlKey ? hauteurDifferee(0, s) : hauteurDifferee(s); }
   else if (k === 'ArrowLeft' || k === 'ArrowRight') voisine(k === 'ArrowRight' ? 1 : -1);

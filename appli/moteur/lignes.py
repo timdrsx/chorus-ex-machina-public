@@ -562,7 +562,9 @@ def musicxml_controle(partition, lignes, chemin):
                     n.duration.quarterLength = f - s
                     m.insert(s - d0, n)
                 j += 1
-            if me['duree'] != F(4 * me['ts'][0], me['ts'][1]) and mi == 0:
+            # levée : la première mesure plus courte que le chiffrage commence plus loin ; plus longue (triolet lu
+            # sans son « 3 » sur un scan), elle ne reçoit pas de marge négative (music21 refuse alors d'écrire)
+            if me['duree'] < F(4 * me['ts'][0], me['ts'][1]) and mi == 0:
                 m.paddingLeft = float(F(4 * me['ts'][0], me['ts'][1]) - me['duree'])
             part.append(m)
         sc.insert(0, part)

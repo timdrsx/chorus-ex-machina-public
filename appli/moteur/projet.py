@@ -418,6 +418,12 @@ class Projet:
         self.sauve()
         return E
 
+    def retablit_edition(self):
+        E = self._contexte_doute(edition.Edition(self.dir)).retablit()
+        self.etat['a_relire'] = True
+        self.sauve()
+        return E
+
     def relire_si_besoin(self):
         if self.etat.get('a_relire') and (self.dir / 'edition.musicxml').exists():
             self.lire(corrige=self.dir / 'edition.musicxml')

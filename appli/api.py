@@ -466,6 +466,14 @@ def edition_annule(ident):
         raise Erreur(400, str(e))
 
 
+def edition_retablit(ident):
+    P = charge(ident)
+    try:
+        return en_json(P.retablit_edition().index())
+    except edition.ErreurEdition as e:
+        raise Erreur(400, str(e))
+
+
 def relire(ident):
     P = relit_si_besoin(charge_lu(ident))
     return en_json(P.resume())
@@ -872,6 +880,7 @@ ROUTES = [
     ('GET', rf'/api/projets/{_ID}/edition/places', edition_places, None),
     ('POST', rf'/api/projets/{_ID}/edition', edition_op, 'objet'),
     ('POST', rf'/api/projets/{_ID}/edition/annuler', edition_annule, None),
+    ('POST', rf'/api/projets/{_ID}/edition/retablir', edition_retablit, None),
     ('POST', rf'/api/projets/{_ID}/relire', relire, None),
     ('PUT', rf'/api/projets/{_ID}/reglages', reglages, 'objet'),
     ('GET', rf'/api/projets/{_ID}/controle\.musicxml', controle, None),

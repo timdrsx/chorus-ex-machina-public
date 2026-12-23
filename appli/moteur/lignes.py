@@ -18,6 +18,7 @@ from collections import defaultdict
 from fractions import Fraction as F
 
 from . import cession, fredonne
+from .etiquettes import pupitre
 
 CLAVIERS = ('piano', 'orgue', 'organ', 'keyboard', 'clavier', 'harp', 'harpe', 'guitar', 'guitare', 'accomp')
 # instruments (noms entiers ou abréviations d'étiquette : « Tromp. », « Vl. 1 », « Fl. ») : jamais chantés ; « alto »
@@ -172,6 +173,90 @@ def _choix_un_pupitre(n, voix, par_voix, actives):
     return [None if not ps else (ps[round(j * (len(ps) - 1) / (n - 1))] if n > 1 else ps[0]) for j in range(n)]
 
 
+COMBLEMENT_MAX = 2  # au-delà, ce n'est plus un mélisme mais un texte propre (voix divisée, réponse)
+
+
+def _sans_comblement(notes, couplet):
+    """Notes où le mélisme d'un couplet k n'est plus comblé par une syllabe du couplet 1 (_couplet) : une note sans
+    syllabe de k, entre une syllabe de k de sa mesure et une autre de la même mesure ou de la suivante, prolonge k. Un
+    refrain, écrit sur le couplet 1 seul, n'a pas de syllabe de k après lui et garde ses paroles ; de même plus de
+    COMBLEMENT_MAX syllabes de suite (« dans la joie » d'une voix divisée, écrit sur la deuxième ligne), et une note qui
+    suit un silence de sa voix (elle ne prolonge rien)."""
+    finit = {(x['voix'], x['t'] + x['dur']) for x in notes}
+    def voulu(x):
+        return x['passage'] if couplet == 'auto' else int(couplet)
+    par = defaultdict(lambda: defaultdict(list))  # couplet -> mesure -> instants
+    au = defaultdict(list)
+    for x in notes:
+        au[x['t']].append(x)
+        for k in x['paroles']:
+            par[k][x['mesure']].append(x['t'])
+    trous = {}  # instant d'une syllabe d'un autre couplet, sans syllabe de k -> longueur de sa suite
+    suite = []
+    for t in sorted({x['t'] for x in notes if x['paroles']}):
+        if any(voulu(x) in x['paroles'] for x in au[t]):
+            suite = []
+        else:
+            suite.append(t)
+            trous.update(dict.fromkeys(suite, len(suite)))
+    out = []
+    for x in notes:
+        k = voulu(x)
+        if x['paroles'] and k in par and (x['voix'], x['t']) in finit \
+                and trous.get(x['t'], COMBLEMENT_MAX + 1) <= COMBLEMENT_MAX:
+            ici = par[k].get(x['mesure'], [])
+            if any(t < x['t'] for t in ici) and (any(t > x['t'] for t in ici) or par[k].get(x['mesure'] + 1)):
+                x = dict(x, paroles={})
+        out.append(x)
+    return out
+
+
+def _rattrape(line, emprunt, avec, couplet):
+    """Paroles reprises d'une autre portée de même rythme (_meme_rythme) : ses syllabes tombées pendant une note tenue
+    de cette voix. Elles vont à l'attaque suivante si elle n'a pas de syllabe (« Lord is » sur une blanche pointée et
+    une noire) ; sinon, la fin d'un mot est chantée en répétant la note tenue. avec : mesures aux paroles propres, où
+    seules les notes d'après la dernière syllabe, juste avant une mesure reprise, sont complétées."""
+    syl = {}
+    for x in emprunt:
+        ly = _couplet(x['paroles'], x['passage'], couplet)
+        if ly:
+            syl.setdefault(x['t'], (ly, x['mesure']))
+    derniere = {e['mesure']: e['t'] for e in line if e.get('texte') and e['mesure'] in avec}
+
+    def reprise(t, mesure, ly):
+        if mesure not in avec:
+            return True
+        # (la fin d'un mot dont le début n'est pas chanté ici ne se reprend pas)
+        return mesure + 1 not in avec and derniere.get(mesure, t) < t and ly['syl'] in ('begin', 'single')
+    out = []
+    for i, e in enumerate(line):
+        if e['pitch'] is None or e.get('fredonne'):
+            out.append(e)
+            continue
+        if not e.get('texte') and e['t'] in syl and e['mesure'] in avec \
+                and reprise(e['t'], e['mesure'], syl[e['t']][0]):
+            ly = syl[e['t']][0]
+            e = dict({k: v for k, v in e.items() if k != 'slur'}, texte=ly['texte'], syl=ly['syl'])
+        out.append(e)
+        perdues = [(t, syl[t][0]) for t in sorted(syl) if e['t'] < t < e['t'] + e['dur']
+                   and reprise(t, syl[t][1], syl[t][0])]
+        if not perdues or not out[-1].get('texte') and not out[-1].get('slur'):
+            continue
+        suiv = line[i + 1] if i + 1 < len(line) else None
+        if len(perdues) == 1 and suiv and suiv['pitch'] is not None and not suiv.get('texte') \
+                and suiv['t'] not in syl and not suiv.get('fredonne'):
+            ly = perdues[0][1]
+            line[i + 1] = dict({k: v for k, v in suiv.items() if k != 'slur'}, texte=ly['texte'], syl=ly['syl'])
+            continue
+        for t, ly in perdues:
+            if ly['syl'] in ('middle', 'end') and e['mesure'] not in avec:
+                fin = out[-1]['t'] + out[-1]['dur']
+                out[-1] = dict(out[-1], dur=t - out[-1]['t'])
+                out.append({'t': t, 'dur': fin - t, 'pitch': e['pitch'], 'po': e.get('po'), 'mesure': e['mesure'],
+                            'texte': ly['texte'], 'syl': ly['syl']})
+    return out
+
+
 def construit(portee, divisions, couplet='auto', emprunt=None):
     """Lignes d'une portée. divisions : nombre de divisions de chaque pupitre, de haut en bas.
 
@@ -179,11 +264,13 @@ def construit(portee, divisions, couplet='auto', emprunt=None):
     """
     if isinstance(divisions, int):
         divisions = [divisions]
+    portee = dict(portee, notes=_sans_comblement(portee['notes'], couplet))
     debut = defaultdict(list)
     for x in portee['notes']:
         debut[x['t']].append(x)
     externes = defaultdict(list)
     if emprunt:
+        emprunt = _sans_comblement(emprunt, couplet)
         avec = {x['mesure'] for x in portee['notes'] if x['paroles']}
         for x in emprunt:
             if x['paroles'] and x['mesure'] not in avec:
@@ -200,6 +287,8 @@ def construit(portee, divisions, couplet='auto', emprunt=None):
                           for j in range(d)]
         for j, x in enumerate(choix):
             _ajoute(lignes[j], a, b, x, debut, couplet, externes)
+    if emprunt and _meme_rythme(portee, {'notes': emprunt}):
+        lignes = [_rattrape(x, emprunt, avec, couplet) for x in lignes]
     return lignes
 
 
@@ -212,10 +301,22 @@ def divisions_max(portee, npupitres=1):
     return best if npupitres > 1 else best[0]
 
 
+def _divisions(portee, s):
+    """Divisions d'un pupitre seul sur sa portée ; s'il finit sur une portée resserrée (_resserre), il n'y compte que
+    les notes de son rang."""
+    if s.get('rang') is None:
+        return divisions_max(portee)
+    n0 = s['tutti'][1]
+    avant, apres = (dict(portee, notes=[x for x in portee['notes'] if (x['mesure'] >= n0) == q],
+                         silences=[x for x in portee['silences'] if (x['mesure'] >= n0) == q]) for q in (False, True))
+    return max(divisions_max(avant), divisions_max(apres, 2)[s['rang']])
+
+
 def _serree(nom, cle=''):
     """Pupitres annoncés par le nom d'une portée (« S/A », « Sopranos-Altos », « Hommes »…), ou None."""
     n = re.sub(r'[^a-zàâéèêëîïôöùûüç]', '', nom.lower())
-    sa = re.fullmatch(r'(s|sop\w*|sopr\w*)(a|alt\w*)', n) or n in ('femmes', 'women', 'ladies', 'dames')
+    # (« Sopranos (en fa) » finit par un a sans nommer d'alto : un « a » seul ne suit que le nom du pupitre)
+    sa = re.fullmatch(r'(s|sop\w*)alt\w*|(s|sop|sopr|sopran[oei]?s?)a', n) or n in ('femmes', 'women', 'ladies', 'dames')
     tb = re.fullmatch(r'(t|t[ée]n\w*)(b|bas\w*)', n) or n in ('hommes', 'men', 'messieurs')
     if sa and cle.startswith('F'):
         return ['Ténor', 'Basse']  # nom mal lu : une portée en clé de fa porte les voix d'hommes
@@ -301,6 +402,109 @@ def _tutti(partition, chantees):
     return {i: (j, queue[0]['n']) for i, j in zip(seules, restent)}
 
 
+def _systemes(partition, notes):
+    """Systèmes où sonnent ces notes (à défaut de systèmes connus, leurs mesures)."""
+    sys_ = {m['n']: m['sys'] if m.get('sys') is not None else ('m', m['n']) for m in partition.get('mesures') or []}
+    return {sys_.get(x['mesure'], ('m', x['mesure'])) for x in notes}
+
+
+def _resserre(partition, chantees):
+    """Chœur à quatre portées qui finit sur deux : {portée: (portée qui la porte ensuite, première mesure, rang)}.
+
+    Les portées des altis et des basses ne sont plus dessinées à partir d'un système et jusqu'à la fin, et celles des
+    sopranes et des ténors, qui n'avaient qu'une voix, portent alors des accords ou deux voix : elles sont devenues
+    S/A et T/B. Chaque pupitre continue sur la portée resserrée, au rang 0 (en haut) ou 1 (en bas). Il faut que les
+    deux portées changent ensemble : une seule qui se charge d'accords est un pupitre divisé."""
+    mesures = partition.get('mesures') or []
+    if len(chantees) != 4 or not mesures or any(m.get('sys') is None for m in mesures):
+        return {}
+    portees = partition['portees']
+    a, b, c, d = chantees
+    if [portees[i]['cle'][:1] for i in (a, b, d)] != ['G', 'G', 'F'] or not all(portees[i]['notes'] for i in chantees):
+        return {}
+    dessine = {i: _systemes(partition, portees[i]['notes']) for i in chantees}
+    der = max(k for k, m in enumerate(mesures) if m['sys'] in dessine[b] | dessine[d])
+    queue = mesures[der + 1:]
+    if not queue or not dessine[b] & dessine[d]:
+        return {}
+    n0 = queue[0]['n']
+    for i in (a, c):
+        avant, apres = ([x for x in portees[i]['notes'] if (x['mesure'] >= n0) == q] for q in (False, True))
+        if not avant or not apres or _part_accords({'notes': avant}) > 0.1 or _part_accords({'notes': apres}) <= 0.2:
+            return {}
+    return {a: (a, n0, 0), b: (a, n0, 1), c: (c, n0, 0), d: (c, n0, 1)}
+
+
+def _suites(partition, chantees, serres, relais):
+    """Pupitres écrits tantôt sur leur portée (partition ouverte), tantôt sur une portée serrée : {(portée, rang du
+    pupitre): (portée, rang) du pupitre qu'il continue}. Les deux portent alors le même nom et font une seule piste.
+
+    Seules se rejoignent des portées qui ne chantent jamais dans un même système : un déchant « Soprano » au-dessus
+    d'une portée « S/A » reste une piste à part."""
+    portees = partition['portees']
+    out = {(i, k): (j, k) for i, j in relais.items() for k in range(len(serres.get(j) or [0]))}
+    ou = {s['index']: _systemes(partition, portees[s['index']]['notes']) for s in chantees}
+    ouvertes = defaultdict(list)
+    for s in chantees:
+        if not serres.get(s['index']) and s['index'] not in relais:
+            ouvertes[pupitre(s['nom'])].append(s['index'])
+    pistes = {}  # nom de pupitre -> (portée, rang) de sa piste, et systèmes où elle chante déjà
+    for s in chantees:
+        i = s['index']
+        if not serres.get(i) or i in relais:
+            continue
+        seules = [ouvertes[nom] for nom in serres[i]]
+        if any(len(x) > 1 for x in seules):
+            continue  # « Soprano » écrit sur deux portées : laquelle continue ?
+        cibles = [((x[0], 0), ou[x[0]]) if x else pistes.get(nom) for nom, x in zip(serres[i], seules)]
+        # (la piste a pu déjà être prolongée par une autre portée serrée)
+        cibles = [pistes[nom] if x and nom in pistes and pistes[nom][0] == x[0] else x
+                  for nom, x in zip(serres[i], cibles)]
+        if any(x and x[1] & ou[i] for x in cibles):
+            continue
+        for k, (nom, x) in enumerate(zip(serres[i], cibles)):
+            if x:
+                out[i, k] = x[0]
+            pistes[nom] = (x[0], x[1] | ou[i]) if x else ((i, k), ou[i])
+    return out
+
+
+def _noms_serres(partition, chantees, relais):
+    """{portée: [pupitre du haut, pupitre du bas] ou None} : nom explicite, ou chœur à deux portées (sol puis fa)
+    chargées d'accords."""
+    portees = partition['portees']
+    serres = {s['index']: _serree(s['nom'], portees[s['index']]['cle']) for s in chantees}
+    # étiquette lue à moitié : « B. » sur la portée « T. B. » d'un autre système (deux voix, et ni ténor ni basse seuls)
+    noms = {s['index']: pupitre(s['nom']) for s in chantees}
+    for i, nom in noms.items():
+        j = next((j for j, x in serres.items() if x and nom in x), None)
+        if serres[i] or j is None or any(k != i and noms[k] in serres[j] for k in noms):
+            continue
+        p, q = portees[i], portees[j]
+        if p['cle'] == q['cle'] and _part_accords(p) > 0.2 and not (
+                _systemes(partition, p['notes']) & _systemes(partition, q['notes'])):
+            serres[i] = serres[j]
+    if any(serres.values()):
+        return serres
+    # deux portées chantées, sol puis fa, chargées d'accords ou de deux voix : SATB serré. Elles peuvent être tout le
+    # chœur, ou celui d'une pièce dont d'autres systèmes nomment les quatre pupitres, chacun sur sa portée
+    reste = [i for i in noms if i not in relais]
+    satb = [i for i in reste if noms[i] in ('Soprano', 'Alto', 'Ténor', 'Basse')]
+    if len(satb) == 4 and len({noms[i] for i in satb}) == 4:
+        ou = _systemes(partition, [x for i in satb for x in portees[i]['notes']])
+        reste = [i for i in reste if i not in satb]
+        if any(ou & _systemes(partition, portees[i]['notes']) for i in reste):
+            return serres
+    if len(reste) == 2:
+        a, b = ({'cle': portees[i]['cle'], 'notes': portees[i]['notes'] + [
+            x for k, j in relais.items() if j == i for x in portees[k]['notes']]} for i in reste)
+        if a['cle'].startswith('G') and b['cle'].startswith('F') and all(_part_accords(p) > 0.2 for p in (a, b)):
+            serres[reste[0]], serres[reste[1]] = ['Soprano', 'Alto'], ['Ténor', 'Basse']
+            for k, j in relais.items():
+                serres[k] = serres[j]
+    return serres
+
+
 def _chantee(partition, s):
     """Portée que chante une entrée de structure : la sienne, et, pour un chœur réuni à l'autre (s['tutti'] =
     [portée, mesure n], voir _tutti), celle de l'autre chœur dès la mesure n."""
@@ -312,6 +516,21 @@ def _chantee(partition, s):
     return dict(p, notes=[x for x in p['notes'] if x['mesure'] < n0] + [x for x in q['notes'] if x['mesure'] >= n0],
                 silences=[x for x in p['silences'] if x['mesure'] < n0]
                 + [x for x in q['silences'] if x['mesure'] >= n0])
+
+
+EMPRUNT_MIN = 4  # syllabes à reprendre au moins
+EMPRUNT_RYTHME = 0.6  # part des attaques communes, vue de chacune des deux portées
+
+
+def _meme_rythme(p, q):
+    """Syllabes que la portée p, dans ses mesures sans paroles, peut reprendre de q : celles de ses attaques. 0 si les
+    deux n'y chantent pas au même rythme (vocalise, note tenue ou mélisme de p sous les paroles de q)."""
+    avec = {n['mesure'] for n in p['notes'] if n['paroles'] or n.get('fredonne')}
+    miennes = {n['t'] for n in p['notes'] if n['mesure'] not in avec and not n.get('liee')}
+    mesures = {n['mesure'] for n in p['notes'] if n['mesure'] not in avec}
+    syllabes = {n['t'] for n in q['notes'] if n['paroles'] and n['mesure'] in mesures}
+    c = len(miennes & syllabes)
+    return c if c >= EMPRUNT_MIN and c >= EMPRUNT_RYTHME * max(len(miennes), len(syllabes)) else 0
 
 
 def structure_auto(partition):
@@ -333,11 +552,21 @@ def structure_auto(partition):
             s['chante'] = bool(portees[s['index']]['notes'])
     for i in _accompagnement(portees):
         out[i]['chante'] = False
-    tutti = _tutti(partition, [s['index'] for s in out if s['chante']])
-    if tutti:
+    ch = [s['index'] for s in out if s['chante']]
+    resserre = _resserre(partition, ch)
+    tutti = {} if resserre else _tutti(partition, ch)
+    relais = {}  # portée -> portée du même chœur, dessinée dans les autres systèmes
+    if tutti and not (_systemes(partition, [x for i in tutti for x in portees[i]['notes']])
+                      & _systemes(partition, [x for j, _ in tutti.values() for x in portees[j]['notes']])):
+        # les deux chœurs ne sont jamais dans un même système : c'est un seul chœur, que le lecteur a rangé sur
+        # d'autres portées quand la mise en page a changé
+        relais, tutti = {i: j for i, (j, _) in tutti.items()}, {}
+    if tutti or resserre:
         # chœur réuni à l'autre : ce qu'il chante (notes, paroles, divisions) compte la fin de l'autre chœur
         for i, (j, n0) in tutti.items():
             out[i]['tutti'] = [j, n0]
+        for i, (j, n0, rang) in resserre.items():
+            out[i]['tutti'], out[i]['rang'] = [j, n0], rang
         portees = [_chantee(partition, s) for s in out]
         for s in out:
             p = portees[s['index']]
@@ -345,12 +574,7 @@ def structure_auto(partition):
             s['peu_de_paroles'] = s['paroles'] < 0.2 * (len({n['t'] for n in p['notes']}) or 1)
     chantees = [s for s in out if s['chante']]
     # partition serrée : nom explicite, ou deux portées chantées (sol puis fa) chargées d'accords
-    serres = {s['index']: _serree(s['nom'], portees[s['index']]['cle']) for s in chantees}
-    if not any(serres.values()) and len(chantees) == 2:
-        # deux portées chantées, sol puis fa, chargées d'accords ou de deux voix : SATB serré
-        a, b = (portees[s['index']] for s in chantees)
-        if a['cle'].startswith('G') and b['cle'].startswith('F') and all(_part_accords(p) > 0.2 for p in (a, b)):
-            serres = {chantees[0]['index']: ['Soprano', 'Alto'], chantees[1]['index']: ['Ténor', 'Basse']}
+    serres = {} if resserre else _noms_serres(partition, chantees, relais)
     for s in out:
         p = portees[s['index']]
         noms = serres.get(s['index']) if s['chante'] else None
@@ -359,14 +583,17 @@ def structure_auto(partition):
             s['pupitres'] = [{'nom': n, 'divisions': min(d, 2), 'lignes': noms_lignes(n, min(d, 2))}
                              for n, d in zip(noms, dm)]
         else:
-            d = min(divisions_max(p), 4) if s['chante'] else 1
+            d = min(_divisions(p, s), 4) if s['chante'] else 1
             s['pupitres'] = [{'nom': s['nom'], 'divisions': d, 'lignes': noms_lignes(s['nom'], d)}]
         s['paroles_de'] = None
     # noms de pupitre uniques : une portée « Soprano » (déchant) et une portée « S/A » donneraient deux fois les
     # lignes « Soprano 1 (aigu) »… et l'une écraserait l'autre (les lignes sont rangées par nom)
+    suites = _suites(partition, chantees, serres, relais)
     vus = set()
     for s in out:
-        for pu in s['pupitres'] if s['chante'] else []:
+        for rang, pu in enumerate(s['pupitres'] if s['chante'] else []):
+            if (s['index'], rang) in suites:
+                continue  # continue un autre pupitre : son nom, ci-dessous
             nom, k = pu['nom'], 1
             while nom in vus:
                 k += 1
@@ -374,6 +601,12 @@ def structure_auto(partition):
             if nom != pu['nom']:
                 pu['nom'], pu['lignes'] = nom, noms_lignes(nom, pu['divisions'])
             vus.add(nom)
+    for cible in set(suites.values()):
+        # même piste : même nom et mêmes divisions, le plus grand nombre des deux écritures
+        memes = [out[i]['pupitres'][k] for i, k in [cible] + [x for x, y in suites.items() if y == cible]]
+        n = max(pu['divisions'] for pu in memes)
+        for pu in memes:
+            pu.update(nom=memes[0]['nom'], divisions=n, lignes=noms_lignes(memes[0]['nom'], n))
     # portée chantée sans paroles : elle reprend celles de la portée chantée la plus proche (au-dessus d'abord)
     # portée chantée (presque) sans paroles : elle reprend celles de la portée qui chante en même temps
     # qu'elle, sur les mêmes temps (à égalité, la plus proche, au-dessus d'abord)
@@ -387,6 +620,12 @@ def structure_auto(partition):
                          key=lambda x: (-commun(x), abs(x['index'] - s['index']), x['index'] > s['index']))
             if src:
                 s['paroles_de'] = src[0]['index']
+        elif s['chante']:
+            # paroles propres à un passage seulement (entrée décalée des hommes), le reste écrit sous l'autre portée
+            src = [(c, -abs(x['index'] - s['index']), -x['index']) for x in out if x['chante'] and x is not s
+                   and (c := _meme_rythme(portees[s['index']], portees[x['index']]))]
+            if src:
+                s['paroles_de'] = -max(src)[2]
     for s in out:
         del s['paroles'], s['peu_de_paroles']
     return out
@@ -419,7 +658,8 @@ def _ajoute(line, a, b, x, debut, couplet, externes=None):
     ly = None
     if attaque:
         ly = _couplet(x['paroles'], x['passage'], couplet)
-        if ly is None:
+        tenue = x.get('liee') and prev and prev['pitch'] == x['pitch']
+        if ly is None and not tenue:
             autres = sorted(debut[a], key=lambda y: (y['voix'] != x['voix'], _vid(y['voix'])))
             for y in autres + ([] if fred else (externes or {}).get(a, [])):
                 ly = _couplet(y['paroles'], y['passage'], couplet)
@@ -462,8 +702,46 @@ def _recitations(evts):
     return out
 
 
+def _enchaine(a, b):
+    """Une seule ligne de deux qui ne chantent pas en même temps (systèmes différents)."""
+    out, t = [], F(0)
+    for e in sorted((e for e in a + b if e['pitch'] is not None), key=lambda e: e['t']):
+        if e['t'] < t:  # une note tenue au-delà de son système s'arrête à l'entrée suivante
+            if e['t'] <= out[-1]['t']:
+                continue
+            out[-1]['dur'] = e['t'] - out[-1]['t']
+        elif e['t'] > t:
+            out.append({'t': t, 'dur': e['t'] - t, 'pitch': None})
+        out.append(e)
+        t = e['t'] + e['dur']
+    return out
+
+
+def en_meme_temps(partition, s, autre):
+    """Deux entrées de structure chantent-elles dans un même système ? (sinon elles peuvent porter le même nom : leurs
+    lignes s'enchaînent en une seule piste)"""
+    return bool(_systemes(partition, _chantee(partition, s)['notes'])
+                & _systemes(partition, _chantee(partition, autre)['notes']))
+
+
+def _construit_entree(p, s, structure, divs, couplet, emprunt):
+    """Lignes d'une entrée de structure ; un pupitre qui finit sur une portée resserrée (_resserre) y prend son rang."""
+    if s.get('rang') is None or len(divs) != 1:
+        return construit(p, divs, couplet, emprunt)
+    (j, n0), rang = s['tutti'], s['rang']
+    avant, apres = (dict(p, notes=[x for x in p['notes'] if (x['mesure'] >= n0) == q],
+                         silences=[x for x in p['silences'] if (x['mesure'] >= n0) == q]) for q in (False, True))
+    voisin = next((pupitres_de(x)[0]['divisions'] for x in structure
+                   if x.get('tutti') == s['tutti'] and x.get('rang') == 1 - rang), 1)
+    d2 = [divs[0], voisin] if rang == 0 else [voisin, divs[0]]
+    bas = construit(apres, d2, couplet, emprunt)
+    bas = bas[:d2[0]] if rang == 0 else bas[d2[0]:]
+    return [_enchaine(x, y) for x, y in zip(construit(avant, divs, couplet, emprunt), bas)]
+
+
 def toutes(partition, structure, couplet='auto'):
-    """{nom de ligne: {'portee': i, 'evts': [...]}} pour les portées chantées."""
+    """{nom de ligne: {'portee': i, 'evts': [...]}} pour les portées chantées. Deux portées qui donnent le même nom
+    (partition ouverte puis serrée, voir _suites) font une seule ligne."""
     fin = partition['mesures'][-1]['debut'] + partition['mesures'][-1]['duree']
     out = {}
     for s in structure:
@@ -475,13 +753,16 @@ def toutes(partition, structure, couplet='auto'):
         sd = next((x for x in structure if x['index'] == src), {'index': src}) if src is not None else None
         emprunt = _chantee(partition, sd)['notes'] if src is not None and src != s['index'] else None
         divs = [x['divisions'] for x in pupitres_de(s)]
-        for nom, evts in zip(lignes_de(s), [_recitations(x) for x in construit(p, divs, couplet, emprunt)]):
+        for nom, evts in zip(lignes_de(s), [_recitations(x) for x in _construit_entree(p, s, structure, divs, couplet,
+                                                                                      emprunt)]):
+            if nom in out:
+                evts = _enchaine(out[nom]['evts'], evts)
             if evts and evts[-1]['t'] + evts[-1]['dur'] < fin:
                 evts.append({'t': evts[-1]['t'] + evts[-1]['dur'], 'dur': fin - evts[-1]['t'] - evts[-1]['dur'],
                              'pitch': None})
             if not evts:
                 evts = [{'t': F(0), 'dur': fin, 'pitch': None}]
-            out[nom] = {'portee': s['index'], 'evts': evts}
+            out[nom] = {'portee': out[nom]['portee'] if nom in out else s['index'], 'evts': evts}
     return out
 
 
@@ -562,9 +843,10 @@ def musicxml_controle(partition, lignes, chemin):
                     n.duration.quarterLength = f - s
                     m.insert(s - d0, n)
                 j += 1
-            # levée : la première mesure plus courte que le chiffrage commence plus loin ; plus longue (triolet lu
+            # levée, mesure coupée par une reprise : une mesure plus courte que le chiffrage commence plus loin (sinon
+            # music21 la complète de silences et décale la suite) ; plus longue (triolet lu
             # sans son « 3 » sur un scan), elle ne reçoit pas de marge négative (music21 refuse alors d'écrire)
-            if me['duree'] < F(4 * me['ts'][0], me['ts'][1]) and mi == 0:
+            if me['duree'] < F(4 * me['ts'][0], me['ts'][1]):
                 m.paddingLeft = float(F(4 * me['ts'][0], me['ts'][1]) - me['duree'])
             part.append(m)
         sc.insert(0, part)
@@ -605,12 +887,68 @@ def _lie(x, ns, departs):
                 break
 
 
+QUINTES = 'FCGDAEB'  # lettres dans l'ordre des quintes : la lettre k (à partir de fa = -1) vaut 7 k demi-tons
+NATURELLES = (0, 2, 4, 5, 7, 9, 11)  # demi-tons de do, ré, mi, fa, sol, la, si
+
+
+def orthographe(midi, armure=0, dia=None):
+    """Lettre, altération et octave d'une hauteur. « dia » : degré lu sur la page (7 par octave, do0 = 0), gardé
+    s'il va avec la hauteur ; sinon l'armure décide (la♯ en ré majeur, si♭ en fa majeur) : de trois quintes sous sa
+    tonique majeure à huit au-dessus, donc avec la sensible du mineur (fa♯ en sol mineur)."""
+    if dia is not None:
+        octave, lettre = divmod(dia, 7)
+        alt = midi - 12 * (octave + 1) - NATURELLES[lettre]
+        if abs(alt) <= 2:
+            return 'CDEFGAB'[lettre], alt, octave
+    k = next(k for k in range(armure - 3, armure + 9) if (7 * k - midi) % 12 == 0)
+    alt, rang = divmod(k + 1, 7)
+    lettre = QUINTES[rang]
+    return lettre, alt, (midi - alt - NATURELLES['CDEFGAB'.index(lettre)]) // 12 - 1
+
+
+def _ecrit_paroles(x, paroles, deja):
+    """Toutes les lignes de paroles d'une note music21 ; pas celles que la voix du dessus écrit déjà au même instant
+    (« deja ») : `_ajoute` les reprend pour la voix qui n'en a pas. Renvoie ce que la note chante."""
+    from music21 import note
+    dites = {c: (v['texte'], v['syl']) for c, v in paroles.items()}
+    if dites and dites != deja:
+        x.lyrics = [note.Lyric(text=t, number=c, syllabic=syl) for c, (t, syl) in sorted(dites.items())]
+    return dites
+
+
+def _couches(voix):
+    """Accords ((début, durée), notes) de chaque voix d'une mesure, dans l'ordre. Un accord qui en chevauche un autre
+    de sa voix va dans une voix de plus, écrite après les autres : une voix MusicXML n'a qu'un accord à la fois."""
+    couches, restes = [], []
+    for ns in voix:
+        groupes = defaultdict(list)
+        for n in ns:
+            groupes[(n['t'], n['dur'])].append(n)
+        premiere = True
+        a_placer = sorted(groupes.items(), key=lambda g: g[0])
+        while a_placer:
+            couche, suite, fin = [], [], None
+            for g in a_placer:
+                if fin is None or g[0][0] >= fin:
+                    couche.append(g)
+                    fin = g[0][0] + g[0][1]
+                else:
+                    suite.append(g)
+            (couches if premiere else restes).append(couche)
+            premiere, a_placer = False, suite
+    return couches + restes
+
+
 def musicxml_portees(partition, chemin):
-    """Écrit les portées telles que lues (voix, accords, paroles) en MusicXML."""
-    from music21 import chord as m21chord, clef, key, layout, meter, note, stream
+    """Écrit les portées telles que lues (voix, accords, toutes les lignes de paroles) en MusicXML."""
+    from music21 import chord as m21chord, clef, key, layout, meter, note, pitch, stream
     cles = {'G': clef.TrebleClef, 'G8b': clef.Treble8vbClef, 'F': clef.BassClef, 'C': clef.AltoClef}
     sc = stream.Score()
     mes = partition['mesures']
+
+    def hauteur(n, armure):
+        lettre, alt, octave = orthographe(n['pitch'], armure, n.get('dia'))
+        return pitch.Pitch(step=lettre, accidental=alt or None, octave=octave)
     # notes rangées une fois dans leur(s) mesure(s) (début <= t < fin), dans leur ordre : parcourir toutes les notes
     # à chaque mesure était très lent sur une longue partition
     ordre = sorted(range(len(mes)), key=lambda i: mes[i]['debut'])
@@ -638,9 +976,20 @@ def musicxml_portees(partition, chemin):
             if mi == 0:
                 m.insert(0, cles.get(po['cle'], clef.TrebleClef)())
                 m.insert(0, key.KeySignature(po.get('armure', 0)))
-            if me['ts'] != prev_ts:
+            manque = F(4 * me['ts'][0], me['ts'][1]) - F(me['duree'])
+            if manque < 0:
+                # plus longue que son chiffrage : sa vraie longueur, en chiffrage caché, sinon music21 la coupe en deux
+                temps = F(me['duree']) / 4
+                m.insert(0, meter.TimeSignature(f'{temps.numerator}/{temps.denominator}'))
+                m.timeSignature.style.hideObjectOnPrint = True
+                prev_ts = None
+            elif me['ts'] != prev_ts:
                 m.insert(0, meter.TimeSignature(f"{me['ts'][0]}/{me['ts'][1]}"))
+                if prev_ts is None and mi:  # retour au chiffrage en vigueur : déjà imprimé avant, sauf s'il change
+                    m.timeSignature.style.hideObjectOnPrint = me['ts'] == mes[mi - 1]['ts']
                 prev_ts = me['ts']
+            if manque > 0:
+                m.paddingLeft = float(manque)  # levée, mesure coupée : sinon music21 la complète de silences
             # mise en page de l'original : mêmes sauts de page et de système
             if mi and me.get('page') is not None:
                 if me['page'] != mes[mi - 1].get('page'):
@@ -653,25 +1002,22 @@ def musicxml_portees(partition, chemin):
                 par_voix[n['voix']].append(n)
             if not par_voix:
                 m.append(note.Rest(quarterLength=me['duree']))
-            for vi, v in enumerate(sorted(par_voix, key=_vid)):
+            dites = {}  # instant -> paroles écrites par la voix la plus haute qui y attaque
+            for vi, groupes in enumerate(_couches([par_voix[v] for v in sorted(par_voix, key=_vid)])):
                 voix = stream.Voice(id=str(vi + 1))
-                groupes = defaultdict(list)
-                for n in par_voix[v]:
-                    groupes[(n['t'], n['dur'])].append(n)
                 t = d0
-                for (a, dur), ns in sorted(groupes.items()):
-                    if a < t:
-                        continue  # chevauchement dans une même voix : ignoré ici
+                for (a, dur), ns in groupes:
                     if a > t:
                         voix.append(note.Rest(quarterLength=a - t))
-                    x = sans_becarre(m21chord.Chord([n['pitch'] for n in ns]) if len(ns) > 1
-                                     else note.Note(ns[0]['pitch']))
+                    hs = [hauteur(n, po.get('armure', 0)) for n in ns]
+                    x = sans_becarre(m21chord.Chord(hs) if len(hs) > 1 else note.Note(hs[0]))
                     x.quarterLength = min(dur, d1 - a)
+                    if len(par_voix) > 1:
+                        x.stemDirection = 'down' if vi % 2 else 'up'
                     _lie(x, ns, departs)
-                    ly = next((n['paroles'].get(1) for n in ns if n['paroles']), None)
-                    if ly:
-                        x.lyric = ly['texte']
-                        x.lyrics[0].syllabic = ly['syl']
+                    ici = _ecrit_paroles(x, next((n['paroles'] for n in ns if n['paroles']), {}), dites.get(a))
+                    if not any(n.get('liee') for n in ns):  # une syllabe sur une arrivée de liaison ne se relit pas
+                        dites.setdefault(a, ici)
                     voix.append(x)
                     t = a + x.quarterLength
                 if t < d1:

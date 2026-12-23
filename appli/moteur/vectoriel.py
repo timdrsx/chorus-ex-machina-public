@@ -14,6 +14,7 @@ la partition sans reconnaissance d'image :
    leur note (texte exact du PDF).
 Chaque mesure est contrôlée : une voix qui ne remplit pas exactement sa mesure est signalée.
 """
+import bisect
 import itertools
 import re
 from collections import Counter, defaultdict
@@ -67,6 +68,8 @@ POLICES_SONATA = ('maestro', 'petrucci', 'opus', 'engraver', 'jazz', 'sonata', '
                   'reprise', 'inkpen', 'helsinki', 'norfolk', 'pori', 'tamburo', 'ashmusic', 'lassus')
 POLICES_SMUFL = ('leland', 'bravura', 'mscore', 'finalemaestro', 'finalebroadway', 'petaluma', 'sebastian',
                  'gootville', 'emmentaler', 'musejazz', 'finale ')
+# polices de Sibelius : chacune a ses annexes, « Special » (point de prolongation, petit 8) et « Text » (n-olets), aux mêmes codes
+ANNEXE_SIBELIUS = re.compile(r'(opus|helsinki|reprise|inkpen2?|norfolk|pori)[ _-]?(special|text)')
 # police « Symbol » décalée d'un cran (certains PDF Finale) : caractère -> octet de la police
 SYMBOLE = {**{chr(0x391 + i): 0x41 + i for i in range(17)}, **{chr(0x3A3 + i): 0x53 + i for i in range(7)},
            **{chr(0x3B1 + i): 0x61 + i for i in range(17)}, **{chr(0x3C3 + i): 0x73 + i for i in range(7)},
@@ -180,6 +183,13 @@ class Glyphe:
         self.c, self.x, self.y, self.w, self.taille, self.police = c, x, y, w, taille, police
 
 
+def _echelle_tetes(rec):
+    """Symboles reconnus à leur forme (leur taille nominale est inconnue) -> échelle(code, largeur en interlignes) :
+    une tête noire ou blanche bien plus étroite que les autres de la page est une petite note (appoggiature)."""
+    normales = {t: np.median(ls) for t in (0xE0A3, 0xE0A4) if (ls := [w / sp for c, _, _, w, sp, _ in rec if c == t])}
+    return lambda code, largeur: min(1.0, largeur / normales[code]) if code in normales else 1.0
+
+
 def glyphes_page(page, noms=None, polices_formes=None):
     """Symboles musicaux de la page, en codes SMuFL. Sans police musicale connue, les caractères des autres
     polices sont reconnus par leur dessin (module formes) ; les polices ainsi tenues pour musicales sont
@@ -200,7 +210,8 @@ def glyphes_page(page, noms=None, polices_formes=None):
         # polices annexes (symboles spéciaux, texte, accords, paroles) : pas des notes
         annexe = any(k in n for k in ('special', 'text', 'chord', 'lyric', 'figured', 'numeric', 'percussion',
                                       'expression', 'times'))
-        if any(k in n for k in ('ital', 'oblique', 'kursiv', 'tuplet', 'opustext')):
+        sibelius = (m := ANNEXE_SIBELIUS.search(n)) and m[2]
+        if sibelius == 'text' or any(k in n for k in ('ital', 'oblique', 'kursiv', 'tuplet')):
             # chiffre de n-olet en police de texte (Finale : Times gras italique ; Sibelius : Opus Text ; MuseScore :
             # italique, au nom parfois traduit : « FreeSerifItalique » ; LilyPond : « CenturySchL-Ital »), seul dans
             # son bloc. MuPDF coupe les noms de police à 31 caractères, préfixe de sous-ensemble compris :
@@ -215,7 +226,7 @@ def glyphes_page(page, noms=None, polices_formes=None):
                     out.append(Glyphe(0xE880 + c[0] - 0x30, c[2][0], c[2][1], c[3][2] - c[3][0], t['size'], nom))
             continue
         sonata = any(k in n for k in POLICES_SONATA) and 'finalemaestro' not in n and not annexe
-        if 'opusspecial' in n:
+        if sibelius == 'special':
             # Sibelius range le point de prolongation dans sa police annexe (octet 0xAA, « ™ » en Mac Roman), et le
             # petit 8 de la clé de sol octaviée (octet 0xDC, « ‹ » en Mac Roman)
             for t in ts:
@@ -286,7 +297,8 @@ def glyphes_page(page, noms=None, polices_formes=None):
         if any(r[0] in TETES for r in rec):
             # (les chiffres de chiffrage déjà lus exactement, police de chiffres de LilyPond, restent)
             exacts = [g for g in out if g.police in lily]
-            out = [Glyphe(code, x, y, w, 4 * sp, police) for code, x, y, w, sp, police in rec
+            echelle = _echelle_tetes(rec)
+            out = [Glyphe(code, x, y, w, 4 * sp * echelle(code, w / sp), police) for code, x, y, w, sp, police in rec
                    if not (code in CHIFFRES and any(abs(g.x - x) < 0.5 * sp and abs(g.y - y) < 0.5 * sp for g in exacts))]
             out += exacts
         if polices_formes is not None:
@@ -642,6 +654,18 @@ def _lit(chemin, c_barre, vus):
     return {'mesures': mesures, 'parties': parties, 'alertes': alertes, 'tempos': tempos, 'tetes_vues': tetes_vues}
 
 
+def _noms_abreges(parties, etiq, cles):
+    """Deuxième système d'un conducteur, mêmes portées et mêmes clés, où tous les noms sont abrégés, même d'une façon
+    imprévue (« Kl. 1 Bb » pour « Bb-Klarinette 1 ») : sans quoi « B. », la basse du chœur, irait à cette clarinette."""
+    if len(etiq) != len(parties) or not any(etiq) or any(p['cle'] and c and p['cle'][0] != c for p, c in zip(parties, cles)):
+        return False
+    if any(len(p['etiquettes']) > 1 or bool(p['etiquettes']) != bool(e) or e in p['etiquettes'] for p, e in zip(parties, etiq)):
+        return False
+    # un nom qui désigne une autre partie, et pas celle de son rang : les portées ont changé d'ordre
+    return any(e and _abrev(e, p['nom']) for p, e in zip(parties, etiq)) and not any(
+        e and not _abrev(e, p['nom']) and any(_abrev(e, q['nom']) for q in parties) for p, e in zip(parties, etiq))
+
+
 def _associe_parties(parties, sst, etiq, gl):
     """Associe chaque portée du système à une partie (pupitre) : même nombre de portées -> dans l'ordre ;
     sinon par l'étiquette ; une portée sans correspondance devient une nouvelle partie."""
@@ -650,13 +674,18 @@ def _associe_parties(parties, sst, etiq, gl):
             parties.append({'nom': etiq[i] or f'Portée {i + 1}', 'etiquettes': {etiq[i]} if etiq[i] else set(),
                             'notes': [], 'silences': [], 'cle': None})
         return list(range(len(sst)))
+    cles_sys = []
+    for st in sst:
+        bande = [g for g in gl if st.top - 2 * st.sp < g.y < st.bottom + 2 * st.sp]
+        c = [g for g in bande if g.c in CLES and g.x < st.x0 + 8 * st.sp]
+        cles_sys.append(CLES[_cle_debut(c, bande, st).c][0] if c else None)
     # même nombre de portées : dans l'ordre, sauf si une étiquette en contredit le nom (une étiquette sans lettre,
     # « 5 » pour « Quinto », ne contredit rien ; une étiquette portée par deux portées du système non plus : « T » pour
     # le chantre et pour le ténor ne désigne aucune des deux)
     if len(sst) == len(parties) and not any(e and re.search(r'[^\W\d_]', e) and etiq.count(e) == 1
                                             and parties[i]['etiquettes']
                                             and e not in parties[i]['etiquettes'] and not _abrev(e, parties[i]['nom'])
-                                            for i, e in enumerate(etiq)):
+                                            for i, e in enumerate(etiq)) or _noms_abreges(parties, etiq, cles_sys):
         for i, e in enumerate(etiq):
             if e:
                 parties[i]['etiquettes'].add(e)
@@ -667,11 +696,6 @@ def _associe_parties(parties, sst, etiq, gl):
     # système moins fourni et sans étiquettes (portée d'orgue ou de piano masquée quand elle se tait) : chaque portée
     # rejoint, dans l'ordre, le pupitre suivant de même clé
     moins = len(sst) < len(parties) and not any(etiq)
-    cles_sys = []
-    for st in sst:
-        bande = [g for g in gl if st.top - 2 * st.sp < g.y < st.bottom + 2 * st.sp]
-        c = [g for g in bande if g.c in CLES and g.x < st.x0 + 8 * st.sp]
-        cles_sys.append(CLES[_cle_debut(c, bande, st).c][0] if c else None)
     def nomme(e, p):
         return e in p['etiquettes'] or _abrev(e, p['nom'])
     # deux portées de même étiquette (« S. » d'un groupe de solistes au-dessus des sopranes) : le pupitre va à celle
@@ -783,8 +807,13 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
     # --- barres de mesure : traits qui couvrent toute la portée de référence, sans tête accrochée -------
     # têtes loin hors de la portée sans ligne supplémentaire : rythme écrit en indication (« Tambour : ♩ ♩ »)
     supp = _lignes_supp(page, sp)
+    tempos_ecrits = [g for g in sg if g.c in MESURE_TEMPO]
     def hors(g):
         st = sst[portee_g(g)]
+        # « blanche = ronde pointée » (changement de mesure) : la seconde figure, en petit, n'est pas une note
+        if g.y < st.top - 0.3 * sp and g.taille < 0.9 * taille_tetes * sp and any(
+                0 < g.x - q.x < 6 * sp and abs(g.y - q.y) < sp for q in tempos_ecrits):
+            return True
         if st.top - 1.2 * sp <= g.y <= st.bottom + 1.2 * sp:
             return False
         # une note hors de la portée est sur une ligne supplémentaire ou à un demi-interligne d'elle
@@ -794,7 +823,8 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
     barres = []
 
     def accroche_a(x, y0, y1):
-        return any(abs(h.y - y0) < 0.7 * sp or abs(h.y - y1) < 0.7 * sp for h in tetes
+        # (la queue d'une longue descend jusqu'au bas des barres de côté de la brève, un interligne sous son milieu)
+        return any(min(abs(h.y - y0), abs(h.y - y1)) < (1.1 if h.c == 0xE0A0 else 0.7) * sp for h in tetes
                    if h.x - 0.3 * sp <= x <= h.x + h.w + 0.3 * sp)
     for x, y0, y1 in verts:
         if y0 <= st0.top + 0.25 * sp and y1 >= st0.bottom - 0.25 * sp and st0.x0 - 0.5 <= x <= st0.x1 + 0.5:
@@ -944,7 +974,14 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
     # incipit d'une édition de musique ancienne (clés, armure et premières notes de la source originale, avant la
     # partition moderne) : au début de la pièce, une clé regravée sur toutes les portées juste après la première barre ;
     # ce qui précède ne se chante pas
-    if not mesures and len(mes_x) >= 2 and len(sst) >= 2 and all(
+    # (après un premier système, un verset de plain-chant : seulement si le chiffrage aussi est regravé partout, et une
+    # clé au moins changée ; une coda regrave ses clés, telles quelles)
+    def nouveau_depart(x):
+        de = lambda codes, a, b, st: [g.c for g in sg if g.c in codes and a < g.x < b and st.top - 2 * sp < g.y < st.bottom + 2 * sp]
+        signes = set(CHIFFRES) | {C_BARRE, C_PLEIN}
+        return all(de(signes, x, x + 20 * sp, st) for st in sst) and any(
+            de(CLES, mes_x[0][0] - sp, x - 0.5 * sp, st)[:1] != de(CLES, x - 0.5 * sp, x + 3 * sp, st)[:1] for st in sst)
+    if len(mes_x) >= 2 and len(sst) >= 2 and (not mesures or nouveau_depart(mes_x[1][0])) and all(
             any(g.c in CLES and mes_x[1][0] - 0.5 * sp < g.x < mes_x[1][0] + 3 * sp and st.top - 2 * sp < g.y < st.bottom + 2 * sp
                 for g in sg) for st in sst):
         x_incipit = mes_x[1][0]
@@ -1138,7 +1175,9 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
                 carrees = [o for o in v if o['kind'] == 'n' and o['heads'] and o['heads'][0].c == 0xE0A0]
                 reste = mr['duree'] - sum(o['dur'] for o in v if o not in carrees)
                 # (pas sous des barres entre les portées : polyphonie ancienne, où la brève a sa durée et peut enjamber la barre)
-                if len(carrees) == 1 and reste > 0 and sum(o['dur'] for o in v) != mr['duree'] and not mensur:
+                # (ni quand la voix dure ainsi autant que la plupart des mesures d'avant : gravure ancienne, 4/2 sous un C barré)
+                if len(carrees) == 1 and reste > 0 and not mensur and sum(o['dur'] for o in v) not in (
+                        mr['duree'], _duree_habituelle(mesures + mrec[:mi], mr)):
                     carrees[0]['dur'] = reste
                 t = report.get(k, F(0)) if len(voix) == 1 else F(0)
                 for o in v:
@@ -1181,6 +1220,13 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
                     fin_prec = o['on'] + o['dur']
                     o['voix'] = str(vi + 1) if len(voix) > 1 else ('1' if o['up'] is not False else '2')
                 fins.append(max((o['on'] + o['dur'] for o in v), default=F(0)))
+                # une seule voix, où rien ne se superpose (ni note tenue, ni silence d'une autre voix) : une seule étiquette
+                # (« 2 » si toutes les hampes descendent) ; des hampes mêlées s'écriraient en deux voix pleines de silences
+                if len(voix) == 1 and fins[-1] <= mr['duree'] and all(
+                        x['on'] + x['dur'] <= y['on'] for x, y in zip(v, v[1:])):
+                    sens = {o['up'] for o in v if o['kind'] == 'n' and o['up'] is not None}
+                    for o in v:
+                        o['voix'] = '2' if sens == {False} else '1'
             for vi, (v, t) in enumerate(zip(voix, fins)):
                 # voix qui se tait en fin de mesure parce que les deux voix se fondent en une seule hampe :
                 # l'autre voix, complète, attaque exactement là où elle s'arrête
@@ -1240,8 +1286,9 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
                         macc[dia] = imprimee = ALTERATIONS[g.c]
                     # musica ficta (éditions de musique ancienne) : altération gravée au-dessus de la portée, centrée sur
                     # la note, pour cette note seule (pas une altération d'ornement : rien entre elle et la tête ; ni
-                    # celle d'un accord chiffré, « B♭ » : aucun mot ne la touche sur sa ligne)
-                    ficta = [g for g in malts if not devant and g.y < min(st.top, h.y) - 0.8 * sp
+                    # celle d'un accord chiffré, « B♭ » : aucun mot ne la touche sur sa ligne). Capella la grave en petit,
+                    # le milieu à 0,75 interligne de la ligne du haut ; une altération ordinaire y serait à 0,5
+                    ficta = [g for g in malts if not devant and g.y < min(st.top - 0.65 * sp, h.y - 0.8 * sp)
                              and abs(g.x + g.w / 2 - (h.x + h.w / 2)) < 0.6 * sp and g.y > st.top - 5 * sp
                              and not any(g2 is not g and g2.c not in TETES and g.y < g2.y < h.y - 0.5 * sp
                                          and abs(g2.x + g2.w / 2 - (h.x + h.w / 2)) < sp for g2 in sg)]
@@ -1264,6 +1311,7 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
                         alt = dernieres_alt[p][dia] if lie and dia in dernieres_alt[p] else arm.get(dia % 7, 0)
                     dernieres_alt[p][dia] = alt
                     parties[p]['notes'].append({'t': mr['debut'] + o['on'], 'dur': o['dur'], 'pitch': _midi(dia, alt),
+                                                'dia': dia,  # degré imprimé (la♯ n'est pas si♭) : lignes.orthographe
                                                 'voix': o.get('voix', '1'),
                                                 'accord': o.setdefault('_accord', next(_ACCORDS)), 'paroles': {},
                                                 'po': o.get('po', False), 'mesure': mr['n'], 'passage': 1,
@@ -1292,6 +1340,12 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
     _textes_fredonne(sst, idx, mrec, page, parties)
     tps = _tempos(sg, sst, mrec, page)
     return qdebut, chiffrage, tps
+
+
+def _duree_habituelle(avant, mr):
+    """Durée réelle la plus fréquente des mesures d'avant qui ont le chiffrage de mr (None s'il n'y en a pas)."""
+    durees = Counter(m['duree'] for m in avant if m['ts'] == mr['ts'])
+    return durees.most_common(1)[0][0] if durees else None
 
 
 def _prolongation(c, h, objs, sp):
@@ -1492,6 +1546,9 @@ def _groupe_nolet(ens, val, x, sp):
     return min(suites, key=lambda s: (abs((s[0]['segx'] + s[-1]['xr']) / 2 - x), len(s)), default=groupe)
 
 
+MINUSCULE = 0.5  # un texte plus petit que cette part de la taille des paroles n'en est pas une
+
+
 def _paroles(sst, idx, syl, parties, mrec):
     """Syllabes du texte du PDF posées sous leur note (couplets = lignes successives)."""
     if not mrec:
@@ -1504,13 +1561,19 @@ def _paroles(sst, idx, syl, parties, mrec):
         if not notes:
             continue
         dessous = sst[k + 1].top if k + 1 < len(sst) else st.bottom + 9 * st.sp
+        # styles des paroles de cette portée : celui de la page, et celui d'un mot coupé par un trait d'union plus près
+        # d'elle que de la suivante (voix d'hommes aux paroles propres, écrites dans une autre police)
+        styles = {style_p} | {texte_pdf.style(s) for s in syl if s['lie'] and x0 - st.sp < s['x'] < x1 + st.sp
+                              and 0 < s['y'] - st.bottom < dessous - s['y']}
         mine = []
         for s in syl:
+            if style_p and s['taille'] < MINUSCULE * style_p[1]:
+                continue  # note du graveur en tout petit (« ranges » sous les ambitus) : elle décalerait les couplets
             # jusqu'à la portée suivante du système, aussi loin qu'elle soit (5 couplets superposés vont à plus de 16
             # interlignes sous la portée)
             if not (x0 - st.sp < s['x'] < x1 + st.sp) or not (st.bottom < s['y'] < dessous - 1.2 * st.sp):
                 continue
-            if dessous - s['y'] < min(s['y'] - st.bottom, 3 * st.sp) and texte_pdf.style(s) != style_p:
+            if dessous - s['y'] < min(s['y'] - st.bottom, 3 * st.sp) and texte_pdf.style(s) not in styles:
                 continue  # plus près de la portée du dessous, et pas dans le style des paroles : accord, indication
             if texte_pdf.ETIQUETTE.match(s['t']):
                 continue
@@ -1580,8 +1643,10 @@ def _paroles(sst, idx, syl, parties, mrec):
             for i, s in enumerate(ligne):
                 if i in pose:
                     a = att[pose[i]]
+                    # une voix qui tient sa note (liaison) pendant que l'autre attaque ne prend pas sa syllabe
+                    attaquent = any(n['t'] == a['t'] and not n.get('liee') for n in notes)
                     for n in notes:
-                        if n['t'] == a['t']:
+                        if n['t'] == a['t'] and not (attaquent and n.get('liee')):
                             n['paroles'][v + 1] = {'texte': s['t'], 'syl': types[i]}
                     recit = a if a.get('_recit') else None
                 elif recit is not None and s['x'] > recit['_x']                         and not any(recit['_x'] < a['_x'] < s['x0'] for a in att):
@@ -1755,6 +1820,49 @@ def _tempo_image(chemin):
     return [{'t': F(0), 'qpm': lus[0]['qpm']}] if lus else []
 
 
+def _sans_parties_separees(modele):
+    """PDF qui contient la partition puis, à la suite, les parties séparées de ses voix (une ou deux portées, chacune
+    depuis le début) : lues bout à bout, la pièce se chanterait plusieurs fois. Ne garde que la partition. Il faut que
+    tout ce qui la suit se découpe en blocs de même longueur, chacun commençant une page et recopiant, notes et paroles,
+    des portées de la partition, moins nombreuses qu'elle (un couplet repris à moins de voix a d'autres paroles)."""
+    mes = modele['mesures']
+    longueurs = [n for n in range(1, len(mes) // 2 + 1) if len(mes) % n == 0
+                 and all(mes[a]['page'] != mes[a - 1]['page'] for a in range(n, len(mes), n))]
+    if not longueurs:
+        return
+    # (comparées mesure par mesure : une mesure lue trop courte dans une partie ne décale pas toute la suite)
+    rang, temps = {}, [m['debut'] for m in mes]
+    for k, p in enumerate(modele['portees']):
+        for x in p['notes']:
+            i = bisect.bisect_right(temps, x['t']) - 1
+            rang.setdefault(i, {}).setdefault(k, {})[x['t'] - temps[i], x['pitch'], x['dur']] = x.get('paroles') or {}
+
+    def bloc(a, n):
+        """Portées qui chantent dans les n mesures depuis la a-ième : {portée: {note: paroles}}."""
+        out = {}
+        for i in range(n):
+            for k, notes in rang.get(a + i, {}).items():
+                out.setdefault(k, {}).update({(i,) + x: v for x, v in notes.items()})
+        return out
+
+    def recopie(b, ref):
+        communes = b.keys() & ref.keys()
+        return len(communes) >= 0.9 * max(len(b), len(ref)) and sum(b[x] == ref[x] for x in communes) >= 0.8 * len(communes)
+    for n in longueurs:
+        partition = bloc(0, n)
+        if all(0 < len(b) < len(partition) and all(any(recopie(v, ref) for ref in partition.values()) for v in b.values())
+               for b in (bloc(a, n) for a in range(n, len(mes), n))):
+            fin = mes[n]['debut']
+            modele['mesures'] = mes[:n]
+            for p in modele['portees']:
+                for cle in ('notes', 'silences', 'textes'):
+                    p[cle] = [x for x in p[cle] if x['t'] < fin]
+            for cle in ('tempos', 'indications'):
+                modele[cle] = [x for x in modele[cle] if x['t'] < fin]
+            modele['alertes'] = [a for a in modele['alertes'] if not a.get('mesure') or int(a['mesure']) <= n]
+            return
+
+
 def lire_modele(chemin):
     """Lecture vectorielle convertie au modèle commun (voir lecture.py), ou None si le PDF ne s'y prête pas."""
     r = lit(chemin)
@@ -1794,6 +1902,7 @@ def lire_modele(chemin):
     modele = {'titre': None, 'source': 'PDF numérique (lecture exacte)', 'mesures': mesures, 'tempos': tempos,
               'portees': portees, 'alertes': alertes, 'reprises': False, 'tetes_vues': r['tetes_vues'],
               'indications': indications}
+    _sans_parties_separees(modele)
     fredonne.applique(modele)
     cession.cede()
     return agogique.applique(modele)

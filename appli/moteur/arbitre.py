@@ -241,12 +241,21 @@ def descend_octaves(modele, ecart=3, basse=10):
     descendue (même critère) ; c'est la dernière de la suite qui doit se ranger au-dessus de la portée du dessous, et
     une suite de plusieurs portées doit en avoir une sous elle (en bas de page, deux portées aiguës en clé de sol sont
     plutôt un accompagnement : piano en deux clés de sol, instruments). Une portée seule est une suite d'une portée.
+    Deux portées qui ne jouent jamais dans le même système (piano des premiers systèmes, puis chœur) ne sont pas l'une
+    au-dessus de l'autre : elles ne se comparent pas.
     Médianes des hauteurs ; seuils réglés sur le banc de faux scans du réglage (essais/banc_scans.json)."""
     meds = [(j, float(np.median([n['pitch'] for n in _notes(p)]))) for j, p in enumerate(modele['portees'])
             if _notes(p)]
 
+    sys_de = {m['n']: m.get('sys') for m in modele.get('mesures', [])}
+    systemes = [{sys_de.get(n.get('mesure')) for n in _notes(modele['portees'][j])} for j, _ in meds]
+
+    def ensemble(r):
+        """La portée r joue dans un même système que celle qui la précède."""
+        return bool(systemes[r] & systemes[r - 1])
+
     def trop_haute(r, dessus):
-        return modele['portees'][meds[r][0]]['cle'] == 'G' and dessus + ecart < meds[r][1] <= dessus + 12
+        return ensemble(r) and modele['portees'][meds[r][0]]['cle'] == 'G' and dessus + ecart < meds[r][1] <= dessus + 12
 
     portees, descendues = list(modele['portees']), []
     r = 1
@@ -257,7 +266,7 @@ def descend_octaves(modele, ecart=3, basse=10):
         fin = r
         while fin + 1 < len(meds) and trop_haute(fin + 1, meds[fin][1] - 12):
             fin += 1
-        dessous = meds[fin + 1][1] if fin + 1 < len(meds) else None
+        dessous = meds[fin + 1][1] if fin + 1 < len(meds) and ensemble(fin + 1) else None
         if (dessous is None and fin == r) or (dessous is not None and dessous <= meds[fin][1] - 12 <= dessous + basse):
             for j, _ in meds[r:fin + 1]:
                 p = modele['portees'][j]

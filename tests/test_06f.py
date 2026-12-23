@@ -66,6 +66,14 @@ def test_musica_ficta_au_dessus_de_la_portee(lire):
     assert not G.ecarts(m, part, paroles=False), chr(10).join(G.ecarts(m, part, paroles=False))
 
 
+def test_ficta_en_petit_pres_de_la_portee(lire):
+    """Capella : petite altération dont le milieu est à 0,75 interligne de la ligne du haut."""
+    m1 = Mesure([[[N(('C#5',), F(1), ficta='diese', ficta_haut=0.75), N(('D5',), F(1)), N(('C5',), F(1)),
+                  N(('A4',), F(1))]], [[N(('A3',), F(4))]]])
+    part = G.Partition([G.Portee('Cantus'), G.Portee('Bassus', 'F')], [G.Systeme([0, 1], [m1])])
+    assert [n[2] for n in G.lu(lire(part), 0)['notes']] == [73, 74, 72, 69]
+
+
 MUSICXML = """<?xml version="1.0" encoding="UTF-8"?>
 <score-partwise version="3.1">
   <part-list>

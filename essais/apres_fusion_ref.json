@@ -2,23 +2,23 @@
  "bancs": {
   "arbitre_controle": {
    "chiffres": {
-    "controle.voix": 0.8505693430656934
+    "controle.voix": 0.8463722627737227
    },
    "fichiers": {},
-   "secondes": 88
+   "secondes": 62
   },
   "arbitre_reglage": {
    "chiffres": {
-    "reglage.voix": 0.8516020408163265
+    "reglage.voix": 0.8512959183673469
    },
    "fichiers": {
     "0530d5f5a1c5": 0.7697,
     "05d106d4e52a": 0.884,
-    "05fc899e4f4a": 0.9647,
+    "05fc899e4f4a": 0.9547,
     "19f703a5044a": 0.924,
     "1cb21ae9e1ac": 0.9652,
     "1f39ae3a8831": 0.7905,
-    "22ed3a616dd4": 0.5595,
+    "22ed3a616dd4": 0.5557,
     "2687cc1de9fc": 0.913,
     "28166e00163b": 0.8363,
     "3063274bb9ff": 0.8126,
@@ -40,20 +40,20 @@
     "bf721318ed33": 0.9393,
     "d60d0c08d3c2": 0.8892,
     "e04caac53d69": 0.8355,
-    "e5542007438e": 0.8867
+    "e5542007438e": 0.893
    },
-   "secondes": 36
+   "secondes": 31
   },
   "attaques": {
    "chiffres": {
-    "controle.attaques": 0.9017446904218746,
-    "controle.en_trop": 790,
+    "controle.attaques": 0.9053006267894452,
+    "controle.en_trop": 891,
     "controle.erreurs": 0,
-    "controle.repetees": 0.9465346534653465,
-    "reglage.attaques": 0.9139857265627919,
-    "reglage.en_trop": 338,
+    "controle.repetees": 0.9649805447470817,
+    "reglage.attaques": 0.9164443476524927,
+    "reglage.en_trop": 474,
     "reglage.erreurs": 0,
-    "reglage.repetees": 0.8571428571428571
+    "reglage.repetees": 0.8640973630831643
    },
    "fichiers": {
     "0107da19a527": 1.0,
@@ -61,7 +61,7 @@
     "024cc91d1fea": 1.0,
     "0284a6322375": 0.9976,
     "028a8835f623": 1.0,
-    "0536544c83b5": 0.1617,
+    "0536544c83b5": 0.156,
     "0545a98c7322": 1.0,
     "05c7ac718cf2": 1.0,
     "07d593796c8e": 1.0,
@@ -97,11 +97,13 @@
     "58b5b19f8440": 1.0,
     "58c24f6896b1": 1.0,
     "5981d220f202": 1.0,
+    "59848a2963d0": 1.0,
     "5b3338a2ab5e": 0.3638,
     "5dee2f085bfa": 1.0,
     "5fc7ecdbb22c": 1.0,
     "5fd367dba4e4": 1.0,
     "61326901b2c1": 1.0,
+    "613cac6293a4": 1.0,
     "61993652a42d": 1.0,
     "622db6fafa23": 1.0,
     "66a9ddabed57": 1.0,
@@ -111,13 +113,14 @@
     "6ef53b6f5efb": 1.0,
     "706f7dff4c2e": 1.0,
     "70bd53dd5fa0": 1.0,
-    "710af3cc5673": 0.2504,
+    "710af3cc5673": 0.2512,
     "71a31a594fee": 0.9946,
     "71d72ee2736f": 0.994,
     "726804181c22": 0.999,
     "746176868a01": 1.0,
     "7801033acb57": 1.0,
     "791558f0a2eb": 1.0,
+    "79ff5efac002": 0.9946,
     "7d596a51fd62": 0.0564,
     "7decc62fad4f": 1.0,
     "821157bcb368": 1.0,
@@ -145,7 +148,7 @@
     "af681f562534": 1.0,
     "af7edff199ca": 1.0,
     "b0ed83cc1b74": 1.0,
-    "b6e006ebecd6": 0.0597,
+    "b6e006ebecd6": 0.0659,
     "be3c547c7b13": 1.0,
     "be3dfd81f35e": 0.9467,
     "c4839fc49bf1": 1.0,
@@ -163,6 +166,7 @@
     "de6610608893": 1.0,
     "df969830497a": 1.0,
     "e022eee376e5": 1.0,
+    "e0a6e0208ab9": 1.0,
     "e17ab671625b": 1.0,
     "e4d033904220": 1.0,
     "e9a21504ff68": 1.0,
@@ -184,7 +188,7 @@
     "fea7c670f3a7": 1.0,
     "ffd54a716635": 1.0
    },
-   "secondes": 101
+   "secondes": 77
   },
   "attaques_rapide": {
    "chiffres": {
@@ -280,22 +284,22 @@
     "vrais.relues": 0.3119266055045872
    },
    "fichiers": {},
-   "secondes": 39
+   "secondes": 29
   },
   "etiquettes_controle": {
    "chiffres": {
-    "controle.arbitre": 0.9179671316116559,
+    "controle.arbitre": 0.9201767711642038,
     "controle.audiveris": 0.8069327440961194,
     "controle.noms": 0.7843137254901961
    },
    "fichiers": {},
-   "secondes": 98
+   "secondes": 69
   },
   "etiquettes_reglage": {
    "chiffres": {
-    "reglage.arbitre": 0.9239490019700405,
-    "reglage.audiveris": 0.8088688993792514,
-    "reglage.noms": 0.8151260504201681
+    "reglage.arbitre": 0.9270713303349069,
+    "reglage.audiveris": 0.8118425454410289,
+    "reglage.noms": 0.8227848101265823
    },
    "fichiers": {
     "03efab8de242": 0.6356,
@@ -325,7 +329,7 @@
     "2e7a118b08e1": 0.5,
     "31f9aded75ed": 0.9378,
     "3304e08af789": 0.7835,
-    "356790301575": 0.7246,
+    "356790301575": 1.0,
     "38ffc817400b": 1.0,
     "39772d98871d": 1.0,
     "39cef61a8fd7": 0.3033,
@@ -434,7 +438,7 @@
     "fccf831418b8": 0.6077,
     "ff437eba1921": 1.0
    },
-   "secondes": 134
+   "secondes": 104
   },
   "greffe_controle": {
    "chiffres": {
@@ -443,16 +447,16 @@
     "controle.utile": 0.9576715923215026
    },
    "fichiers": {},
-   "secondes": 85
+   "secondes": 57
   },
   "greffe_reglage": {
    "chiffres": {
     "reglage.debordent": 35,
-    "reglage.syllabes": 0.5128720692255215,
-    "reglage.utile": 0.9168689766791731
+    "reglage.syllabes": 0.514453980680145,
+    "reglage.utile": 0.9199588023247259
    },
    "fichiers": {},
-   "secondes": 118
+   "secondes": 100
   },
   "langue": {
    "chiffres": {
@@ -464,16 +468,16 @@
     "reglage.pieces": 0.9765999999999999
    },
    "fichiers": {},
-   "secondes": 245
+   "secondes": 194
   },
   "navigateur": {
    "chiffres": {
     "controle": 1.0,
     "identique": 1.0,
-    "onde": 0.00046
+    "onde": 0.000339
    },
    "fichiers": {},
-   "secondes": 208
+   "secondes": 238
   },
   "paroles_controle": {
    "chiffres": {
@@ -482,16 +486,16 @@
     "controle.traits": 0.955
    },
    "fichiers": {},
-   "secondes": 72
+   "secondes": 69
   },
   "paroles_reglage": {
    "chiffres": {
-    "reglage.juste": 0.7290000000000001,
+    "reglage.juste": 0.731,
     "reglage.sautees": 0,
     "reglage.traits": 0.96
    },
    "fichiers": {},
-   "secondes": 146
+   "secondes": 114
   },
   "parties": {
    "chiffres": {
@@ -505,7 +509,7 @@
     "86050406a3b5": 4,
     "b14b8841a7c8": 7
    },
-   "secondes": 149
+   "secondes": 196
   },
   "parties_rapide": {
    "chiffres": {
@@ -524,13 +528,13 @@
   "pdf": {
    "chiffres": {
     "controle.lisibles": 73,
-    "controle.paroles": 17065,
+    "controle.paroles": 17046,
     "controle.pdf_98": 66,
     "controle.pm_fausses": 46,
     "reglage.lisibles": 237,
-    "reglage.paroles": 60723,
+    "reglage.paroles": 60605,
     "reglage.pdf_98": 217,
-    "reglage.pm_fausses": 161
+    "reglage.pm_fausses": 160
    },
    "fichiers": {
     "00692448a4a8": 0.9942,
@@ -662,7 +666,7 @@
     "8983e80ffe5e": 1.0,
     "8b1bbe30b196": 1.0,
     "8c74e66a83d2": 1.0,
-    "8c8e3c723406": 0.9928,
+    "8c8e3c723406": 0.9964,
     "8d89325be376": 1.0,
     "8f9d3524e548": 1.0,
     "8fd77306a79c": 1.0,
@@ -781,7 +785,7 @@
     "fe028c1d3ee2": 1.0,
     "ff04b152dea3": 0.9706
    },
-   "secondes": 261
+   "secondes": 396
   },
   "prononciation": {
    "chiffres": {
@@ -793,7 +797,7 @@
     "reglage.erreurs": 0
    },
    "fichiers": {},
-   "secondes": 134
+   "secondes": 99
   },
   "tempo_pdf": {
    "chiffres": {
@@ -808,33 +812,33 @@
     "reglage.justes": 1.0
    },
    "fichiers": {},
-   "secondes": 31
+   "secondes": 21
   },
   "tests": {
    "chiffres": {
     "echecs": 0,
-    "reussis": 599
+    "reussis": 737
    },
    "fichiers": {},
-   "secondes": 217
+   "secondes": 182
   },
   "vrais_scans": {
    "chiffres": {
     "controle.erreurs": 0,
     "controle.notes": 0.9347,
-    "controle.syllabes": 0.7229437229437229,
+    "controle.syllabes": 0.7770562770562771,
     "reglage.erreurs": 0,
-    "reglage.notes": 0.8801,
-    "reglage.syllabes": 0.8456973293768546
+    "reglage.notes": 0.8856,
+    "reglage.syllabes": 0.9198813056379822
    },
    "fichiers": {
-    "41bd61a121e2": 0.563,
-    "49b916e84a62": 0.989,
-    "f55af849bcb8": 0.7657
+    "41bd61a121e2": 0.8815,
+    "49b916e84a62": 0.9341,
+    "f55af849bcb8": 0.92
    },
-   "secondes": 93
+   "secondes": 63
   }
  },
- "date": "2026-12-10 11:00",
- "revision": "ba37e04"
+ "date": "2026-12-23 23:38",
+ "revision": "6c37957"
 }

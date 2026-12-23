@@ -231,10 +231,14 @@ def flou(sig):
 
 # symboles de la police de capella (capella3) que la bibliothèque ne reconnaît pas toujours : la brève carrée, barres de
 # côté comprises (« U »), le dièse et le bécarre en petit corps (musica ficta au-dessus de la portée) ; leur milieu est
-# sur la ligne de la note
-CAPELLA = {0x55: 0xE0A0, 0x53: 0xE262, 0x52: 0xE261}
+# sur la ligne de la note. Et ceux qu'elle ne connaît pas : les chiffres de chiffrage, la clé d'ut, le silence de brève
+# le petit 3 des triolets et la note carrée du plain-chant, lue comme une noire sans hampe (ces trois derniers :
+# caractère que donne l'octet de la police en MacRoman)
+CAPELLA = {0x55: 0xE0A0, 0x53: 0xE262, 0x52: 0xE261, 0x43: 0xE05C, 0x221E: 0xE4E2, 0x2D8: 0xE883, 0x131: 0xE0A4,
+           **{0x30 + i: 0xE080 + i for i in range(10)}}
 SEUIL = 0.12  # distance au-delà de laquelle un dessin n'est pas reconnu
 CHIFFRAGE = range(0xE080, 0xE08A)  # chiffres de chiffrage (timeSig0 à timeSig9)
+CROCHETS = range(0xE240, 0xE248)
 PART_MUSIQUE = 0.3  # part des caractères reconnus pour qu'une police inconnue soit tenue pour musicale
 
 _BIB = []
@@ -461,7 +465,8 @@ def _symboles(d, sp):
     return groupes
 
 
-def _forme_contours(b, cs, sp):
+def _image_contours(b, cs, sp):
+    """Encre des contours cs (boîte b), PX_SP pixels par interligne, 2 pixels de marge ; None si trop grand."""
     from PIL import Image, ImageDraw
     k = PX_SP / sp
     w, h = int((b[2] - b[0]) * k) + 5, int((b[3] - b[1]) * k) + 5
@@ -472,7 +477,33 @@ def _forme_contours(b, cs, sp):
         m = Image.new('1', (w, h))
         ImageDraw.Draw(m).polygon([((x - b[0]) * k + 2, (y - b[1]) * k + 2) for x, y in c], fill=1)
         img ^= np.asarray(m)
-    return forme_image(img.astype(np.float32), 2, 2)
+    return img
+
+
+def _forme_contours(b, cs, sp):
+    img = _image_contours(b, cs, sp)
+    return None if img is None else forme_image(img.astype(np.float32), 2, 2)
+
+
+def _cle_ut(b, cs, sp):
+    """Clé d'ut, que la bibliothèque n'a pas : une barre épaisse et une barre fine de toute la hauteur, puis deux
+    boucles symétriques qui vont jusqu'en haut et en bas (les points d'une barre de reprise n'y vont pas)."""
+    l, h = (b[2] - b[0]) / sp, (b[3] - b[1]) / sp
+    if not (2.6 < h < 4.4 and 1.8 < l < 3.6):
+        return False
+    img = _image_contours(b, cs, sp)
+    lignes, cols = np.nonzero(img)
+    if not len(lignes):
+        return False
+    img = img[lignes.min():lignes.max() + 1, cols.min():cols.max() + 1]
+    n, large = img.shape
+    pleines = np.concatenate([[False], img.mean(axis=0) > 0.9, [False]])
+    bords = np.flatnonzero(pleines[1:] != pleines[:-1]).reshape(-1, 2)  # colonnes d'encre de toute la hauteur
+    if len(bords) < 2 or bords[0][0] > 2 or bords[1][0] > 0.45 * large or \
+            bords[0][1] - bords[0][0] <= bords[1][1] - bords[1][0]:
+        return False
+    droite = img[:, large // 2:]
+    return bool(droite[:n // 6].any() and droite[-(n // 6):].any() and (img != img[::-1]).mean() < 0.12)
 
 
 def reconnait_contours(page, tracés, portees):
@@ -504,6 +535,10 @@ def reconnait_contours(page, tracés, portees):
                 tout = [c for _, cs in groupes for c in cs]
                 rec = bib.reconnait(_forme_contours(b, tout, sp))
                 toutes += [g[0] for g in groupes]
+                if not (rec and rec[0] and rec[1] < SEUIL) and _cle_ut(b, tout, sp):
+                    out.append((0xE05C, float(b[0]), float((b[1] + b[3]) / 2), float(b[2] - b[0]), sp, '(contours)'))
+                    boites.append(b)
+                    continue
                 if rec and rec[0] and rec[1] < SEUIL:
                     code, _, (dx, dy) = rec
                     code = _pause_ou_demi(code, b[1], b[3] - b[1], st)
@@ -528,6 +563,10 @@ def reconnait_contours(page, tracés, portees):
             toutes.append(b)
             fo = _forme_contours(b, cs, sp)
             rec = bib.reconnait(fo)
+            if rec and rec[0] in CROCHETS and SEUIL <= rec[1] < 1.25 * SEUIL:
+                # crochet d'un dessin un peu différent de ceux de la bibliothèque (elle n'a que quelques doubles
+                # crochets) : aucune autre forme n'en est plus proche
+                rec = (rec[0], 0.99 * SEUIL, rec[2])
             if _rond(fo, cs, b) and not (rec and rec[0] and rec[1] < SEUIL):
                 # petit disque plein : point de prolongation (le point final d'une police de texte a le même dessin,
                 # la bibliothèque tranche au hasard ; sa place à droite d'une tête décide ensuite de son rôle)

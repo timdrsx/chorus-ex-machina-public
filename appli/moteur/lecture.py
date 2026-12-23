@@ -286,10 +286,21 @@ def omr(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True):
     if not res:
         raise ErreurLecture("La reconnaissance optique n'a rien produit : le scan est peut-être trop pâle, "
                             "trop petit ou de travers. Essaie un scan à 300 points par pouce, bien droit.")
-    livre_omr = res[0].with_suffix('.omr') if len(res) == 1 else None
+    livre_omr, decalages = res[0].with_suffix('.omr') if len(res) == 1 else None, None
     if len(res) > 1:
-        res = [_assemble([(None, f) for f in res], out / 'assemble.musicxml')]
-    lu = regroupe_parties(res[0], out / 'lu.musicxml', livre_omr)
+        # chant coupé en mouvements par Audiveris (un départ en retrait, un changement d'effectif) : remis en un seul
+        # morceau, avec le livre s'il décrit bien ces mouvements, pour que la suite le traite comme les autres
+        entier, livre = None, res[0].with_name(re.sub(r'\.mvt\d+$', '', res[0].stem) + '.omr')
+        try:
+            entier = _assemble_mouvements(res, livre, out / 'assemble.musicxml')
+        except Exception:  # noqa: BLE001 - au pire les mouvements bout à bout, sans seconde lecture
+            traceback.print_exc()
+        if entier is not None:
+            (entier, decalages), livre_omr = entier, livre
+            res = [entier]
+        else:
+            res = [_assemble([(None, f) for f in res], out / 'assemble.musicxml')]
+    lu = regroupe_parties(res[0], out / 'lu.musicxml', livre_omr, decalages)
     if livre_omr is not None:
         # paroles relues ligne par ligne par un meilleur lecteur de texte (Tesseract « best ») et le lexique
         from . import ocr_paroles
@@ -440,7 +451,13 @@ def _audiveris(pdf, dossier, pages, total, langues, progres):
                 progres(f'Reconnaissance optique : page {page} sur {total} '
                         f'({ETAPES_OMR.get(m.group(1), m.group(1).lower())})')
         proc.wait(timeout=7200)
-    return sorted(dossier.rglob('*.mxl')), sorted(echecs)
+    return sorted(dossier.rglob('*.mxl'), key=_rang_mouvement), sorted(echecs)
+
+
+def _rang_mouvement(f):
+    """Ordre des fichiers d'Audiveris : partition.mvt2 avant partition.mvt10."""
+    m = re.search(r'\.mvt(\d+)$', f.stem)
+    return str(f.parent), re.sub(r'\.mvt\d+$', '', f.stem), int(m.group(1)) if m else 0
 
 
 # --- seconde lecture (homr) et arbitrage -------------------------------------------
@@ -620,6 +637,40 @@ def grille_commune(M, Ap):
     return 2 * longues < len(M['mesures'])
 
 
+def _reprises(xml):
+    """Barres de reprise et fins alternatives d'une page lue par homr (sa première partie) :
+    ({rang de mesure: (barre gauche, barre droite)}, [(numéro de la fin, rangs de ses mesures)])."""
+    from music21 import spanner
+    try:
+        part = converter.parse(str(xml)).parts[0]
+    except Exception:  # noqa: BLE001 - page sans partie ou illisible par music21 : pas de reprise à reprendre
+        return {}, []
+    ms = list(part.getElementsByClass(stream.Measure))
+
+    def reprise(b):
+        return b if isinstance(b, bar.Repeat) else None
+    barres = {k: (reprise(m.leftBarline), reprise(m.rightBarline)) for k, m in enumerate(ms)}
+    rang = {id(m): k for k, m in enumerate(ms)}
+    fins = [(x.number, sorted(rang[id(m)] for m in x.getSpannedElements() if id(m) in rang))
+            for x in part.recurse().getElementsByClass(spanner.RepeatBracket)]
+    return {k: b for k, b in barres.items() if any(b)}, [f for f in fins if f[1]]
+
+
+def _pose_reprises(part, mesures, reprises):
+    """Écrit sur les mesures neuves d'une partie les reprises lues par _reprises."""
+    from music21 import spanner
+    barres, fins = reprises
+    for k, (gauche, droite) in barres.items():
+        if k < len(mesures):
+            if gauche is not None:
+                mesures[k].leftBarline = copy.deepcopy(gauche)
+            if droite is not None:
+                mesures[k].rightBarline = copy.deepcopy(droite)
+    for numero, rangs in fins:
+        if rangs[-1] < len(mesures):
+            part.insert(0, spanner.RepeatBracket([mesures[k] for k in rangs], number=numero))
+
+
 def _seconde_lecture(lu, pages, out, progres, trame='audiveris'):
     """homr relit chaque page ; l'arbitre garde, par page, la lecture de base la plus cohérente et, portée par
     portée, la meilleure des deux. Le résultat est écrit sur la trame d'Audiveris (pupitres, reprises, paroles) :
@@ -642,13 +693,15 @@ def _seconde_lecture(lu, pages, out, progres, trame='audiveris'):
         if progres:
             progres(f'Seconde lecture (homr) : page {k + 1} sur {len(pages)}')
         png = out / 'homr' / f'page{pg:03d}.png'
-        lus = {'homr': _lit_omr(_homr(png))} if trame != 'homr' else {}
+        fichiers = {'homr': _homr(png)} if trame != 'homr' else {}
+        lus = {k: _lit_omr(x) for k, x in fichiers.items()}
         if HOMR2:
             # chaque lecteur écrit son MusicXML à côté de l'image : une copie par lecteur
             (out / 'homr2').mkdir(exist_ok=True)
             png2 = out / 'homr2' / png.name
             shutil.copy(png, png2)
-            lus['homr2'] = _lit_omr(_homr(png2, HOMR2[-1]))
+            fichiers['homr2'] = _homr(png2, HOMR2[-1])
+            lus['homr2'] = _lit_omr(fichiers['homr2'])
         lus = {k: v for k, v in lus.items() if v is not None}
         if not lus and trame != 'homr':
             journal.append({'page': pg, 'homr': 'rien lu'})
@@ -686,7 +739,8 @@ def _seconde_lecture(lu, pages, out, progres, trame='audiveris'):
             else:
                 portees, grille = {a: M['portees'][h] for a, h in couples}, M
         if portees or grille is not Ap:
-            travaux.append((s, e, grille is Ap, grille, portees))
+            travaux.append((s, e, grille is Ap, grille, portees,
+                            ({}, []) if grille is Ap else _reprises(fichiers[j['base']])))
     (out / 'arbitre.json').write_text(json.dumps(journal, ensure_ascii=False, indent=1, default=str),
                                       encoding='utf-8')
     if not travaux:
@@ -697,7 +751,7 @@ def _seconde_lecture(lu, pages, out, progres, trame='audiveris'):
     from . import place_paroles
     lignes = place_paroles.lit_lignes(Path(lu).with_suffix('.lignes.json'))
     ancres = place_paroles.ancres(lu) if lignes else None
-    for s, e, en_place, grille, portees in reversed(travaux):  # de la fin, pour que les rangs restent valables
+    for s, e, en_place, grille, portees, reprises in reversed(travaux):  # de la fin, pour que les rangs restent valables
         pos_g = _position(grille)
         # syllabes d'Audiveris reportées sur les notes de homr, ou lignes de paroles lues entières reposées par leur
         # position là où Audiveris a perdu des notes (place_paroles.reporte_lignes)
@@ -753,8 +807,11 @@ def _seconde_lecture(lu, pages, out, progres, trame='audiveris'):
                 p.remove(m)
             for m in nouvelles + ms[e:]:
                 p.append(m)
+            _pose_reprises(p, nouvelles, reprises)
     # liaisons et autres traits qui tenaient à des notes remplacées
-    restent = {id(n) for n in sc.recurse().notesAndRests}
+    # (les fins alternatives, elles, tiennent à des mesures : retirées seulement avec elles)
+    restent = ({id(n) for n in sc.recurse().notesAndRests}
+               | {id(m) for p in parts for m in p.getElementsByClass(stream.Measure)})
     for p in [sc] + parts:
         for sp in list(p.getElementsByClass(spanner.Spanner)):
             if any(id(x) not in restent for x in sp.getSpannedElements()):
@@ -942,6 +999,140 @@ def _silences(duree):
     """Silences qui remplissent une mesure vide d'une ligne absente d'une page, en durées que MusicXML sait écrire (une
     mesure de 5 noires lue par homr : 4 + 1)."""
     return list(note.Rest(quarterLength=duree).splitAtDurations())
+
+
+def _feuilles_mouvements(livre):
+    """Pages du scan de chaque mouvement du livre d'Audiveris, dans l'ordre : [[1, 2], [3]]."""
+    with zipfile.ZipFile(livre) as z:
+        root = ET.fromstring(z.read('book.xml'))
+    out = []
+    for feuille in root.findall('sheet'):
+        for page in feuille.findall('page'):
+            if not out or page.get('movement-start') == 'true':
+                out.append([])
+            out[-1].append(int(feuille.get('number')))
+    return out
+
+
+def _mouvement_des_systemes(livre):
+    """Rang du mouvement de chaque système du livre d'Audiveris, dans l'ordre des pages."""
+    with zipfile.ZipFile(livre) as z:
+        root = ET.fromstring(z.read('book.xml'))
+    out, k = [], -1
+    for page in root.findall('sheet/page'):
+        k += k < 0 or page.get('movement-start') == 'true'
+        out += [k] * len(page.findall('system'))
+    return out
+
+
+def _longueur_mesure(m, div):
+    """(durée d'une mesure MusicXML en noires, <divisions> à sa fin)."""
+    pos = fin = F(0)
+    for el in m:
+        if el.tag == 'attributes':
+            div = _divisions(el, div)
+        elif el.tag in ('note', 'backup', 'forward') and el.find('chord') is None and el.find('grace') is None:
+            d = F((el.findtext('duration') or '0').strip() or 0) / div
+            pos += -d if el.tag == 'backup' else d
+            fin = max(fin, pos)
+    return fin, div
+
+
+def _assemble_mouvements(fichiers, livre, sortie):
+    """Mouvements d'un même livre d'Audiveris remis en un seul MusicXML, sous la forme qu'Audiveris donne lui-même à un
+    chant dont les pupitres changent de nom : chaque partie de chaque mouvement garde ses mesures telles quelles
+    (positions, sauts de système), des silences de mesure entière ailleurs ; regroupe_parties recolle ensuite les
+    pupitres. Un mouvement qui commence en haut d'une page y porte le saut de page qu'Audiveris n'écrit pas.
+    Renvoie (sortie, décalage des numéros de parties de chaque mouvement), ou None si le livre ne décrit pas ces
+    mouvements."""
+    if not Path(livre).exists():
+        return None
+    feuilles = _feuilles_mouvements(livre)
+    if len(feuilles) != len(fichiers):
+        return None
+    racines = [_xml_brut(Path(f)) for f in fichiers]
+    longueurs = []  # par mouvement, la durée de chaque mesure
+    for r in racines:
+        repare_divisions(r)
+        par_partie = []
+        for p in r.findall('part'):
+            div, d = 1, []
+            for m in p.findall('measure'):
+                x, div = _longueur_mesure(m, div)
+                d.append(x)
+            par_partie.append(d)
+        if not par_partie or len({len(d) for d in par_partie}) != 1:
+            return None
+        longueurs.append([max(x) for x in zip(*par_partie)])
+
+    def silences(k, portees, tete):
+        """Mesures muettes à la place du mouvement k ; tete : attributs du début de la partie, ou None."""
+        out = []
+        for j, (modele, long) in enumerate(zip(racines[k].find('part').findall('measure'), longueurs[k])):
+            m = ET.Element('measure', number='0')
+            pr = modele.find('print')
+            sauts = {x: v for x, v in pr.attrib.items() if x in ('new-page', 'new-system')} if pr is not None else {}
+            if sauts:
+                ET.SubElement(m, 'print', sauts)
+            a = ET.SubElement(m, 'attributes')
+            ET.SubElement(a, 'divisions').text = str(long.denominator)
+            if j == 0 and tete is not None:
+                a.extend(copy.deepcopy(x) for x in tete if x.tag in ('key', 'staves', 'clef'))
+            chiffrage = modele.find('attributes/time')
+            if chiffrage is not None:
+                # ordre du format : key, time, staves, clef
+                rang = next((i for i, x in enumerate(a) if x.tag in ('staves', 'clef')), len(a))
+                a.insert(rang, copy.deepcopy(chiffrage))
+            for s in range(1, portees + 1):
+                if s > 1:
+                    ET.SubElement(ET.SubElement(m, 'backup'), 'duration').text = str(long.numerator)
+                n = ET.SubElement(m, 'note')
+                ET.SubElement(n, 'rest', measure='yes')
+                ET.SubElement(n, 'duration').text = str(long.numerator)
+                ET.SubElement(n, 'voice').text = str(4 * s - 3)
+                if portees > 1:
+                    ET.SubElement(n, 'staff').text = str(s)
+            out.append(m)
+        return out
+
+    # saut écrit en tête de chaque mouvement, dans toutes les parties (les silences des autres parties le portent aussi)
+    for k, r in enumerate(racines[1:], 1):
+        saut = 'new-page' if feuilles[k][0] != feuilles[k - 1][-1] else 'new-system'
+        for p in r.findall('part'):
+            m = p.find('measure')
+            if m.find('print') is None:
+                m.insert(0, ET.Element('print'))
+            m.find('print').set(saut, 'yes')
+    base = racines[0]
+    liste, rang, decalages, neuves = base.find('part-list'), 0, [], []
+    for k, r in enumerate(racines):
+        decalages.append(rang)
+        fiches = {x.get('id'): x for x in r.findall('part-list/score-part')}
+        for p in r.findall('part'):
+            # numéro du livre gardé, décalé des parties des mouvements d'avant (_par_etiquettes)
+            ancien = p.get('id')
+            neuf = f'P{decalages[k] + int(ancien[1:])}'
+            fiche = fiches[ancien]
+            for x in [fiche, p, *fiche.iter('score-instrument'), *fiche.iter('midi-instrument'), *p.iter('instrument')]:
+                if (x.get('id') or '').split('-')[0] == ancien:
+                    x.set('id', neuf + x.get('id')[len(ancien):])
+            rang = max(rang, int(neuf[1:]))
+            st, tete = p.find('measure/attributes/staves'), p.find('measure/attributes')
+            mesures = []
+            for k2 in range(len(racines)):
+                mesures += p.findall('measure') if k2 == k else silences(
+                    k2, int(st.text) if st is not None else 1, tete if k2 == 0 else None)
+            neuves.append((fiche, p, mesures))
+    for x in base.findall('part'):
+        base.remove(x)
+    liste[:] = [fiche for fiche, _, _ in neuves]
+    for _, p, mesures in neuves:
+        p[:] = mesures
+        for j, m in enumerate(mesures):
+            m.set('number', str(j + 1))
+        base.append(p)
+    ET.ElementTree(base).write(sortie, encoding='utf-8', xml_declaration=True)
+    return Path(sortie), decalages
 
 
 def _assemble(fichiers, sortie, illisibles=(), noms=None):
@@ -1232,10 +1423,74 @@ def _cle(part):
     return s
 
 
+def _pauses_ecourtees(path):
+    """{(partie, mesure): durée écrite} des silences seuls dans leur mesure, que music21 étire ou ramène à la durée du
+    chiffrage. Dans les exports de capella (musique ancienne), la mesure n'a pas cette durée : la note d'avant enjambe
+    la barre, les autres voix allongent la mesure, elle écrit deux chiffrages (4/4, puis 4/2) ou n'en a pas. Seule
+    exception, une pause de ronde (quatre temps) qui ne comble pas la mesure : signe de la mesure entière. Et les mesures
+    écrites vides, que music21 remplit d'une pause : durée nulle si la partie n'a la longueur d'une autre que sans elles."""
+    out, racine = {}, _xml_brut(path)
+    if any(int(x.text or 1) > 1 for x in racine.iter('staves')):
+        return out  # music21 coupe une partie à plusieurs portées : les rangs ne se correspondraient plus
+    vides, totaux = {}, {}
+    for pi, part in enumerate(racine.findall('part')):
+        if part.find('.//backup') is not None or part.find('.//forward') is not None:
+            continue  # plusieurs voix sur la portée : la mesure ne se lit pas comme une seule suite de durées
+        div, pleine, avance = 1, F(4), F(0)  # avance : ce que la note d'avant prend sur la mesure
+        for mi, m in enumerate(part.findall('measure')):
+            for a in m.findall('attributes'):
+                div = _divisions(a, div)
+                if a.find('time/beats') is not None:
+                    try:
+                        pleine = F(4 * int(a.findtext('time/beats')), int(a.findtext('time/beat-type')))
+                    except (TypeError, ValueError):  # « 3+2 » : chiffrage composé, durée précédente gardée
+                        pass
+                elif a.find('time') is not None:
+                    pleine = None  # musique sans mesure : la pause dure ce qui est écrit
+            ns = [n for n in m.findall('note') if n.find('chord') is None and n.find('duration') is not None]
+            duree = sum((F(int(n.findtext('duration')), div) for n in ns), F(0))
+            if len(ns) == 1 and ns[0].find('rest') is not None and duree and (
+                    duree != 4 or pleine is None or duree == pleine - avance % pleine):
+                out[pi, mi] = duree
+            # (la mesure 0 de capella, incipit de durée libre, ne prend rien sur la première mesure chantée)
+            avance = F(0) if pleine is None or m.get('number') == '0' else max(F(0), avance + duree - pleine)
+            totaux[pi] = totaux.get(pi, F(0)) + duree
+            if m.find('note') is None:
+                vides.setdefault(pi, []).append(mi)
+    entieres = {t for pi, t in totaux.items() if pi not in vides}
+    out.update({(pi, mi): F(0) for pi, ms in vides.items() if totaux[pi] in entieres for mi in ms})
+    return out
+
+
+def _fin_mesure(m):
+    """Durée réelle d'une mesure : la fin de sa dernière note ou de son dernier silence. Un texte ou une nuance que le
+    logiciel a placé au-delà (<offset> de plusieurs mesures) ne l'allonge pas."""
+    fins = [q(v.offset) + q(x.offset) + q(x.quarterLength) for v in m.voices for x in v.notesAndRests]
+    fins += [q(x.offset) + q(x.quarterLength) for x in m.notesAndRests]
+    return max(fins) if fins else q(m.highestTime)
+
+
+def _divisions_en_tete(path):
+    """Texte du MusicXML corrigé si une partie écrit des notes avant sa première unité de durée (<divisions>), None s'il n'y
+    a rien à corriger. music21 leur donne une durée presque nulle, et tout le chant se décale (levée des exports de capella)."""
+    racine, corrige = _xml_brut(path), False
+    for part in racine.findall('part'):
+        m = part.find('measure')
+        elements = list(m) if m is not None else []
+        rang = next((i for i, e in enumerate(elements) if e.tag == 'attributes' and e.find('divisions') is not None), 0)
+        if any(e.tag == 'note' for e in elements[:rang]):
+            tete = ET.Element('attributes')
+            ET.SubElement(tete, 'divisions').text = elements[rang].findtext('divisions')
+            m.insert(0, tete)
+            corrige = True
+    return ET.tostring(racine, encoding='unicode') if corrige else None
+
+
 def lire_musicxml(path, source, reprises=True):
     path = Path(path)
     try:
-        sc = converter.parse(str(path))
+        corrige = _divisions_en_tete(path)
+        sc = converter.parse(corrige, format='musicxml') if corrige else converter.parse(str(path))
     except Exception as e:  # noqa: BLE001
         raise ErreurLecture(f'Fichier MusicXML illisible : {e}') from e
     alertes = []
@@ -1244,6 +1499,15 @@ def lire_musicxml(path, source, reprises=True):
         raise ErreurLecture('La partition ne contient aucune portée.')
     mlists = [list(p.getElementsByClass(stream.Measure)) for p in parts]
     nm = max(len(x) for x in mlists)
+    # music21 allonge à la mesure entière une pause seule dans sa mesure : la voix prendrait du retard jusqu'à la fin
+    if not est_scan(source):
+        for (pi, mi), d in _pauses_ecourtees(path).items():
+            if pi < len(mlists) and mi < len(mlists[pi]):
+                for r in list(mlists[pi][mi].getElementsByClass(note.Rest)):
+                    r.fullMeasure = False
+                    r.duration.quarterLength = d
+                    if not d:
+                        mlists[pi][mi].remove(r)
 
     # mesures d'origine : chiffrage et durée réelle (anacrouse, dernière mesure incomplète)
     ts, longueurs, nums = [], [], []
@@ -1251,10 +1515,12 @@ def lire_musicxml(path, source, reprises=True):
     for i in range(nm):
         m0 = mlists[0][i] if i < len(mlists[0]) else None
         if m0 is not None and m0.timeSignature is not None:
-            cur = (m0.timeSignature.numerator, m0.timeSignature.denominator)
+            # (deux chiffrages au début de la mesure : le dernier vaut)
+            c = [x for x in m0.getElementsByClass('TimeSignature') if x.offset == 0][-1:] or [m0.timeSignature]
+            cur = (c[0].numerator, c[0].denominator)
         ts.append(cur)
         theor = F(4 * cur[0], cur[1])
-        reel = max((q(ml[i].highestTime) for ml in mlists if i < len(ml)), default=F(0))
+        reel = max((_fin_mesure(ml[i]) for ml in mlists if i < len(ml)), default=F(0))
         longueurs.append(reel if 0 < reel else theor)
         nums.append(f'{m0.number}{m0.numberSuffix or ""}' if m0 is not None else str(i + 1))
 
@@ -1782,7 +2048,7 @@ def _pdf_noms_tempos(path, nportees, mes_pdf, mesures):
 
 # --- regroupement des portées reconnues ------------------------------------------------
 
-def regroupe_parties(src, sortie, livre=None):
+def regroupe_parties(src, sortie, livre=None, decalages=None):
     """Recolle les pupitres qu'Audiveris a coupés d'un système à l'autre.
 
     Avec le livre .omr d'Audiveris : les étiquettes écrites à gauche des portées (« Soprano », « S », « Org. »),
@@ -1798,7 +2064,7 @@ def regroupe_parties(src, sortie, livre=None):
     from . import paroles_scan
     root = _xml_brut(Path(src))
     repare_divisions(root)
-    if livre is not None and _par_etiquettes(root, livre):
+    if livre is not None and _par_etiquettes(root, livre, decalages):
         repare_cles(root)
         paroles_depuis_textes(root)
         paroles_scan.renumerote_couplets(root)
@@ -1916,12 +2182,20 @@ def regroupe_parties(src, sortie, livre=None):
     return Path(sortie)
 
 
-def _par_etiquettes(root, livre):
+def _par_etiquettes(root, livre, decalages=None):
     """Range les parties par pupitre d'après les étiquettes des portées (etiquettes.regroupe) ; False si les
-    étiquettes ne suffisent pas ou en cas de panne (le MusicXML n'est alors pas touché)."""
+    étiquettes ne suffisent pas ou en cas de panne (le MusicXML n'est alors pas touché). decalages : numéros de parties
+    à ajouter dans chaque mouvement du livre (_assemble_mouvements), qui numérote les siennes à partir de 1."""
     from . import etiquettes
     try:
         systemes = etiquettes.systemes_livre(livre)
+        if decalages:
+            rangs = _mouvement_des_systemes(livre)
+            if len(rangs) != len(systemes):
+                return False
+            for sy, k in zip(systemes, rangs):
+                for pa in sy['parties']:
+                    pa['id'] = str(int(pa['id']) + decalages[k])
     except Exception:  # noqa: BLE001 - livre illisible : rangement par position
         traceback.print_exc()
         return False

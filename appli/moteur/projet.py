@@ -457,9 +457,14 @@ class Projet:
                 s.pop(k, None)
             if s.get('paroles_de') is not None:
                 s['paroles_de'] = int(s['paroles_de'])
-        tous = [n for s in structure if s['chante'] for n in mlignes.lignes_de(s)]
-        if len(set(tous)) != len(tous):
-            raise ValueError('Deux lignes portent le même nom.')
+        chantees = [s for s in structure if s['chante']]
+        for k, s in enumerate(chantees):
+            noms = mlignes.lignes_de(s)
+            # le même nom sur deux portées qui ne chantent jamais ensemble : une seule piste (lignes.toutes)
+            if len(set(noms)) != len(noms) or any(
+                    set(noms) & set(mlignes.lignes_de(x)) and mlignes.en_meme_temps(self.partition, s, x)
+                    for x in chantees[:k]):
+                raise ValueError('Deux lignes portent le même nom.')
         self.etat['structure'] = structure
         r = self.etat['reglages']
         defaut = self.voix_defaut()

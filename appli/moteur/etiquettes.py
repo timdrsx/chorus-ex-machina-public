@@ -30,7 +30,7 @@ PUPITRES = [
               r'accompaniment|keyboard|kbd|clav'),
 ]
 # « S/A », « T.B. », « Sopranos-Altos » : deux pupitres sur une portée (lignes._serree les sépare)
-SERRES = [('S/A', r'(s|sop\w*)(a|alt\w*)|femmes|women|dames'), ('T/B', r'(t|ten\w*)(b|bas\w*)|hommes|men|messieurs')]
+SERRES = [('S/A', r'(s|sop\w*)alt\w*|(s|sop|sopr|sopran[oei]?s?)a|femmes|women|dames'), ('T/B', r'(t|ten\w*)(b|bas\w*)|hommes|men|messieurs')]
 ROMAINS = {'i': 1, 'ii': 2, 'iii': 3, 'iv': 4}
 # lettres que l'OCR confond avec des chiffres dans une étiquette d'une lettre
 CHIFFRES_LETTRES = {'5': 's', '8': 'b', '0': 'o', '1': 'l', '7': 't'}

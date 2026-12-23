@@ -166,8 +166,16 @@ def tesseract_lignes(images, langues='fra', tessdata=None, psm=6):
     return out
 
 
-MODELE = next((p for p in (OUTILS / 'ocr_paroles' / 'ocr_paroles.onnx',
-                           ICI.parent.parent / 'livraisons' / '05' / 'ocr_paroles.onnx') if p.exists()), None)
+
+
+def _modele_installe(chemins):
+    """Premier réseau de lignes complet : avec son alphabet (.json) à côté. Sans lui, il arrêtait en silence toute la
+    relecture des paroles d'un scan."""
+    return next((p for p in chemins if p.exists() and p.with_suffix('.json').exists()), None)
+
+
+MODELE = _modele_installe((OUTILS / 'ocr_paroles' / 'ocr_paroles.onnx',
+                           ICI.parent.parent / 'livraisons' / '05' / 'ocr_paroles.onnx'))
 _SESSIONS = {}
 
 

@@ -208,6 +208,8 @@ SAVEURS = {
                             police_point='OpusSpecialStd', code_point=0xF0AA),
     'sibelius_tm': Saveur('OpusStd', _codes(SONATA, lambda b: ord(bytes([b]).decode('cp1252'))),
                           police_point='OpusSpecialStd', code_point=0x2122),
+    'sibelius_helsinki': Saveur('HelsinkiStd', _codes(SONATA, lambda b: ord(bytes([b]).decode('cp1252'))),
+                                police_point='HelsinkiSpecialStd', code_point=0x2122),
 }
 
 
@@ -260,6 +262,7 @@ class Note:
     decale: float = 0.0        # tête décalée vers la droite (sp) : seconde voix à la seconde d'une autre au même instant
     ficta: str = ''            # altération éditoriale ('diese', 'bemol', 'becarre') gravée au-dessus de la portée, sur
                                # la note (musica ficta) ; la hauteur la contient déjà, sans altération devant la tête
+    ficta_haut: float = 1.5    # hauteur de son milieu au-dessus de la ligne du haut, en interlignes
 
     @property
     def duree(self):
@@ -666,7 +669,7 @@ def _note(pg, e, x, cle, top, bas, sens):
             pg.trait(x - 0.4 * SP, bas + k * SP, x + w + 0.4 * SP, bas + k * SP, 0.5)
             k += 1
         if e.ficta and yh == ys[0]:
-            pg.glyphe(e.ficta, x + LARG_TETE * SP / 2 - CHASSE[e.ficta] / U * SP / 2, top - 1.5 * SP)
+            pg.glyphe(e.ficta, x + LARG_TETE * SP / 2 - CHASSE[e.ficta] / U * SP / 2, top - e.ficta_haut * SP)
         if not e.sans_alteration and not e.ficta and ('#' in h or (len(h) == 3 and h[1] == 'b') or h.startswith(('Bn', 'En'))):
             alt = 'diese' if '#' in h else ('bemol' if h[1] == 'b' else 'becarre')
             pg.glyphe(alt, x - 1.1 * SP, yh)

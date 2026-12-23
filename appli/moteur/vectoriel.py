@@ -366,6 +366,26 @@ def _sans_doublage(gl):
     return out
 
 
+def _croissant(pts, n, sp):
+    """Vrai si le polygone (sommets pts, n segments, tous droits) est une liaison aplatie : bien des petits traits, plus
+    large que haut, mince partout, pointu aux deux bouts et bombé (ni une ligature, droite, ni une lettre)."""
+    if len(pts) != n or n < 10:
+        return False
+    x0, x1 = min(p.x for p in pts), max(p.x for p in pts)
+    y0, y1 = min(p.y for p in pts), max(p.y for p in pts)
+    if x1 - x0 < 1.2 * sp or not 0.25 * sp < y1 - y0 < 2.5 * sp or x1 - x0 < 1.2 * (y1 - y0):
+        return False
+    milieux = []
+    for part in (0.03, 0.25, 0.5, 0.75, 0.97):
+        x = x0 + part * (x1 - x0)
+        ys = [a.y + (b.y - a.y) * (x - a.x) / (b.x - a.x) for a, b in zip(pts, pts[1:] + pts[:1])
+              if min(a.x, b.x) <= x < max(a.x, b.x)]
+        if len(ys) != 2 or abs(ys[0] - ys[1]) > (0.6 if 0.1 < part < 0.9 else 0.3) * sp:
+            return False
+        milieux.append(sum(ys) / 2)
+    return abs(milieux[2] - (milieux[0] + milieux[4]) / 2) > 0.12 * sp
+
+
 def traits_page(page, sp):
     """Traits verticaux (hampes, barres), polygones pleins (ligatures), courbes (liaisons)."""
     verts, polys, courbes = [], [], []
@@ -404,6 +424,9 @@ def traits_page(page, sp):
             r = d['rect']
             if r.height < 2.5 * sp and r.width > 0.8 * sp:
                 courbes.append((r.x0, r.y0, r.x1, r.y1))
+        elif d.get('fill') is not None and _croissant([x[1] for x in it if x[0] == 'l'], len(it), sp):
+            r = d['rect']  # liaison aplatie en petits traits droits (Finale imprimé en PDF)
+            courbes.append((r.x0, r.y0, r.x1, r.y1))
     # piles de traits parallèles (même début, même fin) épaisses d'un demi-interligne environ : ligatures
     paquets = defaultdict(list)
     for x0, y0, x1, y1 in obliques:

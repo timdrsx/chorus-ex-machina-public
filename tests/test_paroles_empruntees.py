@@ -112,3 +112,46 @@ def test_syllabe_apres_un_silence_gardee():
     haut = [note(0, 72, c1='Cieux'), note(2, 71, c2='Ho-'), note(3, 72, c1='-san-'), note(4, 71, 4, c1='-na')]
     _, evts = chante(partition(haut, [], 2), 'Soprano')
     assert [e[2] for e in evts] == ['Cieux', 'Ho', 'san', 'na']
+
+
+def test_entree_apres_un_silence_sur_une_fin_de_mot():
+    # la basse finit « na-ture sing » ; le ténor, qui rentre sur « -ture », chante « and hea-ven » avec les femmes
+    haut = [note(t, 72, c1='la') for t in range(4)] + [note(7, 72, c1='and'), note(8, 71, 2, c1='hea-'),
+            note(10, 72, 2, c1='-ven')] + [note(t, 72, c1='lo') for t in range(12, 16)]
+    basse = [note(t, 45) for t in range(4)] + [note(6, 45, c1='na-'), note(7, 45, c1='-ture'), note(8, 45, 4, c1='sing')] + [
+        note(t, 45) for t in range(12, 16)]
+    tenor = [dict(note(t, 57), voix='0') for t in range(4)] + [
+        dict(note(7, 57, c1='-ture'), voix='0'), dict(note(8, 55, 2, c1='sing'), voix='0'), dict(note(10, 57, 2), voix='0')] + [
+        dict(note(t, 57), voix='0') for t in range(12, 16)]
+    portee = {'nom': 'Portée 2', 'cle': 'F', 'silences': [
+        {'t': F(4), 'dur': F(3), 'voix': '0', 'visible': True, 'mesure': 2}], 'notes': sorted(tenor + basse, key=lambda n: n['t'])}
+    t, b = lignes.construit(portee, [1, 1], emprunt=haut)
+    assert [e.get('texte') for e in t if e['pitch'] and 4 <= e['t'] < 12][-3:] == ['and', 'hea', 'ven']
+    assert [e.get('texte') for e in b if e['pitch'] and 4 <= e['t'] < 12] == ['na', 'ture', 'sing']
+
+
+def test_liaison_aplatie_en_petits_traits():
+    # Finale imprimé en PDF : la liaison est un polygone d'une cinquantaine de traits droits, sans courbe
+    import math
+    import pymupdf
+    from moteur import vectoriel
+    doc = pymupdf.open()
+    page = doc.new_page()
+
+    def polygone(pts):
+        sh = page.new_shape()
+        sh.draw_polyline(pts + pts[:1])
+        sh.finish(color=None, fill=(0, 0, 0), closePath=True)
+        sh.commit()
+
+    def arc(x, y, larg, creux, ep):
+        haut = [(x + larg * k / 24, y + creux * math.sin(math.pi * k / 24)) for k in range(25)]
+        bas = [(x + larg * k / 24, y + (creux + ep) * math.sin(math.pi * k / 24)) for k in range(23, 0, -1)]
+        return haut + bas
+    polygone(arc(100, 100, 40, 4, 1.2))                                           # liaison
+    polygone([(200 + 2 * k, 100.0) for k in range(20)] + [(238 - 2 * k, 103.0) for k in range(20)])  # ligature droite
+    fuseau = [(400 + 40 * k / 24, 0.9 * math.sin(math.pi * k / 24)) for k in range(25)]
+    polygone([(x, 100 - y) for x, y in fuseau] + [(x, 100 + y) for x, y in fuseau[-2:0:-1]])      # fuseau droit
+    polygone([(300 + 8 * math.cos(k / 4), 100 + 6 * math.sin(k / 4)) for k in range(25)])           # tête, lettre
+    lues = vectoriel.traits_page(page, 6.0)[2]
+    assert [round(c[0]) for c in lues] == [100]

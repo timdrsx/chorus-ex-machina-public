@@ -215,7 +215,9 @@ def _rattrape(line, emprunt, avec, couplet):
     """Paroles reprises d'une autre portée de même rythme (_meme_rythme) : ses syllabes tombées pendant une note tenue
     de cette voix. Elles vont à l'attaque suivante si elle n'a pas de syllabe (« Lord is » sur une blanche pointée et
     une noire) ; sinon, la fin d'un mot est chantée en répétant la note tenue. avec : mesures aux paroles propres, où
-    seules les notes d'après la dernière syllabe, juste avant une mesure reprise, sont complétées."""
+    seules les notes d'après la dernière syllabe, juste avant une mesure reprise, sont complétées. Une voix qui entre
+    après un silence sur une fin de mot (« -ture », le mot de l'autre voix de la portée) quand l'autre portée commence un
+    mot suit cette portée jusqu'à son prochain silence."""
     syl = {}
     for x in emprunt:
         ly = _couplet(x['paroles'], x['passage'], couplet)
@@ -228,11 +230,17 @@ def _rattrape(line, emprunt, avec, couplet):
             return True
         # (la fin d'un mot dont le début n'est pas chanté ici ne se reprend pas)
         return mesure + 1 not in avec and derniere.get(mesure, t) < t and ly['syl'] in ('begin', 'single')
-    out = []
+    out, suit = [], False
     for i, e in enumerate(line):
         if e['pitch'] is None or e.get('fredonne'):
             out.append(e)
+            suit = False
             continue
+        if out and out[-1]['pitch'] is None:
+            suit = e.get('syl') in ('middle', 'end') and e['t'] in syl and syl[e['t']][0]['syl'] in ('begin', 'single')
+        if suit and e['mesure'] in avec:
+            e = {k: v for k, v in e.items() if k not in ('texte', 'syl', 'suite', 'slur')}
+            e.update({'texte': syl[e['t']][0]['texte'], 'syl': syl[e['t']][0]['syl']} if e['t'] in syl else {'slur': True})
         if not e.get('texte') and e['t'] in syl and e['mesure'] in avec \
                 and reprise(e['t'], e['mesure'], syl[e['t']][0]):
             ly = syl[e['t']][0]

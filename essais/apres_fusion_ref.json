@@ -192,20 +192,20 @@
   },
   "attaques_rapide": {
    "chiffres": {
-    "controle.attaques": 0.896756817416676,
-    "controle.en_trop": 598,
+    "controle.attaques": 0.9014529205576218,
+    "controle.en_trop": 580,
     "controle.erreurs": 0,
-    "controle.repetees": 0.9642857142857143,
-    "reglage.attaques": 0.927093065037729,
-    "reglage.en_trop": 156,
+    "controle.repetees": 0.9744597249508841,
+    "reglage.attaques": 0.9288912207065407,
+    "reglage.en_trop": 162,
     "reglage.erreurs": 0,
-    "reglage.repetees": 0.9909502262443439
+    "reglage.repetees": 0.981651376146789
    },
    "fichiers": {
     "0107da19a527": 1.0,
     "0284a6322375": 0.9976,
     "028a8835f623": 1.0,
-    "0536544c83b5": 0.1617,
+    "0536544c83b5": 0.156,
     "0545a98c7322": 1.0,
     "07d593796c8e": 1.0,
     "0dfabde57a5c": 0.9037,
@@ -227,6 +227,7 @@
     "58c24f6896b1": 1.0,
     "5dee2f085bfa": 1.0,
     "5fc7ecdbb22c": 1.0,
+    "613cac6293a4": 1.0,
     "622db6fafa23": 1.0,
     "66a9ddabed57": 1.0,
     "67a67adc0c80": 1.0,
@@ -257,6 +258,7 @@
     "d86316e8c335": 1.0,
     "dbaa87e1427f": 0.8994,
     "df969830497a": 1.0,
+    "e0a6e0208ab9": 1.0,
     "ebb1362d2840": 1.0,
     "f98fb9c6ff17": 1.0,
     "f9b359e12ba3": 1.0,
@@ -266,7 +268,7 @@
     "fe086f19f16b": 1.0,
     "fea7c670f3a7": 1.0
    },
-   "secondes": 486
+   "secondes": 43
   },
   "doute": {
    "chiffres": {
@@ -839,6 +841,6 @@
    "secondes": 81
   }
  },
- "date": "2026-12-24 00:08",
- "revision": "68469fb"
+ "date": "2026-12-24 03:49",
+ "revision": "7e785d0"
 }

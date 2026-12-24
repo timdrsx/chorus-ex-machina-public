@@ -207,6 +207,8 @@ button.principal kbd { background: rgba(255,255,255,.18); border-color: rgba(255
 .at-barre { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; }
 .at-barre .espace { flex: 1; }
 .at-barre .case { margin-right: .2rem; }
+.at-options { display: contents; }
+#ed-options, .pal-volets { display: none; }
 .at-titre { display: none; font-size: 1rem; margin-right: .4rem; max-width: 18rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .at-aide, .at-plus { position: relative; }
 .at-aide > summary, .at-plus > summary { list-style: none; padding: .2rem .55rem; border: 1px solid var(--ligne); border-radius: 8px; background: var(--carte); }
@@ -405,4 +407,48 @@ select { max-width: 100%; }
   /* éditeur : pas de clavier, donc ni raccourcis ni défilement lié (les deux vues sont l'une sous l'autre) */
   .atelier kbd, .atelier .at-aide, .atelier .case:has(#ed-lie), .atelier .at-barre .espace { display: none; }
   .onglets button { flex: 1; padding: .5rem .2rem; }
+  /* correction : une rangée d'outils, le reste sous « Affichage » ; ajouter et supprimer sont dans la palette de la note */
+  .atelier .lib, #ed-ajoute, #ed-supprime { display: none; }
+  .at-barre { flex-wrap: wrap; }
+  .at-barre > button { min-width: 2.75rem; }
+  #ed-options { display: inline-flex; margin-left: auto; }
+  .at-options { display: none; }
+  .at-options.ouvert { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; flex-basis: 100%; padding: .7rem; border: 1px solid var(--ligne); border-radius: 10px; }
+  .at-bas { display: flex; flex-direction: column; gap: .4rem; }
+  #v-lu { order: -1; }  /* la partition à corriger d'abord, l'original dessous */
+  #onglet, #v-lu, #doute-panneau { scroll-margin-top: 3.4rem; }  /* sous la barre des étapes */
+  .barre-doutes b { font-size: .9rem; }
+  .at-bas > .pal-vide { order: -1; }
+  /* mesures à relire : compte et choix sur une ligne, boutons dessous */
+  .barre-doutes b { flex: 1 1 0; }
+  .barre-doutes .espace { display: none; }
+  .barre-doutes select { max-width: 10rem; }
+  .barre-doutes button { order: 1; flex: 1 1 40%; }
+  /* palette de la note : en bas de l'écran, une famille d'outils à la fois */
+  .palette, .atelier.plein .palette { max-height: 50vh; overflow: auto; margin: 0 -.5rem; padding: .5rem .6rem calc(.5rem + env(safe-area-inset-bottom)); }
+  body:has(#palette:not([hidden])) .actions.suite { display: none; }
+  .pal-tete { gap: .35rem; }
+  .pal-tete > b { flex: 1 1 0; }
+  .pal-tete .espace { display: none; }
+  .pal-tete > .doux, .pal-tete > .pal-compte { order: 1; font-size: .85rem; }
+  .pal-tete > .doux { flex-basis: 100%; }
+  .pal-tete button { min-width: 2.75rem; }
+  .pal-volets { display: flex; margin: .2rem 0 .5rem; border-bottom: 1px solid var(--ligne); }
+  .pal-volets button { flex: 1 1 auto; min-width: 0; padding: .3rem .1rem; font-size: .9rem; border: 0; border-bottom: 3px solid transparent; border-radius: 0; background: none; color: var(--doux); }
+  .pal-volets button[aria-selected=true] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+  .palette:not([data-volet=hauteur]) [data-v=hauteur], .palette:not([data-volet=duree]) [data-v=duree], .palette:not([data-volet=paroles]) [data-v=paroles],
+  .palette:not([data-volet=notes]) [data-v=notes], .palette:not([data-volet=mesure]) [data-v=mesure] { display: none; }
+  .palette [data-v]:not(.pal-copie) > span:first-child, .palette [data-v]:not(.pal-mesure) > span.doux { display: none; }
+  .palette .pal-mesure > span.doux { flex-basis: 100%; margin-top: .3rem; }  /* dit que l'octave vaut jusqu'à la fin */
+  body:has(#palette:not([hidden])) #toast { bottom: auto; top: 3.6rem; }  /* ne recouvre pas les outils */
+  .palette .groupe[data-v] { gap: .4rem; }
+  .palette .groupe[data-v] > button { flex: 1 1 auto; min-height: 2.75rem; }
+  .palette .groupe[data-v] > .sep { display: none; }
+  .pal-paroles input[type=text] { flex: 1 1 8rem; min-width: 0; }
+  .dp-info { flex-basis: 100%; }
+  .doute-panneau { padding: .4rem .5rem; }
+  .atelier.relecture .dp-legende { display: none; }
+  .atelier.relecture .dp-info { max-height: 17vh; }
+  .dp-tete { gap: .3rem; }
+  .dp-tete button.mini { padding: .3rem .5rem; }
 }

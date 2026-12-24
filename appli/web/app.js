@@ -639,8 +639,8 @@ async function vueCorrection() {
       <b class="at-titre">${esc(P.titre)}</b>
       <button class="mini principal" id="ed-ajoute" title="Ajouter une note après la note choisie (N) ; avant : I ; dans l'accord : Maj+N">＋ Ajouter une note <kbd>N</kbd></button>
       <button class="mini" id="ed-supprime" title="Supprimer la note choisie (Suppr)">✕ Supprimer</button>
-      <button class="mini" id="ed-annule" title="Annuler la dernière correction (Ctrl+Z)">↶ Annuler</button>
-      <button class="mini" id="ed-retablit" title="Refaire ce qu'on vient d'annuler (Ctrl+Y ou Ctrl+Maj+Z)">↷ Rétablir</button>
+      <button class="mini" id="ed-annule" title="Annuler la dernière correction (Ctrl+Z)">↶ <span class="lib">Annuler</span></button>
+      <button class="mini" id="ed-retablit" title="Refaire ce qu'on vient d'annuler (Ctrl+Y ou Ctrl+Maj+Z)">↷ <span class="lib">Rétablir</span></button>
       <button class="mini" id="ed-paroles" title="Corriger les paroles d'un passage, tous ses couplets, et les copier vers d'autres voix (P)">✎ Paroles…</button>
       <details class="at-aide"><summary>Raccourcis</summary><div class="at-aide-corps">
         <p><b>Choisir</b> : clique une note (ou tout près). <kbd>←</kbd> <kbd>→</kbd> note voisine.</p>
@@ -652,6 +652,8 @@ async function vueCorrection() {
         <p><b>Notes serrées dans un temps</b> (trois croches qui font un temps : triolet) : choisis la première, puis <kbd>T</kbd>.</p>
         <p><b>Autres</b> : <kbd>+</kbd> liaison, <kbd>L</kbd> paroles de la note, <kbd>P</kbd> paroles du passage, <kbd>Espace</kbd> écouter d'ici, <kbd>D</kbd> mesure douteuse suivante, <kbd>J</kbd> juste, <kbd>M</kbd> écouter la mesure, <kbd>Échap</kbd> désélectionner.</p>
       </div></details>
+      <button class="mini" id="ed-options" aria-expanded="false" aria-controls="at-options">Affichage ▾</button>
+      <div class="at-options" id="at-options">
       <span class="espace"></span>
       ${pages ? '<label class="case"><input type="checkbox" id="ed-lie" checked>Défilement lié</label>' : ''}
       <label class="case" id="ed-acc-l" hidden><input type="checkbox" id="ed-acc">Accompagnement</label>
@@ -664,6 +666,7 @@ async function vueCorrection() {
         <label class="bouton mini">Envoyer une version corrigée<input type="file" id="corrige" accept="${FORMATS_CORRIGE}" hidden></label>
       </div></details>
       <button class="mini" id="ed-plein" title="Éditeur de notes : il occupe toute la fenêtre, sans défilement de la page. Le quitter ramène à la page de vérification.">${plein ? '⤡ Quitter l’éditeur' : '⤢ Éditeur de notes'}</button>
+      </div>
     </div>
     ${TR ? `<div class="rappel-atelier petit" id="rappel-atelier" role="note">⚠ <b>${esc(TR.rappel_titre)}.</b> ${esc(TR.rappel_atelier)}</div>` : ''}
     <div id="doutes" class="petit"></div>
@@ -676,7 +679,7 @@ async function vueCorrection() {
     </div>
     </div>
     <div id="palette" class="palette" hidden></div>
-    <div id="pal-vide" class="pal-vide petit doux">Choisis une note de la partition lue (ou tout près) pour la corriger. Glisse-la vers le haut ou le bas pour changer sa hauteur. Pour <b>ajouter une note</b>, choisis la note voisine puis « ＋ Ajouter une note » <kbd>N</kbd>.</div>
+    <div id="pal-vide" class="pal-vide petit doux">${petitEcran() ? 'Touche une note de la partition lue : les outils pour la corriger s\'ouvrent en bas de l\'écran.' : 'Choisis une note de la partition lue (ou tout près) pour la corriger. Glisse-la vers le haut ou le bas pour changer sa hauteur. Pour <b>ajouter une note</b>, choisis la note voisine puis « ＋ Ajouter une note » <kbd>N</kbd>.'}</div>
     </div>
     </div>`;
   document.body.classList.toggle('atelier-ouvert', plein);
@@ -697,6 +700,11 @@ async function vueCorrection() {
   };
   $('#ed-vue-r').onclick = () => choisisVue(true);
   $('#ed-vue-p').onclick = () => choisisVue(false);
+  // téléphone : les réglages d'affichage sont repliés derrière un seul bouton (sur ordinateur, ils sont dans la barre)
+  $('#ed-options').onclick = () => {
+    const o = $('#at-options').classList.toggle('ouvert');
+    $('#ed-options').setAttribute('aria-expanded', o); $('#ed-options').textContent = o ? 'Affichage ▴' : 'Affichage ▾';
+  };
   $('#ed-ajoute').onclick = () => ajouteNote('apres');
   $('#ed-supprime').onclick = () => supprimeNote();
   $('#ed-annule').onclick = annule;
@@ -842,7 +850,7 @@ function barreDoutes() {
     <button class="mini principal" id="d-suiv" ${ms.length ? '' : 'disabled'} title="Mesure douteuse suivante (D)">Suivante ▶</button>
     ${i >= 0 ? `<span class="doux">${i + 1} sur ${ms.length}</span>` : ''}
     <span class="espace"></span>
-    <label>Montrer <select id="d-niveau">${niveaux().map(([s, t]) => `<option value="${s}" ${s === ed.seuil ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+    <label><span class="lib">Montrer</span> <select id="d-niveau" aria-label="Mesures à montrer">${niveaux().map(([s, t]) => `<option value="${s}" ${s === ed.seuil ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <span class="doux">D : suivante · J : juste · M : écouter la mesure</span></div>`;
   $('#d-prec').onclick = () => allerDoute(-1);
   $('#d-suiv').onclick = () => allerDoute(1);
@@ -875,7 +883,7 @@ function ouvreMesure(mi, defile = true) {
   if (defile) {
     const g = gMesure(mi);
     if (g) g.scrollIntoView({ block: 'center', inline: 'nearest' });
-    $('#doute-panneau')?.scrollIntoView({ block: 'nearest' });
+    $('#doute-panneau')?.scrollIntoView({ block: petitEcran() ? 'start' : 'nearest' });
   }
 }
 
@@ -931,7 +939,7 @@ function extraitScan(pl, mi, largeur = null, hauteur = null) {
 function panneauDoute() {
   const el = $('#doute-panneau'); if (!el) return;
   const mi = rangCourant();
-  if (mi == null || !ed.index) { el.hidden = true; $('#atelier')?.classList.remove('relecture'); return; }
+  if (mi == null || !ed.index) { ed.mesureMontree = null; el.hidden = true; $('#atelier')?.classList.remove('relecture'); return; }
   el.hidden = false;
   const us = doutesVus().filter(d => d.rang === mi);
   const justes = new Set(ed.index.justes || []);
@@ -960,7 +968,7 @@ function panneauDoute() {
         ${detail ? '<button class="mini" id="dp-ferme" title="Fermer la mesure et revenir à la partition entière (Échap)">✕</button>' : ''}</div>
       ${us.length ? `<ul class="dp-raisons">${us.map(d => `<li><b>${esc(nomPartie(d.part))}</b> : ${d.raisons.length ? d.raisons.map(r => esc(r.replace(/\bvoix (\d+)\b/g, (_, v) => nomVoix(d.part, v)))).join(' ; ') : 'plusieurs petits signes'}</li>`).join('')}</ul>` : ''}
       <div class="dp-comptes">${parts.map(pi => `<div><b>${esc(nomPartie(pi))}</b> ${compteHtml(pi, mi)}</div>`).join('')}</div>
-      ${pl ? '' : `<p class="doux petit">${SCAN(etat.P) ? 'Pas d\'extrait du scan pour cette mesure : compare avec la page à gauche.' : ''}</p>`}
+      ${pl ? '' : `<p class="doux petit">${SCAN(etat.P) ? `Pas d'extrait du scan pour cette mesure : compare avec la page d'origine, ${petitEcran() ? 'plus bas' : 'à gauche'}.` : ''}</p>`}
     </div>`;
   $('#dp-ecoute').onclick = () => ecouteMesure(mi);
   if ($('#dp-juste')) $('#dp-juste').onclick = () => marqueJuste();
@@ -970,19 +978,23 @@ function panneauDoute() {
   // place libre pour les deux extraits : toute la zone de la partition en plein écran, sinon les trois quarts de la fenêtre
   const zone = $('.at-centre'), plein = $('#atelier')?.classList.contains('plein');
   const largeur = Math.max(200, (zone?.clientWidth || 800) - 30);
-  const haut = (plein ? zone.clientHeight : innerHeight * 0.8) - ($('.dp-info', el)?.offsetHeight || 0) - 70;
+  // téléphone : la moitié haute de l'écran, au-dessus de la palette et sous la barre des étapes (55 px)
+  const haut = (plein ? zone.clientHeight : petitEcran() ? innerHeight * 0.5 - 15 : innerHeight * 0.8) - ($('.dp-info', el)?.offsetHeight || 0) - 70;
   // l'un au-dessus de l'autre (systèmes larges) ou côte à côte (systèmes hauts, beaucoup de portées) : le plus grand
   const r = pl ? cadreScan(pl, mi).ratio : 3;
   const hDessus = Math.min(haut / 2, largeur / r), hCote = Math.min(haut, (largeur - 20) / 2 / r);
   const cote = pl && hCote > hDessus;
   $('.dp-vues', el).classList.toggle('cote-a-cote', !!cote);
-  const h = Math.max(110, pl ? (cote ? haut : haut / 2) : haut);
+  const h = Math.max(petitEcran() ? 85 : 110, pl ? (cote ? haut : haut / 2) : haut);
   const l = cote ? (largeur - 20) / 2 : largeur;
   el.style.setProperty('--h-detail', `${Math.round(h)}px`);
   el.style.setProperty('--l-detail', `${Math.round(l)}px`);
   el.style.setProperty('--l-total', `${Math.round(largeur)}px`);
   if (pl) $('.dp-place', el).outerHTML = extraitScan(pl, mi, l, h);
   dessineMesure(mi);
+  // téléphone : la mesure qui s'ouvre vient sous la barre des étapes (la palette couvre le bas de l'écran)
+  if (petitEcran() && !plein && ed.mesureMontree !== mi) requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
+  ed.mesureMontree = mi;
 }
 
 // la lecture de la mesure et de ses voisines, en grand, à côté de l'extrait du scan (second afficheur Verovio : les
@@ -1157,17 +1169,23 @@ function palette() {
   const [fifths, beats, beatType] = (ed.index.attributs?.[pi] || [])[mi] || [0, 4, 4];
   const autres = voixChantees().filter(v => !(v.pi === pi && x && v.voix === x.voix));
   const nm = listeMesures().length;
+  // téléphone : une famille d'outils à la fois (onglets) ; sur ordinateur, elles sont toutes affichées
+  const volets = [...(x && !x.silence ? [['hauteur', 'Hauteur']] : []), ...(x ? [['duree', 'Durée']] : []),
+    ...(x && !x.silence ? [['paroles', 'Paroles']] : []), ['notes', 'Notes'], ['mesure', 'Mesure']];
+  const volet = volets.some(([v]) => v === ed.volet) ? ed.volet : volets[0][0];
+  pal.dataset.volet = volet;
   pal.innerHTML = `
     <div class="pal-tete"><b>${x ? esc(texteNote(x)) : `Mesure ${esc(num)}`}</b>
       <span class="doux">mesure ${esc(num)} · ${x ? esc(nomVoix(pi, x.voix)) : esc(nomPartie(pi))}</span>
       <span class="pal-compte" title="Nombre de temps de chaque voix dans la mesure, après chaque correction">${compteHtml(pi, mi)}</span>
       <span class="espace"></span>
-      <button class="mini" id="p-ecoute" title="Écouter à partir d'ici (Espace)">▶ d'ici</button>
-      <button class="mini" id="p-annule" ${ed.index.annulable ? '' : 'disabled'} title="Annuler la dernière correction (Ctrl+Z)">↶ Annuler</button>
-      <button class="mini" id="p-retablit" ${ed.index.retablissable ? '' : 'disabled'} title="Refaire ce qu'on vient d'annuler (Ctrl+Y)">↷ Rétablir</button>
+      <button class="mini" id="p-ecoute" title="Écouter à partir d'ici (Espace)">▶ <span class="lib">d'ici</span></button>
+      <button class="mini" id="p-annule" ${ed.index.annulable ? '' : 'disabled'} title="Annuler la dernière correction (Ctrl+Z)">↶ <span class="lib">Annuler</span></button>
+      <button class="mini" id="p-retablit" ${ed.index.retablissable ? '' : 'disabled'} title="Refaire ce qu'on vient d'annuler (Ctrl+Y)">↷ <span class="lib">Rétablir</span></button>
       <button class="mini" id="p-ferme" title="Fermer (Échap)">✕</button></div>
+    <div class="pal-volets" role="tablist">${volets.map(([v, t]) => `<button role="tab" data-volet="${v}" aria-selected="${v === volet}">${t}</button>`).join('')}</div>
     ${x && x.cache ? '<p class="pal-cache petit">Ce silence est <b>caché</b> sur la partition lue (montré en gris ici) : s\'il n\'est pas sur le scan, supprime-le.</p>' : ''}
-    <div class="groupe pal-ajout"><span>Notes</span>
+    <div class="groupe pal-ajout" data-v="notes"><span>Notes</span>
       <button data-ajout="avant" title="Nouvelle note juste avant, même hauteur et même durée (I)">＋ avant <kbd>I</kbd></button>
       <button data-ajout="apres" class="pal-cle" title="Nouvelle note juste après, même hauteur et même durée (N)">＋ après <kbd>N</kbd></button>
       ${!x || !x.silence ? `<button data-ajout="accord" title="Nouvelle note chantée en même temps, un peu plus haut (Maj+N)">＋ en même temps <kbd>Maj+N</kbd></button>` : ''}
@@ -1175,25 +1193,25 @@ function palette() {
       <button data-op="silence" title="${x.silence ? 'Changer le silence en note' : 'Changer la note en silence'} (0)">${x.silence ? 'Silence → note' : 'Note → silence'} <kbd>0</kbd></button>` : ''}
       ${x && !x.silence ? `<button data-op="voix" id="p-voix" title="La note est tenue pendant que les notes suivantes sont chantées (par un autre pupitre ou une autre division) : elle passe à part, au même instant, et les suivantes reculent à sa place (V)">⇉ Tenue pendant les suivantes <kbd>V</kbd></button>` : ''}</div>
     ${x ? `<div class="pal-groupes">
-      ${x.silence ? '' : `<div class="groupe"><span>Hauteur</span>
+      ${x.silence ? '' : `<div class="groupe" data-v="hauteur"><span>Hauteur</span>
         <button data-op="hauteur" data-pas="1" title="Un cran plus aigu (↑)">▲ plus aigu</button><button data-op="hauteur" data-pas="-1" title="Un cran plus grave (↓)">▼ plus grave</button>
         <button data-op="hauteur" data-octave="1" title="Une octave plus aigu (Ctrl+↑)">▲ octave</button><button data-op="hauteur" data-octave="-1" title="Une octave plus grave (Ctrl+↓)">▼ octave</button>
         <button data-op="hauteur" data-alter="1" class="${x.alter === 1 ? 'actif' : ''}" title="Dièse : un demi-ton plus haut">♯ dièse</button><button data-op="hauteur" data-alter="-1" class="${x.alter === -1 ? 'actif' : ''}" title="Bémol : un demi-ton plus bas">♭ bémol</button>
         <button data-op="hauteur" data-alter="0" title="Bécarre : ni dièse ni bémol">♮</button><button data-op="hauteur" data-alter="armure" title="Comme l'armure (les dièses ou bémols du début de la ligne)">comme au début</button>
         <span class="doux petit">ou glisse la note vers le haut ou le bas</span></div>`}
-      <div class="groupe"><span>Durée</span>
+      <div class="groupe" data-v="duree"><span>Durée</span>
         ${FIGURES.slice(0, 5).map(([t, s, nom, k, q]) => `<button data-op="duree" data-type="${t}" class="${x.type === t ? 'actif' : ''}" title="${nom}, ${temps(q)} (touche ${k})">${s} <small>${nom === 'double croche' ? '¼' : temps(q).replace(' temps', '')}</small></button>`).join('')}
         <button data-op="duree" data-points="${x.points ? 0 : 1}" class="${x.points ? 'actif' : ''}" title="Pointée : une fois et demie plus longue (.)">· pointée</button>
         ${x.nolet ? `<button id="p-nolet" class="actif" title="Ces notes ne sont plus serrées : chacune reprend sa durée normale (T)">✕ défaire le triolet <kbd>T</kbd></button>`
           : `<button id="p-nolet" title="Cette note et les 2 suivantes se chantent dans le temps de 2 : trois croches font un temps, trois noires font deux temps (le « 3 » écrit au-dessus des notes sur la partition) (T)">3 notes dans le temps de 2 <kbd>T</kbd></button>
         <select id="p-nolet-n" title="Autres groupes de notes serrées"><option value="">autre…</option><option value="2|3">2 notes dans le temps de 3</option><option value="5|4">5 notes dans le temps de 4</option><option value="6|4">6 notes dans le temps de 4</option></select>`}</div>
-      ${x.silence ? '' : `<div class="groupe pal-paroles"><span>Paroles</span>
+      ${x.silence ? '' : `<div class="groupe pal-paroles" data-v="paroles"><span>Paroles</span>
         <select id="p-couplet" title="Couplet">${couplets.map(c => `<option value="${c}" ${c === ed.couplet ? 'selected' : ''}>couplet ${c}</option>`).join('')}<option value="+">+ couplet</option></select>
         <input type="text" id="p-texte" value="${esc(x.paroles[ed.couplet] || '')}" placeholder="syllabe (« glo- » si le mot continue)" size="22">
         <span class="petit doux">Entrée : valider et passer à la note suivante</span>
         <button class="mini" id="p-bloc-ouvre" title="Corriger les paroles de tout le passage d'un coup (P)">Tout le passage…</button></div>`}
     </div>` : ''}
-    <div class="groupe pal-mesure"><span>Mesure ${esc(num)}</span>
+    <div class="groupe pal-mesure" data-v="mesure"><span>Mesure ${esc(num)}</span>
       <button id="p-mes-avant" title="Ajouter une mesure vide avant celle-ci, dans toutes les portées (mesure oubliée par la lecture)">＋ mesure avant</button>
       <button id="p-mes-apres" title="Ajouter une mesure vide après celle-ci, dans toutes les portées">＋ mesure après</button>
       <button id="p-mes-retire" class="pal-retire" title="Retirer cette mesure de toutes les portées (mesure lue en trop)">✕ retirer la mesure</button>
@@ -1201,14 +1219,14 @@ function palette() {
       <span class="doux petit">${esc(nomPartie(pi))}, d'ici à la fin :</span>
       <button id="p-oct-haut" title="Toutes les notes de cette portée, de cette mesure à la fin, une octave plus aigu">▲ octave</button>
       <button id="p-oct-bas" title="Toutes les notes de cette portée, de cette mesure à la fin, une octave plus grave">▼ octave</button></div>
-    ${autres.length ? `<div class="groupe pal-copie"><span>Copier</span>
+    ${autres.length ? `<div class="groupe pal-copie" data-v="mesure"><span>Copier</span>
       <span class="petit">${x ? esc(nomVoix(pi, x.voix)) : esc(nomPartie(pi))}, mesures ${esc(num)} à</span>
       <input type="number" id="p-copie-a" min="${mi + 1}" max="${nm}" value="${mi + 1}" style="width:3.8rem" title="Dernière mesure copiée (rang dans la partition)">
       <span class="petit">vers</span>
       <select id="p-copie-vers">${autres.map(v => `<option value="${v.pi}|${esc(v.voix)}">${esc(nomVoix(v.pi, v.voix))}</option>`).join('')}</select>
       <label class="case petit"><input type="checkbox" id="p-copie-paroles" checked>avec les paroles</label>
       <button id="p-copie" title="Les notes copiées remplacent celles de la voix choisie dans ces mesures (pupitre oublié par la lecture, qui chante comme un autre)">Copier</button></div>` : ''}
-    <details class="pal-plus"><summary>Plus…</summary><div class="groupe">
+    <details class="pal-plus" data-v="mesure"><summary>Plus…</summary><div class="groupe">
       ${x && !x.silence ? `<button data-op="liaison" class="${x.lie.includes('start') ? 'actif' : ''}" title="Liaison de tenue : la note continue sur la suivante de même hauteur, sans nouvelle attaque (+)">Liée à la suivante</button>` : ''}
       ${x ? `<button data-op="point_orgue" class="${x.po ? 'actif' : ''}" title="Point d'orgue : la note est tenue plus longtemps">Point d'orgue</button>` : ''}
       <span class="sep"></span>
@@ -1216,6 +1234,10 @@ function palette() {
       <button id="p-chiffrage" class="mini" title="À partir de cette mesure, dans toutes les portées">appliquer d'ici</button>
       <label title="Dièses ou bémols écrits au début de chaque ligne">armure <select id="p-armure">${Array.from({ length: 15 }, (_, i) => i - 7).map(f => `<option value="${f}" ${f === fifths ? 'selected' : ''}>${f === 0 ? 'ni dièse ni bémol' : Math.abs(f) + (f > 0 ? ' ♯' : ' ♭')}</option>`).join('')}</select></label>
       <button id="p-armure-ok" class="mini" title="À partir de cette mesure, dans toutes les portées">appliquer d'ici</button></div></details>`;
+  $$('.pal-volets button', pal).forEach(b => b.onclick = () => {
+    pal.dataset.volet = ed.volet = b.dataset.volet;
+    $$('.pal-volets button', pal).forEach(o => o.setAttribute('aria-selected', o === b));
+  });
   $$('[data-ajout]', pal).forEach(b => b.onclick = () => ajouteNote(b.dataset.ajout));
   if ($('#p-supprime')) $('#p-supprime').onclick = supprimeNote;
   $$('[data-op]', pal).forEach(b => b.onclick = () => {
@@ -1597,7 +1619,7 @@ async function annule() {
     if (ed.sel && !ed.infos[ed.sel]) ed.sel = null;
     // panneau des paroles : il montre les paroles revenues (sauf un texte tapé et pas encore posé)
     if (ed.passage && !ed.passage.modifie) remplitPassage();
-    toast('Dernière correction annulée (Ctrl+Y la rétablit)');
+    toast(petitEcran() ? 'Dernière correction annulée (↷ la rétablit)' : 'Dernière correction annulée (Ctrl+Y la rétablit)');
   } catch (e) { toast(e.message, true); }
   await apresOps();
 }

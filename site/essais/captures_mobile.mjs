@@ -69,10 +69,13 @@ try {
   await new Promise((ok) => setTimeout(ok, 800));
   await capture('pret', true);
   await (await page.$('#fichier')).uploadFile(PDF);
+  // un scan est annoncé avant d'être lu : « lire quand même »
+  await page.waitForFunction(() => document.querySelector('#as-lire') || /^#\/p\/[^/]+\/2/.test(location.hash), { timeout: 120_000, polling: 100 });
+  if (await page.$('#as-lire')) { await capture('alerte-scan', true); await page.click('#as-lire'); }
   await page.waitForFunction(() => /^#\/p\/[^/]+\/2/.test(location.hash), { timeout: 120_000, polling: 100 });
   await new Promise((ok) => setTimeout(ok, 1200));
   await capture('lecture');
-  await page.waitForSelector('#structure', { timeout: 300_000 });
+  await page.waitForSelector('#structure', { timeout: 600_000 });
   await page.waitForSelector('#onglet g.note', { timeout: 60_000 });
   await capture('verification-haut');
   await capture('verification', true);
@@ -84,6 +87,60 @@ try {
   await page.evaluate(() => document.querySelector('#onglet').scrollIntoView());
   await new Promise((ok) => setTimeout(ok, 1500));
   await capture('correction');
+  if (mobile) {
+    // la partition doit commencer dans la moitié haute de l'écran, et une note touchée ouvrir des outils qui ne la cachent pas
+    const haut = await page.evaluate(() => document.querySelector('#v-lu').getBoundingClientRect().top - document.querySelector('#atelier').getBoundingClientRect().top);
+    dit(`outils au-dessus de la partition : ${Math.round(haut)} px`);
+    if (haut > 330) manque(`correction : ${Math.round(haut)} px d'outils avant la partition`);
+    await page.click('#ed-options');
+    await capture('correction-affichage');
+    await page.click('#ed-vue-p');
+    await page.click('#ed-options');
+    const note = await page.evaluate(() => { document.querySelector('#v-lu').scrollIntoView({ block: 'start' }); scrollBy(0, -60);
+      const r = document.querySelector('#v-lu g.note .notehead').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+    await page.touchscreen.tap(note.x, note.y);
+    await page.waitForSelector('#palette:not([hidden]) .pal-volets', { visible: true, timeout: 10_000 });
+    for (const v of ['hauteur', 'duree', 'paroles', 'notes', 'mesure']) {
+      await page.click(`.pal-volets [data-volet=${v}]`);
+      const p = await page.evaluate(() => { const e = document.querySelector('#palette'), r = e.getBoundingClientRect();
+        return { part: r.height / innerHeight, bas: r.bottom - innerHeight, large: e.scrollWidth - e.clientWidth,
+          vus: [...e.querySelectorAll('[data-v]')].filter((g) => g.offsetParent).map((g) => g.dataset.v) }; });
+      if (p.part > 0.51 || p.bas > 1 || p.large > 0 || !p.vus.length || p.vus.some((x) => x !== v)) manque(`palette ${v} : ${JSON.stringify(p)}`);
+      await capture(`palette-${v}`);
+    }
+    // un vrai changement par la palette, puis son annulation
+    const titre = () => page.$eval('.pal-tete b', (b) => b.textContent);
+    const avant = await titre();
+    await page.click('.pal-volets [data-volet=hauteur]');
+    await page.click('[data-op=hauteur][data-pas="1"]');
+    await page.waitForFunction((a) => document.querySelector('.pal-tete b')?.textContent !== a, { timeout: 20_000 }, avant);
+    await page.waitForFunction(() => document.querySelector('#p-annule:not([disabled])'), { timeout: 20_000 });
+    await page.click('#p-annule');
+    await page.waitForFunction((a) => document.querySelector('.pal-tete b')?.textContent === a, { timeout: 20_000 }, avant);
+    dit(`hauteur changée puis remise : ${avant}`);
+    await page.click('#ed-paroles');
+    await page.waitForSelector('#pa-ok', { timeout: 10_000 });
+    await capture('paroles-passage');
+    await page.click('#pa-ferme');
+    // vue « relecture » d'une mesure
+    await page.click('#ed-options'); await page.click('#ed-vue-r'); await page.click('#ed-options');
+    await new Promise((ok) => setTimeout(ok, 1200));
+    await capture('relecture');
+    if (await page.$('#d-suiv:not([disabled])')) {
+      // scan : la mesure douteuse ouverte (extrait et lecture) tient au-dessus de la palette, sous la barre des étapes
+      for (const nom of ['douteuse-1', 'douteuse-2']) {
+        await page.evaluate((s) => document.querySelector(s).click(), nom === 'douteuse-1' ? '#d-suiv' : '#dp-suiv');
+        await page.waitForSelector('#dp-lu svg', { timeout: 20_000 });
+        await new Promise((ok) => setTimeout(ok, 1200));
+        const p = await page.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect();
+          return { barre: Math.round(r('.barre').bottom), panneau: Math.round(r('#doute-panneau').top), scan: Math.round(r('.dp-scan')?.height ?? 0),
+            lu: Math.round(r('#dp-lu svg').height), luBas: Math.round(r('#dp-lu').bottom), palette: Math.round(r('#palette').top) }; });
+        dit(`${nom} : ${JSON.stringify(p)}`);
+        if (p.panneau < p.barre - 2 || p.luBas > p.palette + 2 || p.lu < 60) manque(`${nom} : mesure en grand cachée ou trop petite`);
+        await capture(nom);
+      }
+    }
+  }
   await page.evaluate(() => { location.hash = location.hash.replace(/\d$/, '3'); });
   await page.waitForSelector('#lancer', { timeout: 60_000 });
   await new Promise((ok) => setTimeout(ok, 1500));

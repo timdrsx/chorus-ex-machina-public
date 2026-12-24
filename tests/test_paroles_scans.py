@@ -114,6 +114,20 @@ def test_lignes_de_nuances_et_d_accords():
     assert not P.accords(syl('et/ou', 'Si', 'tu', 'viens', 'à', 'moi'))
 
 
+def test_accords_francais_en_minuscules_ou_en_capitales():
+    """« la m Ré mi m » au-dessus d'un système, lu sous la portée du bas du précédent : basses et ténors le chantaient."""
+    syl = lambda *m: [(t, 0, 'single') for t in m]  # noqa: E731
+    assert P.accords(syl('la', 'm', 'mi', 'm.', 'si', 'm'))
+    assert P.accords(syl('(si', 'm)', 'mi', 'm', 'la', 'm', 'do'))
+    assert P.accords(syl('FA', 'Rém', 'SIb', 'DO', 'FA'))
+    # de vraies paroles faites des mêmes syllabes, et un « m » isolé par le lecteur
+    assert not P.accords(syl('la', 'la', 'la', 'la'))
+    assert not P.accords(syl('do', 'mi', 'ne', 'mi', 'se', 're', 're'))
+    assert not P.accords(syl('DO', 'MI', 'NE', 'FA', 'MI', 'LI', 'A'))
+    assert not P.accords(syl('do', 'mi', 'la', 'm', 'si', 're', 'do', 'mi'))
+    assert not P.accords(syl('mi', 'm', 'la', 'm', 'our', 'du', 'ciel'))
+
+
 def test_bande_ressemble_a_des_paroles():
     syl = [(t, 0, 'single') for t in ('Gloi', 're', 'à', 'Dieu')]
     assert P.ressemble_paroles(syl, lettres('Gloire à Dieu'))

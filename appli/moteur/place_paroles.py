@@ -248,6 +248,12 @@ def geometrie(omr):
 
 ACCORD = re.compile(r'^\(?([A-G]|Do|Ré|Re|Mi|Fa|Sol|La|Si)[#b♯♭]?(m|maj|min|dim|aug|sus|add|M|°|ø)?\d*'
                     r'(/([A-G]|Do|Ré|Re|Mi|Fa|Sol|La|Si)[#b♯♭]?)?\)?$')
+# accords français sans égard à la casse (« la m », « FA Rém SIb ») ; groupe 2 : ce qui les distingue du solfège ou de
+# syllabes comme « mi », « la », « do » (mineur, altération, chiffre)
+ACCORD_FR = re.compile(r'^\(?(do|ré|re|mi|fa|sol|la|si)([#b♯♭]?(?:m|maj|min|dim|aug|sus|add|°|ø)?\d*)'
+                       r'(?:/(?:do|ré|re|mi|fa|sol|la|si)[#b♯♭]?)?\)?$', re.I)
+SUITE_ACCORD = re.compile(r'^(?:m|maj|min|dim|sus|[#b♯♭]m?)?\d*\)?$')  # « m » écrit à part de son accord (« la m »)
+ACCORDS_FR_MIN = 0.8  # part de noms d'accords, sans égard à la casse, d'une ligne d'accords
 # accord à basse imposée dont le lecteur a abîmé le début (« Do#m7/Mi » lu « Dotto/Mi ») : jamais dans des paroles
 BASSE_IMPOSEE = re.compile(r'\w/([A-G]|Do|Ré|Re|Mi|Fa|Sol|La|Si)[#b♯♭]?\)?$')
 
@@ -581,7 +587,23 @@ def accords(syl):
     moins, ont la forme d'un nom d'accord (majuscule comprise) ou finissent par une basse imposée (« /Mi »)."""
     mots = [x[0].strip(',.;:!?') for x in syl]
     n = sum(bool(ACCORD.match(m) or BASSE_IMPOSEE.search(m)) for m in mots)
-    return n >= 2 and n * 2 >= len(syl)
+    return (n >= 2 and n * 2 >= len(syl)) or accords_francais(mots)
+
+
+def accords_francais(mots):
+    """Ligne d'accords français en minuscules ou en capitales, le « m » parfois écrit à part (« mi m la m Ré », « FA Rém
+    SIb »). « do », « mi », « la » sont aussi des syllabes (« do-mi-no », « la la la ») : il faut que presque toute la
+    ligne soit des noms d'accords (ACCORDS_FR_MIN) et que deux au moins, ou un sur trois, soient mineurs, altérés ou
+    chiffrés."""
+    noms = []
+    for m in mots:
+        if noms and m and SUITE_ACCORD.match(m) and ACCORD_FR.match(noms[-1] + m):
+            noms[-1] += m
+        else:
+            noms.append(m)
+    vus = [x for x in map(ACCORD_FR.match, noms) if x]
+    marques = sum(bool(x.group(2)) for x in vus)
+    return len(vus) >= 2 and len(vus) >= ACCORDS_FR_MIN * len(noms) and (marques >= 2 or marques * 3 >= len(vus))
 
 
 def nuances(syl):

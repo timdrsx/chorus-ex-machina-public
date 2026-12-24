@@ -73,7 +73,7 @@ def _rect(pen, x0, y0, x1, y1):
 # dessin et chasse (en unités) de chaque symbole ; y = 0 sur la ligne de base, y > 0 vers le haut
 CHASSE = {'noire': 296, 'blanche': 296, 'ronde': 400, 'carree': 420, 'cle_sol': 660, 'cle_fa': 680, 'cle_sol8p': 660, 'diese': 250,
           'bemol': 230, 'becarre': 180, 'point': 100, 'crochet_haut': 260, 'crochet_bas': 260, 'pause': 300,
-          'demi_pause': 300, 'soupir': 270, 'demi_soupir': 250, 'texte3': 300, 'c_barre': 300}
+          'accolade': 80, 'demi_pause': 300, 'soupir': 270, 'demi_soupir': 250, 'texte3': 300, 'c_barre': 300}
 
 
 def _dessine(pen, nom, k=1.0):
@@ -113,6 +113,8 @@ def _dessine(pen, nom, k=1.0):
         R(0, -300, CHASSE[nom] - 20, 300)
     elif nom.startswith(('chiffre', 'nolet')):
         R(0, -125, 220, 125)
+    elif nom == 'accolade':
+        R(0, 0, 60, 1000)
     elif nom == 'texte3':
         R(0, 0, 260, 700)
     elif nom == 'c_barre':
@@ -320,6 +322,9 @@ class Systeme:
     mensurstrich: bool = False         # barres tracées seulement entre les portées (éditions de musique ancienne) : une
                                        # note peut alors enjamber la barre (la suite de la voix commence par une place
                                        # tenue, Note(trace=False), de la durée qui dépasse)
+    accolade: tuple = ()               # (première, dernière) portée du système réunies par une accolade « { »
+    accolade_style: str = 'caractere'  # 'caractere' géant (MuseScore, Sibelius ; sa taille n'est qu'approchée), 'trace'
+                                       # (MuseScore 2), 'moities' (Finale) ; 'crochet' : un crochet « [ » à la place
     titre: str = ''                    # titre gravé au-dessus du système, à gauche, en gras (partie de messe)
 
 
@@ -480,6 +485,44 @@ def _largeurs(sy):
     return larg
 
 
+def _grave_accolade(pg, style, y0, y1):
+    """Accolade (ou crochet) à gauche des portées, de la ligne du haut de la première à celle du bas de la dernière."""
+    x0, x1, ym = X0 - 2.0 * SP, X0 - 0.6 * SP, (y0 + y1) / 2
+    if style == 'caractere':
+        # deux interlignes de moins que sa vraie hauteur : MuseScore l'étire, seul son pied est exact
+        pg._ecrit(police_annexe('BravuraText', 0xE000, 'accolade'), (0, 0, 0), (x0, y1), chr(0xE000), y1 - y0 - 2 * SP)
+        return
+
+    def dessine(*bouts):
+        sh = pg.page.new_shape()
+        for ya, yb in bouts:  # du bout replié à droite (ya) à la pointe de gauche (yb), puis retour, un peu plus épais
+            h = yb - ya
+            xm = (x0 + x1) / 2
+            sh.draw_bezier((x1, ya), (xm - 2, ya + h / 3), (x1, ya + 2 * h / 3), (x0, yb))
+            sh.draw_bezier((x0, yb), (x1 + 2, ya + 2 * h / 3), (xm, ya + h / 3), (x1, ya))
+        sh.finish(color=None, fill=(0, 0, 0), closePath=True)
+        sh.commit()
+    if style == 'trace':
+        pg.traits.append(lambda: dessine((y0, ym), (y1, ym)))
+    elif style == 'moities':
+        pg.traits.append(lambda: dessine((y0, ym)))
+        pg.traits.append(lambda: dessine((y1, ym)))
+    elif style == 'crochet':
+        def crochet():
+            sh = pg.page.new_shape()
+            a, b, e = y0 - SP, y1 + SP, 0.5 * SP
+            sh.draw_bezier((x1 + 3, a), (x1, a + 2), (x0 + e, a + 3), (x0, a + 3))
+            sh.draw_line((x0, a + 3), (x0, b - 3))
+            sh.draw_bezier((x0, b - 3), (x0 + e, b - 3), (x1, b - 2), (x1 + 3, b))
+            sh.draw_line((x1 + 3, b), (x0 + e, b - 5))
+            sh.draw_line((x0 + e, b - 5), (x0 + e, a + 5))
+            sh.finish(color=None, fill=(0, 0, 0), closePath=True)
+            sh.commit()
+        pg.traits.append(crochet)
+    else:
+        raise ValueError(style)
+
+
 def _grave_systeme(pg, part, sy, y_haut, premier):
     tops = [y_haut + i * part.ecart_portees * SP for i in range(len(sy.portees))]
     bas = [t + 4 * SP for t in tops]
@@ -496,6 +539,8 @@ def _grave_systeme(pg, part, sy, y_haut, premier):
         if sy.etiquettes and nom:
             # une étiquette longue (« Basso Continuo ») finit avant la portée, comme dans les logiciels
             pg.texte(min(X0 - 60, X0 - 8 - pymupdf.Font('helv').text_length(nom, 10)), t + 2.4 * SP, nom)
+    if sy.accolade:
+        _grave_accolade(pg, sy.accolade_style, tops[sy.accolade[0]], bas[sy.accolade[1]])
     # trait de début de système (relie les portées)
     pg.trait(X0, tops[0], X0, bas[-1], 0.8)
     pg.liaisons = {}  # (portée, voix) -> départ de la liaison en cours (x, y)

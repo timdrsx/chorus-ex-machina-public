@@ -13,6 +13,7 @@ au même instant, à défaut (portée sans paroles, comme les ténors-basses d'u
 celles d'une autre portée. Avec des reprises, chaque passage prend le couplet correspondant.
 """
 import bisect
+import itertools
 import re
 from collections import defaultdict
 from fractions import Fraction as F
@@ -27,6 +28,8 @@ INSTRUMENTS = re.compile(r"\b(tromp\w*|trump\w*|trp|tpt|trb|trombon\w*|cor|cors|
                          r"pic+olo|hb|hautbois|ob|oboe\w*|cl|clarinet\w*|bn|basson\w*|fag\w*|sax\w*|vl|vln|vlns|violon\w*|"
                          r"violin\w*|vla|viola|vc|vlc|violoncel\w*|cello|cb|contrebas\w*|cordes|strings|timb\w*|timp\w*|"
                          r"perc\w*|org)\b\.?", re.I)
+SATB = ('Soprano', 'Alto', 'Ténor', 'Basse')
+PEU_DE_PAROLES = 0.2  # part des attaques qui ont une syllabe : en dessous, la portée n'a pas ses propres paroles
 SUFFIXES = {1: [''], 2: [' 1 (aigu)', ' 2 (grave)'], 3: [' 1 (aigu)', ' 2 (milieu)', ' 3 (grave)'],
             4: [' 1', ' 2', ' 3', ' 4']}
 # noms de portée qui annoncent deux pupitres
@@ -365,6 +368,24 @@ def _accompagnement(portees):
     return out
 
 
+def _claviers(portees):
+    """Portées réunies par une accolade à côté d'autres portées qui, elles, ont des paroles : le piano ou l'orgue.
+
+    Un chœur sur deux portées est lui aussi souvent sous une accolade (« S/A » et « T/B » sous un soliste) : il a des
+    paroles sous au moins une de ses portées, ou des noms de pupitres."""
+    def paroles(p):
+        return sum(1 for n in p['notes'] if n['paroles']) / (len({n['t'] for n in p['notes']}) or 1)
+    out = set()
+    if not any(not p.get('accolade') and any(n['paroles'] for n in p['notes']) for p in portees):
+        return out
+    for acc, g in itertools.groupby(range(len(portees)), key=lambda i: bool(portees[i].get('accolade'))):
+        g = list(g)
+        if acc and not any(paroles(portees[i]) >= PEU_DE_PAROLES or _serree(portees[i]['nom'], portees[i]['cle'])
+                           or (pupitre(portees[i]['nom']) or '').startswith(SATB) for i in g):
+            out.update(g)
+    return out
+
+
 TUTTI_SYSTEMES = 2  # systèmes de la fin de la pièce où un chœur n'est plus dessiné, au moins
 
 
@@ -497,7 +518,7 @@ def _noms_serres(partition, chantees, relais):
     # deux portées chantées, sol puis fa, chargées d'accords ou de deux voix : SATB serré. Elles peuvent être tout le
     # chœur, ou celui d'une pièce dont d'autres systèmes nomment les quatre pupitres, chacun sur sa portée
     reste = [i for i in noms if i not in relais]
-    satb = [i for i in reste if noms[i] in ('Soprano', 'Alto', 'Ténor', 'Basse')]
+    satb = [i for i in reste if noms[i] in SATB]
     if len(satb) == 4 and len({noms[i] for i in satb}) == 4:
         ou = _systemes(partition, [x for i in satb for x in portees[i]['notes']])
         reste = [i for i in reste if i not in satb]
@@ -553,12 +574,12 @@ def structure_auto(partition):
         chante = bool(p['notes']) and not clavier and (avec_paroles > 0 or len(portees) <= 6)
         attaques = len({n['t'] for n in p['notes']}) or 1
         out.append({'index': i, 'chante': chante, 'nom': nom, 'paroles': avec_paroles,
-                    'peu_de_paroles': avec_paroles < 0.2 * attaques})
+                    'peu_de_paroles': avec_paroles < PEU_DE_PAROLES * attaques})
     if not any(s['chante'] for s in out):
         # tout ressemble à un clavier (accolade lue « Piano ») : c'est en fait le chœur
         for s in out:
             s['chante'] = bool(portees[s['index']]['notes'])
-    for i in _accompagnement(portees):
+    for i in _accompagnement(portees) | _claviers(portees):
         out[i]['chante'] = False
     ch = [s['index'] for s in out if s['chante']]
     resserre = _resserre(partition, ch)

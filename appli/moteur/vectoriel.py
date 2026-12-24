@@ -17,6 +17,7 @@ Chaque mesure est contrôlée : une voix qui ne remplit pas exactement sa mesure
 import bisect
 import itertools
 import re
+import unicodedata
 from collections import Counter, defaultdict
 from fractions import Fraction as F
 
@@ -591,6 +592,83 @@ def systemes_page(portees, verts):
     return [sorted(g) for g in sorted(groupes.values(), key=min)]
 
 
+ACCOLADE_TAILLE = 9  # interlignes : une accolade écrite en caractère est agrandie à la hauteur de ses portées
+
+
+def _contour(d, n=8):
+    """Points du contour d'un tracé (courbes échantillonnées : leurs points de contrôle débordent du dessin)."""
+    out = []
+    for x in d['items']:
+        if x[0] == 'l':
+            out += [(x[1].x, x[1].y), (x[2].x, x[2].y)]
+        elif x[0] == 'c':
+            a, b, c, e = x[1:5]
+            for k in range(n + 1):
+                t = k / n
+                u, v, w, z = (1 - t) ** 3, 3 * t * (1 - t) ** 2, 3 * t * t * (1 - t), t ** 3
+                out.append((u * a.x + v * b.x + w * c.x + z * e.x, u * a.y + v * b.y + w * c.y + z * e.y))
+    return out
+
+
+def _pointe_au_milieu(pts):
+    """Forme d'accolade « { » : une pointe à gauche, à mi-hauteur, et des bouts repliés à droite. Un crochet « [ » a son
+    trait droit à gauche jusqu'aux deux bouts. (Le ventre d'une accolade de MuseScore 2 va aussi loin que sa pointe.)"""
+    y0, y1 = min(y for _, y in pts), max(y for _, y in pts)
+    x0, x1 = min(x for x, _ in pts), max(x for x, _ in pts)
+    if y1 <= y0:
+        return False
+    pointe = [(y - y0) / (y1 - y0) for x, y in pts if x < x0 + 0.1 * (x1 - x0)]
+    return all(0.08 < h < 0.92 for h in pointe) and any(0.45 < h < 0.55 for h in pointe)
+
+
+def accolades_page(page, portees):
+    """Rangs des portées réunies par une accolade « { » (piano, orgue ; ou chœur sur deux portées), dessinée à gauche
+    des portées, du haut de la première au bas de la dernière.
+
+    Elle est écrite en un caractère géant (MuseScore, Sibelius), ou dessinée d'un tracé (MuseScore 2) ou de deux moitiés
+    (Finale)."""
+    if len(portees) < 2:
+        return set()
+    out = set()
+
+    def pose(x0, x1, y0, y1, haut_sur=True):
+        c = [i for i, p in enumerate(portees) if p.x0 - 6 * p.sp < x0 < p.x0 and x1 < p.x0 + p.sp]
+        a = min(c, key=lambda i: abs(portees[i].top - y0), default=None)
+        if haut_sur and a is not None and abs(portees[a].top - y0) > 1.6 * portees[a].sp:
+            return
+        b = next((i for i in c if abs(portees[i].bottom - y1) < 1.6 * portees[i].sp), None)
+        if a is not None and b is not None and a < b:
+            out.update(range(a, b + 1))
+    sp = float(np.median([p.sp for p in portees]))
+    for t in page.get_texttrace():
+        if t['size'] > ACCOLADE_TAILLE * sp:
+            for c in t['chars']:
+                x, y = c[2]
+                if not chr(c[0]).isalnum() and not chr(c[0]).isspace():
+                    # (MuseScore étire le caractère : son pied est exact, son sommet approché)
+                    pose(x, x, y - t['size'], y, haut_sur=False)
+    gauche = max(p.x0 for p in portees) + sp
+    formes_ = []
+    for d in texte_pdf.traces(page):
+        r = d['rect']
+        if d.get('fill') is None or r.height < 3 * sp or r.x0 > gauche or len(d['items']) < 2:
+            continue
+        pts = _contour(d)
+        if pts and max(x for x, _ in pts) - min(x for x, _ in pts) < 4 * sp:
+            formes_.append(pts)
+    # moitiés d'une même accolade : l'une sous l'autre, de même hauteur, elles se touchent à la pointe
+    for i, a in enumerate(formes_):
+        for b in [None] + formes_[:i] + formes_[i + 1:]:
+            pts = a + (b or [])
+            ya, yb = [y for _, y in a], [y for _, y in b or a]
+            if b is not None and not (abs(max(ya) - min(yb)) < 0.5 * sp and abs(
+                    (max(ya) - min(ya)) - (max(yb) - min(yb))) < sp):
+                continue
+            if _pointe_au_milieu(pts):
+                pose(min(x for x, _ in pts), max(x for x, _ in pts), min(y for _, y in pts), max(y for _, y in pts))
+    return out
+
+
 def lit(chemin):
     """Lit le PDF : renvoie le modèle de lecture.lire (mesures, portées, alertes) ou None si illisible ainsi.
 
@@ -623,7 +701,8 @@ def _lit(chemin, c_barre, vus):
     armures = {}
     dernieres_alt = defaultdict(dict)
     lus = tetes_vues = 0
-    formes = {}  # nombre de portées d'un système -> pupitres associés
+    formes = {}  # portées d'un système (sous une accolade ou non) -> pupitres associés
+    a_part = False  # une accolade a été vue à côté d'autres portées : c'est celle d'un clavier
     reports = {}  # partie -> durée de la note qui enjambe la dernière barre du système précédent (Mensurstrich)
     with doc:
         for pno, page in enumerate(doc):
@@ -649,8 +728,11 @@ def _lit(chemin, c_barre, vus):
             # petites qui ne sont pas des petites notes
             taille_tetes = np.median([g.taille for g in gl if g.c in TETES]) / sp
             _portees_glyphes(gl, portees, _lignes_supp(page, sp))
+            accolades = accolades_page(page, portees)
             for gsys in systemes_page(portees, verts):
                 cession.cede()
+                acc = tuple(i in accolades for i in gsys)
+                a_part = a_part or len(set(acc)) > 1
                 sst = [portees[i] for i in gsys]
                 gl_sys = [g for g in gl if g.portee in gsys]
                 # étiquettes (texte à gauche des portées)
@@ -659,11 +741,17 @@ def _lit(chemin, c_barre, vus):
                     w = [m for m in mots if m[2] < st.x0 - 1 and st.top - st.sp < (m[1] + m[3]) / 2 < st.bottom + st.sp]
                     e = ' '.join(m[4] for m in sorted(w, key=lambda m: (round(m[3]), m[0])))
                     etiq.append(e if re.search(r'[^\W_]', e) else None)  # un signe seul (accolade) n'est pas un nom
-                if not any(etiq) and len(sst) in formes:
-                    idx = formes[len(sst)]
+                # (une accolade ne sépare les portées que dans une pièce où elle côtoie d'autres portées)
+                forme = acc if a_part else len(sst)
+                if not any(etiq) and forme in formes:
+                    idx = formes[forme]
+                elif a_part:
+                    idx = _associe_accolades(parties, sst, etiq, gl, acc)
                 else:
                     idx = _associe_parties(parties, sst, etiq, gl)
-                formes[len(sst)] = idx
+                    for k, x in zip(idx, acc):
+                        parties[k].setdefault('accolade', x)
+                formes[forme] = idx
                 r = _systeme(pno, sst, idx, gl_sys, verts, polys, courbes, syl, taille_tetes, parties, mesures, qdebut,
                              chiffrage, cles_courantes, armures, dernieres_alt, alertes, page, gsys, c_barre, vus,
                              reports)
@@ -674,7 +762,8 @@ def _lit(chemin, c_barre, vus):
     if not lus or not mesures:
         return None
     # mesures sans aucune voix juste : la lecture vectorielle n'est pas fiable pour ce document
-    return {'mesures': mesures, 'parties': parties, 'alertes': alertes, 'tempos': tempos, 'tetes_vues': tetes_vues}
+    return {'mesures': mesures, 'parties': parties, 'alertes': alertes, 'tempos': tempos, 'tetes_vues': tetes_vues,
+            'a_part': a_part}
 
 
 def _noms_abreges(parties, etiq, cles):
@@ -689,6 +778,35 @@ def _noms_abreges(parties, etiq, cles):
         e and not _abrev(e, p['nom']) and any(_abrev(e, q['nom']) for q in parties) for p, e in zip(parties, etiq))
 
 
+def _associe_accolades(parties, sst, etiq, gl, acc):
+    """_associe_parties, les portées sous une accolade (le clavier) et les autres (le chœur) rangées chacune entre
+    elles : sans quoi, dans un système où une partie du chœur se tait et n'est pas gravée, les voix qui restent
+    prennent les portées du piano."""
+    idx = [None] * len(sst)
+    for sous in (False, True):
+        ks = [k for k, a in enumerate(acc) if a == sous]
+        rangs = [i for i, p in enumerate(parties) if bool(p.get('accolade')) == sous]
+        siennes = [parties[i] for i in rangs]
+        if not ks:
+            continue
+        if sous and len(ks) == len(rangs):
+            r = range(len(ks))  # (une main du piano change souvent de clé)
+        else:
+            r = _associe_parties(siennes, [sst[k] for k in ks], [etiq[k] for k in ks], gl)
+        for k, j in zip(ks, r):
+            idx[k] = siennes[j]
+    for k, p in enumerate(idx):  # portées nouvelles, dans l'ordre du système
+        i = next((i for i, q in enumerate(parties) if q is p), None)
+        if i is None:
+            i = len(parties)
+            p['accolade'] = acc[k]
+            if not p['etiquettes']:
+                p['nom'] = f'Portée {i + 1}'
+            parties.append(p)
+        idx[k] = i
+    return idx
+
+
 def _associe_parties(parties, sst, etiq, gl):
     """Associe chaque portée du système à une partie (pupitre) : même nombre de portées -> dans l'ordre ;
     sinon par l'étiquette ; une portée sans correspondance devient une nouvelle partie."""
@@ -697,11 +815,13 @@ def _associe_parties(parties, sst, etiq, gl):
             parties.append({'nom': etiq[i] or f'Portée {i + 1}', 'etiquettes': {etiq[i]} if etiq[i] else set(),
                             'notes': [], 'silences': [], 'cle': None})
         return list(range(len(sst)))
-    cles_sys = []
+    cles_sys, octaves = [], []
     for st in sst:
         bande = [g for g in gl if st.top - 2 * st.sp < g.y < st.bottom + 2 * st.sp]
         c = [g for g in bande if g.c in CLES and g.x < st.x0 + 8 * st.sp]
-        cles_sys.append(CLES[_cle_debut(c, bande, st).c][0] if c else None)
+        cle = CLES[_cle_debut(c, bande, st).c] if c else (None, 0)
+        cles_sys.append(cle[0])
+        octaves.append(cle[1] == -1)
     # même nombre de portées : dans l'ordre, sauf si une étiquette en contredit le nom (une étiquette sans lettre,
     # « 5 » pour « Quinto », ne contredit rien ; une étiquette portée par deux portées du système non plus : « T » pour
     # le chantre et pour le ténor ne désigne aucune des deux)
@@ -749,6 +869,8 @@ def _associe_parties(parties, sst, etiq, gl):
                 # chantés : le piano qui reste seul garde ses portées
                 acc = [k for k in cands if not parties[k]['etiquettes'] and _sans_paroles(parties[k])]
                 cands = acc or cands
+                # la clé de sol octaviée des ténors, restés seuls avec les basses, n'est pas celle des sopranes
+                cands = [k for k in cands if parties[k]['cle'].endswith('8b') == octaves[i]] or cands
             j = min(cands) if cands else None
         if j is None:
             parties.append({'nom': e or f'Portée {len(parties) + 1}', 'etiquettes': {e} if e else set(),
@@ -1575,6 +1697,47 @@ def _groupe_nolet(ens, val, x, sp):
 MINUSCULE = 0.5  # un texte plus petit que cette part de la taille des paroles n'en est pas une
 
 
+def _voyelle_au_bord(texte, debut):
+    """Le texte commence (h muet compris) ou finit par une voyelle, accents et ponctuation à part."""
+    t = [c for c in unicodedata.normalize('NFD', texte.lower()) if c.isalpha()]
+    return bool(t) and (t[0] in 'aeiouyœæh' if debut else t[-1] in 'aeiouyœæ')
+
+
+def _elisions(ligne, types, pose, att, sp):
+    """Deux mots chantés sur une seule note (« te‿es-pan-te », « gloi-re‿im-mor- ») : le petit arc est un dessin, le
+    texte n'a qu'une espace, et une attaque ne prend qu'une syllabe. La syllabe restée sans note rejoint sa voisine,
+    « te‿es », si les deux voyelles se touchent. Seulement une syllabe isolée tout près d'une note, sur une ligne
+    dont presque toutes les syllabes ont la leur : un texte serré (psaume, récitation) en perd plusieurs de suite."""
+    if 3 * len(pose) < 2 * len(ligne):
+        return
+    posees = set(pose)
+
+    def lie(i, j):
+        a, b = ligne[i], ligne[j]
+        ecart = b['x0'] - (2 * a['x'] - a['x0'])
+        return (0.2 * a['taille'] < ecart < 0.75 * a['taille'] and not a['lie'] and a['t'][-1] not in '.!?;:'
+                and _voyelle_au_bord(a['t'], False) and _voyelle_au_bord(b['t'], True))
+    for i, s in enumerate(ligne):
+        if i in posees or min((abs(a['_x'] - s['x']) for a in att), default=99 * sp) > 2.6 * sp:
+            continue
+        g, d = i - 1 if i else None, i + 1 if i + 1 < len(ligne) else None
+        if any(k is not None and k not in posees for k in (g, d)):
+            continue
+        if g is not None and s['x0'] < 2 * ligne[g]['x'] - ligne[g]['x0'] - 0.2 * s['taille']:
+            continue  # imprimée par-dessus la précédente : un doublon, pas un mot de plus
+        if g is not None and g in pose and lie(g, i):
+            a, b = g, i
+        elif d is not None and d in pose and lie(i, d):
+            a, b = i, d
+        else:
+            continue
+        k = g if b == i else d
+        debut, suite = types[a] in ('begin', 'single'), types[b] in ('begin', 'middle')
+        ligne[k] = dict(ligne[k], t=ligne[a]['t'] + '‿' + ligne[b]['t'])
+        types[k] = ('begin' if debut else 'middle') if suite else ('single' if debut else 'end')
+        posees.discard(k)  # une note ne reçoit pas trois mots
+
+
 def _paroles(sst, idx, syl, parties, mrec):
     """Syllabes du texte du PDF posées sous leur note (couplets = lignes successives)."""
     if not mrec:
@@ -1665,6 +1828,7 @@ def _paroles(sst, idx, syl, parties, mrec):
                 if i not in pose and j not in prise:
                     pose[i] = j
                     prise.add(j)
+            _elisions(ligne, types, pose, att, st.sp)
             recit = None  # note de récitation (psalmodie) en cours : les syllabes suivantes s'y ajoutent
             for i, s in enumerate(ligne):
                 if i in pose:
@@ -1945,7 +2109,8 @@ def lire_modele(chemin):
         cle = 'G8b' if p['cle'] == 'G' and TENOR.match((p['nom'] or '').strip()) else p['cle'] or 'G'
         portees.append({'nom': p['nom'], 'cle': cle, 'armure': p.get('fifths', 0), 'notes': notes,
                         'silences': [{k: v for k, v in n.items() if not k.startswith('_')} for n in p['silences']],
-                        'instrument': '', 'textes': p.get('textes', [])})
+                        'instrument': '', 'textes': p.get('textes', []),
+                        **({'accolade': True} if p.get('accolade') and r['a_part'] else {})})
     for a in alertes:
         a.pop('court', None)
     tempos = sorted({t['t']: t for t in r['tempos'] if 'qpm' in t}.values(), key=lambda t: t['t'])

@@ -1656,6 +1656,8 @@ def lire_musicxml(path, source, reprises=True):
     # portées
     noms = Counter()
     portees = []
+    # partie à plusieurs portées (accolade) à côté de parties qui n'en ont qu'une : un clavier (voir lignes._claviers)
+    clavier = len({isinstance(p, stream.PartStaff) for p in parts}) > 1
     for pi, p in enumerate(parts):
         nom = (p.partName or (p.getInstrument().instrumentName if p.getInstrument() else None) or f'Portée {pi+1}')
         nom = nom.strip()
@@ -1691,6 +1693,8 @@ def lire_musicxml(path, source, reprises=True):
                         'notes': notes, 'silences': silences, 'instrument': (p.getInstrument().instrumentName
                                                                               if p.getInstrument() else '') or '',
                         'textes': textes})
+        if clavier and isinstance(p, stream.PartStaff):
+            portees[-1]['accolade'] = True
     if source == 'omr' and _partie_unique_homr(path):
         _separe_systemes(portees, mesures, _systemes(mlists[0]), alertes)
         for po in portees[len(parts):]:  # portées ajoutées : leur nom compte aussi pour les distinguer

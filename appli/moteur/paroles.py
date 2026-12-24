@@ -756,6 +756,24 @@ def syllabations():
         return frozenset()
 
 
+def reunit(morceaux, principal, ecrits, langue):
+    """Mots chantés sur une même note (« te‿es ») : phonèmes bout à bout, noyau du morceau principal. En français, le
+    « e » muet s'élide devant une voyelle (« gloi-re‿im-mor-telle » : « ri »), pas devant un h écrit."""
+    phones, noyau = [], 0
+    for q, (ph, nuc) in enumerate(morceaux):
+        ph = list(ph)
+        suivant = morceaux[q + 1][0] if q + 1 < len(morceaux) else None
+        if (langue == 'fr' and suivant and len(ph) > 1 and ph[-1] == 'ə' and est_voyelle(suivant[0])
+                and not ecrits[q + 1].startswith('h')):
+            ph.pop()
+            if q == principal:
+                principal = q + 1
+        elif q == principal:
+            noyau = len(phones) + nuc
+        phones += ph
+    return phones, noyau
+
+
 def glisse(p):
     """i, u, y suivis d'une voyelle dans la même syllabe : semi-voyelles j, w, ɥ (comme repartit)."""
     p = list(p)
@@ -1024,19 +1042,19 @@ class Prononciation:
             sons.append([])
             for j, p in enumerate(parts):
                 phones, nuc = res[j]
-                extra = []
+                extra, ecrits = [], []
                 if len(p) > 1:
                     morceaux = p[:-1] if j == 0 else p[1:]
                     for q, x in enumerate(morceaux):
                         xs = nettoie_syllabe(x)
                         if xs:
                             extra.append(self.mot([xs], langue, pris.get((j, q)))[0])
+                            ecrits.append(xs)
                 if extra and j == 0:
                     # « Ky-ri-e‿e-lei-son » : le morceau élidé passe en attaque
-                    pre = sum((e_[0] for e_ in extra), [])
-                    phones, nuc = pre + phones, nuc + len(pre)
+                    phones, nuc = reunit(extra + [(phones, nuc)], len(extra), ecrits + [syls[j]], langue)
                 elif extra:
-                    phones = phones + sum((e_[0] for e_ in extra), [])
+                    phones, nuc = reunit([(phones, nuc)] + extra, 0, [syls[j]] + ecrits, langue)
                 sons[-1].append([list(phones), nuc])
         if self.enchainement:
             n = enchaine(mots, sons)

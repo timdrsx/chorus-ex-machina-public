@@ -57,11 +57,17 @@ def cede():
     _attend(_js().attends(0))
 
 
+_SCAN = [False]  # la lecture d'un scan est en cours : de longs calculs d'un seul bloc (homr)
+
+
 def _cede_moteur():
     """cede() pour moteur.cession : seulement dans un appel suspendable (tâche, requête) ; ailleurs, rien."""
     from pyodide.ffi import can_run_sync
     if can_run_sync():
-        cede()
+        if _SCAN[0]:
+            _attend(_js().laissePasser(150))
+        else:
+            cede()
 
 
 def tache(f):
@@ -197,7 +203,11 @@ def _installe_scans(progres=None):
 def _omr_site(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True):
     if LECTEUR_SCANS is None:
         _installe_scans(progres)
-    return LECTEUR_SCANS(chemin, travail, progres, langues)
+    _SCAN[0] = True
+    try:
+        return LECTEUR_SCANS(chemin, travail, progres, langues)
+    finally:
+        _SCAN[0] = False
 
 
 def _musescore_site(src, out):

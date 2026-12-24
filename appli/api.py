@@ -169,6 +169,9 @@ def _prend_verrou(verrou):
         DORT(0.2)
 
 
+_LUE = [None]  # titre de la partition qui tient _verrou_lecture
+
+
 def lance_lecture(P, preparation=None, **kw):
     """Lit la partition dans une tâche à part ; les lectures passent l'une après l'autre, et jamais deux à la fois
     sur le même projet (409). preparation : ce qu'il faut changer dans le projet avant, une fois la place réservée.
@@ -176,9 +179,11 @@ def lance_lecture(P, preparation=None, **kw):
     def tache():
         try:
             if not _verrou_lecture.acquire(blocking=False):
-                P.etat['progres'] = 'En attente : une autre partition est en cours de lecture…'
+                P.etat['progres'] = (f'En attente : la lecture de « {_LUE[0]} » doit finir d\'abord…' if _LUE[0] else
+                                     'En attente : une autre partition est en cours de lecture…')
                 P.sauve()
                 _prend_verrou(_verrou_lecture)
+            _LUE[0] = P.etat.get('titre')
             try:
                 if kw.get('ouvert'):
                     lit_ouvert(P, kw.get('corrige'))
@@ -187,6 +192,7 @@ def lance_lecture(P, preparation=None, **kw):
                 if REPRISE and P.etat.pop('lecture_demandee', None) is not None:
                     P.sauve()
             finally:
+                _LUE[0] = None
                 _verrou_lecture.release()
         finally:
             LECTURES.pop(P.id, None)
@@ -297,9 +303,27 @@ def projets():
 def depose(fichier):
     nom, data = examine(fichier, FORMATS, "Ce type de fichier ({ext}) n'est pas une partition que l'appli sait "
                                           f'lire. Formats acceptés : {FORMATS_TEXTE}.')
+    P = _deja_en_lecture(nom, data) if REPRISE else None
+    if P is not None:
+        return {'id': P.id}
     P = Projet.creer(nom, data)
     lance_lecture(P)
     return {'id': P.id}
+
+
+def _deja_en_lecture(nom, data):
+    """Site : le projet de ce même fichier, en cours de lecture. Une lecture coupée repart seule à l'ouverture du site ;
+    redéposer le fichier rouvre cette lecture au lieu d'en mettre une seconde en attente derrière elle."""
+    for ident in list(LECTURES):
+        P = _ou_none(ident)
+        if P is None or P.etat.get('parent') or P.etat.get('ext') != Path(nom).suffix.lower():
+            continue
+        try:
+            if P.source.stat().st_size == len(data) and P.source.read_bytes() == bytes(data):
+                return P
+        except OSError:
+            continue
+    return None
 
 
 def nature(fichier):
@@ -490,7 +514,7 @@ def reglages(ident, r):
 
 def controle(ident):
     P = charge_lu(ident)
-    return fichier(P.dir / 'controle.musicxml', 'application/vnd.recordare.musicxml+xml',
+    return fichier(P.controle_a_jour(), 'application/vnd.recordare.musicxml+xml',
                    f"{P.etat['titre']} - controle.musicxml")
 
 

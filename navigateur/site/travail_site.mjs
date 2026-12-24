@@ -27,6 +27,13 @@ let sert = null;
 // appelé par Python (site_web.py)
 self.chorusSite = {
   attends: (ms) => new Promise((ok) => setTimeout(ok, ms)),
+  // pendant la lecture d'un scan : les requêtes en cours passent d'abord, dans la limite de ms. Une requête demande
+  // plusieurs tours du Worker (envoi du fichier, stockage) ; à un tour par calcul de homr, l'examen d'un fichier
+  // prenait 10 s sur le portable
+  async laissePasser(ms) {
+    const fin = performance.now() + ms;
+    do await new Promise((ok) => setTimeout(ok, 0)); while (enCours.size && performance.now() < fin);
+  },
   tache(f) {
     // lancée au tour suivant, hors de la pile de la requête qui l'a demandée : une tâche démarrée par callPromising
     // depuis un appel Python lui-même suspendable corrompt la mémoire de Pyodide à sa première suspension

@@ -33,7 +33,7 @@ import numpy as np
 from music21 import (bar, chord, clef as m21clef, converter, expressions, harmony, note, repeat, stream,
                      tempo as m21tempo)
 
-from . import agogique, fredonne, metronome, synthese_externe
+from . import agogique, cession, fredonne, metronome, synthese_externe
 
 OUTILS = Path(__file__).resolve().parent.parent / 'outils'
 
@@ -196,7 +196,12 @@ def _vectoriel_ou_rien(chemin, progres=None, echecs=None):
         return None
     f = vectoriel.fiabilite(part)
     if f < FIABILITE_MIN:
-        return None
+        # chœur et piano : les triolets sans chiffre du piano, jamais chanté, ne font pas rejeter des voix bien lues
+        # (la reconnaissance optique qui suivrait est bien plus lente et moins juste)
+        from . import lignes
+        chantees = {s['index'] for s in lignes.structure_auto(part) if s['chante']}
+        if len(chantees) == len(part['portees']) or vectoriel.fiabilite(part, chantees) < FIABILITE_MIN:
+            return None
     part['titre'] = Path(chemin).stem
     part['fiabilite'] = round(f, 3)
     if not any(n['paroles'] for p in part['portees'] for n in p['notes']):
@@ -326,9 +331,12 @@ def omr(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True):
         if progres:
             progres(f'Préparation des pages : {i + 1} sur {total}')
         gris = image()
+        cession.cede()  # site : moteur.cession
         # homr lit mieux l'image d'origine que la page binarisée
         cv2.imencode('.png', gris)[1].tofile(str(out / 'homr' / f'page{i + 1:03d}.png'))
+        cession.cede()
         bw, _ = nettoyage.nettoie(gris)
+        cession.cede()
         f = out / f'page{i + 1:03d}.png'
         cv2.imencode('.png', bw)[1].tofile(str(f))
         if sans_audiveris:  # le PDF nettoyé ne sert qu'à Audiveris

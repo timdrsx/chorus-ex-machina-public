@@ -386,6 +386,14 @@ def _claviers(portees):
     return out
 
 
+def _main_gauche(portees, structure):
+    """Main gauche d'un clavier dont seule la portée du haut porte le nom (scan : accolade pas vue) : la portée en clé
+    de fa, sans nom ni paroles, juste sous une portée en clé de sol nommée « Piano » ou « Orgue » et pas chantée."""
+    return {i for i, p in enumerate(portees) if i and p['cle'].startswith('F') and structure[i]['peu_de_paroles']
+            and re.fullmatch(r'(Portée \d+)?', p['nom'].strip()) and portees[i - 1]['cle'].startswith('G')
+            and not structure[i - 1]['chante'] and any(k in portees[i - 1]['nom'].lower() for k in CLAVIERS)}
+
+
 TUTTI_SYSTEMES = 2  # systèmes de la fin de la pièce où un chœur n'est plus dessiné, au moins
 
 
@@ -579,7 +587,7 @@ def structure_auto(partition):
         # tout ressemble à un clavier (accolade lue « Piano ») : c'est en fait le chœur
         for s in out:
             s['chante'] = bool(portees[s['index']]['notes'])
-    for i in _accompagnement(portees) | _claviers(portees):
+    for i in _accompagnement(portees) | _claviers(portees) | _main_gauche(portees, out):
         out[i]['chante'] = False
     ch = [s['index'] for s in out if s['chante']]
     resserre = _resserre(partition, ch)

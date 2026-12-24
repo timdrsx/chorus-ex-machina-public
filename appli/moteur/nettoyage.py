@@ -7,6 +7,8 @@ des portées fait environ 22 pixels, on égalise le fond et on binarise localeme
 import cv2
 import numpy as np
 
+from . import cession
+
 INTERLIGNE_VISEE = 22
 
 
@@ -40,12 +42,28 @@ def angle(gris):
     h, w = noir.shape
     best, best_a = -1, 0.0
     for a in np.arange(-2.0, 2.01, 0.1):
+        cession.cede()  # site : la page reçoit ses réponses pendant la préparation (moteur.cession)
         M = cv2.getRotationMatrix2D((w / 2, h / 2), a, 1)
         r = cv2.warpAffine(noir, M, (w, h), flags=cv2.INTER_NEAREST)
         score = np.var(r.sum(1))
         if score > best:
             best, best_a = score, a
     return float(best_a)
+
+
+def _debruite(gris, bande=160):
+    """Débruitage, le plus long calcul du nettoyage. Sur le site, par bandes, en rendant la main entre deux : chaque
+    pixel ne dépend que de ses voisins à 13 pixels au plus (fenêtres de 21 et de 7), le résultat est le même."""
+    def f(x):
+        return cv2.fastNlMeansDenoising(x, None, h=12, templateWindowSize=7, searchWindowSize=21)
+    if not cession.actif():
+        return f(gris)
+    marge, h, out = 16, gris.shape[0], np.empty_like(gris)
+    for y in range(0, h, bande):
+        haut = max(0, y - marge)
+        out[y:y + bande] = f(gris[haut:min(h, y + bande + marge)])[y - haut:][:bande]
+        cession.cede()
+    return out
 
 
 def nettoie(gris):
@@ -61,7 +79,9 @@ def nettoie(gris):
     # fond égalisé (ombres, papier jauni), puis binarisation locale
     fond = cv2.morphologyEx(gris, cv2.MORPH_CLOSE, cv2.getStructuringElement(cv2.MORPH_RECT, (31, 31)))
     norm = cv2.divide(gris, fond, scale=255)
-    norm = cv2.fastNlMeansDenoising(norm, None, h=12, templateWindowSize=7, searchWindowSize=21)
+    cession.cede()
+    norm = _debruite(norm)
+    cession.cede()
     bw = cv2.adaptiveThreshold(norm, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, 41, 15)
     # petites taches isolées
     n, lab, stats, _ = cv2.connectedComponentsWithStats(255 - bw, connectivity=8)

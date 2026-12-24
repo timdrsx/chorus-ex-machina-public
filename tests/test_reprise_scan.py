@@ -142,3 +142,115 @@ def test_reprise_n_affiche_pas_l_etape_d_avant_la_coupure(tmp_path, monkeypatch)
     P.etat.update(statut='lecture', lecture_demandee={}, progres='Lecture des paroles : page 1 sur 3')
     P.sauve()
     assert api.resume(P.id)['progres'] == 'Reprise de la lecture…'
+
+
+@pytest.fixture
+def site(tmp_path, monkeypatch):
+    """Les routes du site, avec des lectures qui attendent qu'on les lance (site.taches)."""
+    import types
+
+    import api
+    from moteur import projet
+    taches = []
+    monkeypatch.setattr(projet, 'RACINE', tmp_path)
+    monkeypatch.setattr(api, 'REPRISE', True)
+    monkeypatch.setattr(api, 'TACHE', taches.append)
+    monkeypatch.setattr(api, 'LECTURES', {})
+    monkeypatch.setattr(api.garde, 'examine', lambda nom, data: {'pages': 1, 'scans': 1})
+    return types.SimpleNamespace(api=api, projet=projet, taches=taches)
+
+
+def test_fichier_en_cours_de_lecture_redepose(site):
+    """Le scan coupé a repris seul : le redéposer rouvre sa lecture, sans en mettre une seconde derrière elle."""
+    a = site.api.depose(('cantique.pdf', b'%PDF-1'))['id']
+    assert site.api.depose(('cantique (1).pdf', b'%PDF-1'))['id'] == a and len(site.taches) == 1
+    assert len([d for d in site.projet.RACINE.iterdir() if d.is_dir()]) == 1
+
+
+def test_autre_fichier_pendant_une_lecture(site):
+    a = site.api.depose(('cantique.pdf', b'%PDF-1'))['id']
+    assert site.api.depose(('gloria.pdf', b'%PDF-2'))['id'] != a and len(site.taches) == 2
+
+
+def test_fichier_deja_lu_redepose_est_relu(site):
+    a = site.api.depose(('un.pdf', b'%PDF-1'))['id']
+    site.api.LECTURES.clear()
+    assert site.api.depose(('deux.pdf', b'%PDF-1'))['id'] != a
+
+
+def test_hors_du_site_un_depot_est_toujours_nouveau(site, monkeypatch):
+    monkeypatch.setattr(site.api, 'REPRISE', False)
+    a = site.api.depose(('un.pdf', b'%PDF-1'))['id']
+    assert site.api.depose(('deux.pdf', b'%PDF-1'))['id'] != a
+
+
+def test_l_attente_nomme_la_partition_en_cours(site, monkeypatch):
+    vus = []
+
+    def lire(self, **kw):
+        if not vus:  # pendant la lecture de la première, la seconde trouve la place prise
+            vus.append(None)
+            monkeypatch.setattr(site.api, '_prend_verrou', lambda v: vus.append(site.api.charge(b).etat['progres']))
+            monkeypatch.setattr(site.api, '_verrou_lecture', Verrou())
+            site.taches[1]()
+
+    class Verrou:
+        def acquire(self, blocking=True):
+            return False
+
+        def release(self):
+            pass
+    monkeypatch.setattr(site.projet.Projet, 'lire', lire)
+    site.api.depose(('cantique.pdf', b'%PDF-1'))
+    b = site.api.depose(('gloria.pdf', b'%PDF-2'))['id']
+    verrou = site.api._verrou_lecture
+    try:
+        site.taches[0]()
+    finally:
+        if verrou.locked():
+            verrou.release()
+    assert vus[1] == "En attente : la lecture de « cantique » doit finir d'abord…"
+    assert site.api._LUE == [None]
+
+
+def test_homr_rend_la_main_entre_deux_calculs(monkeypatch):
+    """Sur le site, un calcul en WASM ne laisse passer aucune requête de la page : la cession se fait avant chacun."""
+    import sys
+    import types
+
+    from moteur import cession, homr_lecteur
+    ordre = []
+    monkeypatch.setitem(sys.modules, 'js', types.SimpleNamespace(
+        chorusHomr=types.SimpleNamespace(onnx=lambda *a: ordre.append('calcul') or [])))
+    pyodide = types.ModuleType('pyodide')
+    pyodide.ffi = types.ModuleType('pyodide.ffi')
+    pyodide.ffi.run_sync = pyodide.ffi.to_js = lambda x: x
+    monkeypatch.setitem(sys.modules, 'pyodide', pyodide)
+    monkeypatch.setitem(sys.modules, 'pyodide.ffi', pyodide.ffi)
+    monkeypatch.setattr(cession, '_CEDE', [lambda: ordre.append('main')])
+    monkeypatch.setattr(cession, 'PAS', 0)
+    m = homr_lecteur.moteur_navigateur()
+    m('encodeur', {}, [])
+    m('decodeur', {}, [])
+    assert ordre == ['main', 'calcul', 'main', 'calcul']
+
+
+def test_preparation_d_une_page_par_bandes_identique(monkeypatch):
+    """Sur le site, la préparation rend la main souvent, et l'image nettoyée ne change pas d'un pixel."""
+    from moteur import cession, nettoyage
+    alea = np.random.default_rng(1)
+    gris = alea.normal(215, 25, (500, 420))
+    for y in range(40, 460, 90):
+        for k in range(5):
+            gris[y + 11 * k:y + 11 * k + 2] -= 150
+    gris = gris.clip(0, 255).astype(np.uint8)
+    monkeypatch.setattr(cession, '_CEDE', [None])
+    entier, infos = nettoyage.nettoie(gris)
+    cessions = []
+    monkeypatch.setattr(cession, '_CEDE', [lambda: cessions.append(1)])
+    monkeypatch.setattr(cession, 'PAS', 0)
+    bandes, infos2 = nettoyage.nettoie(gris)
+    assert infos == infos2 and len(cessions) > 40
+    assert np.array_equal(entier, bandes)
+    assert np.array_equal(nettoyage._debruite(gris), cv2.fastNlMeansDenoising(gris, None, h=12, templateWindowSize=7,
+                                                                             searchWindowSize=21))

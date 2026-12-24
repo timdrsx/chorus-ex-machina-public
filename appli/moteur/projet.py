@@ -474,6 +474,17 @@ class Projet:
     def controle(self):
         mlignes.musicxml_controle(self.partition, self.lignes(), self.dir / 'controle.musicxml')
 
+    def controle_perime(self):
+        """La partition par pupitre ne vaut plus : elle est refaite quand on la demande (controle_a_jour). L'écrire tout
+        de suite prenait presque tout le temps d'un changement de pupitres (3,5 s sur 3,7 ; bien plus sur téléphone)."""
+        (self.dir / 'controle.musicxml').unlink(missing_ok=True)
+
+    def controle_a_jour(self):
+        f = self.dir / 'controle.musicxml'
+        if not f.exists():
+            self.controle()
+        return f
+
     def _progres_lecture(self, texte):
         self.etat['progres'] = texte
         self.sauve()
@@ -506,7 +517,7 @@ class Projet:
         defaut = self.voix_defaut()
         r['voix'] = {k: r['voix'].get(k, defaut[k]) for k in defaut}
         self.sauve()
-        self.controle()
+        self.controle_perime()
 
     # --- étape 3 : réglages ---------------------------------------------------------------
     def voix_defaut(self):

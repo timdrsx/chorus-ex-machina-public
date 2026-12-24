@@ -118,7 +118,7 @@ def test_note_tenue_au_dela_de_son_systeme():
 
 def enregistre(part, st):
     P = SimpleNamespace(partition=part, etat={'reglages': {'voix': {}}}, voix_defaut=dict, sauve=lambda: None,
-                        controle=lambda: None)
+                        controle_perime=lambda: None)
     projet.Projet.maj_structure(P, st)
     return P.etat['structure']
 

@@ -2130,8 +2130,10 @@ def lire_modele(chemin):
     return agogique.applique(modele)
 
 
-def fiabilite(modele):
-    """Part des mesures (portée par portée) dont chaque voix remplit exactement la mesure."""
-    total = len(modele['mesures']) * max(1, len(modele['portees']))
-    fausses = len({(a['mesure'], a['portee']) for a in modele['alertes'] if a.get('mesure')})
+def fiabilite(modele, portees=None):
+    """Part des mesures (portée par portée) dont chaque voix remplit exactement la mesure ; portees : rangs des
+    seules portées à compter (toutes sinon). Une alerte sans portée compte toujours."""
+    total = len(modele['mesures']) * max(1, len(modele['portees']) if portees is None else len(portees))
+    fausses = len({(a['mesure'], a['portee']) for a in modele['alertes'] if a.get('mesure')
+                   and (portees is None or a['portee'] is None or a['portee'] in portees)})
     return 1 - fausses / max(1, total)

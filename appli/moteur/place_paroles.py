@@ -55,18 +55,23 @@ CONNU_MIN = 3  # fréquence minimale, dans le lexique, d'un mot ou d'une syllabe
 MORCEAUX_MAX = 4
 RARE = 10  # une syllabe du lexique (pas un mot) se coupe quand même si ses morceaux sont tous RARE fois plus fréquents
 LIGNE_CONNUE = 0.7  # part de syllabes connues d'une ligne sous laquelle sa langue n'est pas celle du lexique
+ELISION_ESPACE = 2.2  # pas entre deux lettres : au plus, entre deux mots chantés sur une même note (« te es-pan-te »)
+ELISION_NOTE = 2.6  # interlignes : la syllabe sans note tombe à cette distance au plus de la note (vectoriel._elisions)
+ELISION_MILIEU = 1.5  # interlignes : la note est au milieu des deux mots
+ELISION_POSEES = 2 / 3  # part de la ligne qui a sa note : un texte serré perd plusieurs syllabes de suite
 PRES_NOTE = 1.5  # interlignes : chaque mot décollé tombe à cette distance au plus de sa note
 NUMERO = re.compile(r'^\(?\d{1,2}[.)]?$')
 
 
-def segmente(lettres, x0=0, tirets=(), fin_ligne=None):
+def segmente(lettres, x0=0, tirets=(), fin_ligne=None, bornes=None):
     """Lettres lues sur une ligne -> (numéro de couplet lu en tête ou None, [(texte, x du milieu, syllabique)]).
     Mots séparés par les espaces ; syllabes d'un mot par les traits d'union, collés (« Jé-sus ») ou isolés
     (« Jé - sus ») ; les traits de prolongation (« ___ ») et ce qui n'a pas de lettre sont écartés.
     tirets : x (pixels de la page) des traits d'union vus sur l'image (traits_union) : un trait entre la dernière
     lettre d'une syllabe et la première de la suivante les lie, même si le lecteur ne l'a pas écrit ; un trait
     après la dernière syllabe (à moins de « fin_ligne » pixels) dit que le mot continue au système suivant. Un trait
-    d'union écrit en fin de ligne par le lecteur le dit aussi (la dernière syllabe reste « begin » ou « middle »)."""
+    d'union écrit en fin de ligne par le lecteur le dit aussi (la dernière syllabe reste « begin » ou « middle »).
+    bornes : dictionnaire rempli de {x du milieu: (x du début, x de la fin, pas médian entre deux lettres)}."""
     jetons, cur = [], []
     for c, a, b, _ in list(lettres) + [(' ', 0, 0, 0)]:
         if c == ' ':
@@ -134,7 +139,10 @@ def segmente(lettres, x0=0, tirets=(), fin_ligne=None):
         avant = i > 0 and lie[i - 1]
         apres = lie[i]
         sy = ('middle' if avant else 'begin') if apres else ('end' if avant else 'single')
-        out.append((''.join(c for c, _, _ in m), (min(a for _, a, _ in m) + max(b for _, _, b in m)) / 2, sy))
+        a, b = min(a for _, a, _ in m), max(b for _, _, b in m)
+        out.append((''.join(c for c, _, _ in m), (a + b) / 2, sy))
+        if bornes is not None and len(pas) >= 4:
+            bornes[(a + b) / 2] = (a, b, pas[len(pas) // 2])
     return numero, out
 
 
@@ -167,6 +175,45 @@ def coupe_connue(texte, lexique, suite=False, continue_=False):
     if meilleur[0] is None or not 2 <= meilleur[0][0] <= MORCEAUX_MAX:
         return None
     return meilleur[0][2]
+
+
+def elidables(syl, bornes):
+    """Pour chaque syllabe (texte, x, syllabique...), l'écart entre son milieu et celui du groupe qu'elle ferait avec la
+    suivante si les deux peuvent se chanter sur une même note (« te es-pan-te ») : deux mots, l'un finit et l'autre
+    commence par une voyelle, séparés d'une simple espace. None sinon. bornes : voir segmente."""
+    from .vectoriel import _voyelle_au_bord
+    out = [None] * len(syl)
+    for i, (s, t) in enumerate(zip(syl, syl[1:])):
+        a, b = bornes.get(s[1]), bornes.get(t[1])
+        if (a and b and s[2] in ('end', 'single') and s[0][-1] not in '.!?;:' and b[0] - a[1] <= ELISION_ESPACE * a[2]
+                and _voyelle_au_bord(s[0], False) and _voyelle_au_bord(t[0], True)):
+            out[i] = (a[0] + b[1]) / 2 - s[1]
+    return out
+
+
+def elisions(syl, xs, choix, xs_att, interligne, elidable):
+    """Syllabes restées sans note, réunies à leur voisine sur la note de celle-ci (« te‿es ») : {rang de la syllabe
+    posée: (rang de l'autre, texte réuni, syllabique, milieu du groupe)}. syl : [(texte, syllabique)], xs : leurs
+    abscisses calées sur les notes. Sur un scan, une syllabe sans note vient surtout d'une note que la lecture a
+    manquée : elle est alors loin de la note voisine, qui n'est pas au milieu des deux mots."""
+    out, prises = {}, set()
+    if len(choix) < ELISION_POSEES * len(syl):
+        return out
+    for i in range(len(syl)):
+        if i in choix or any(0 <= k < len(syl) and k not in choix for k in (i - 1, i + 1)):
+            continue
+        for a, b in ((i - 1, i), (i, i + 1)):
+            k = a if b == i else b
+            if a < 0 or b >= len(syl) or elidable[a] is None or k in prises:
+                continue
+            note, milieu = xs_att[choix[k]], xs[a] + elidable[a]
+            if abs(xs[i] - note) <= ELISION_NOTE * interligne and abs(milieu - note) <= ELISION_MILIEU * interligne:
+                avant, apres = syl[a][1] == 'end', syl[b][1] in ('begin', 'middle')
+                out[k] = (i, syl[a][0] + '‿' + syl[b][0],
+                          ('middle' if avant else 'begin') if apres else ('end' if avant else 'single'), milieu)
+                prises.add(k)
+                break
+    return out
 
 
 def decolle(lettres, x0, xs_att, interligne, lexique, saut=None, ecart_max=None):
@@ -538,6 +585,7 @@ def relit_et_place(root, omr, images, lecteur, lexique=None, cherche_bandes=Fals
     tous = [lit(crops) for lit in lecteurs]
     lus = tous[0]
     notes = _notes_par_portee(root)
+    bornes_de = {}  # id de la liste de syllabes d'une ligne -> bornes de ses syllabes (segmente)
     par_portee = {}  # (système, clé MusicXML) -> [(y, numéro lu, [(texte lu, x, syllabique, texte d'Audiveris)])]
     indications = []  # bandes « bouche fermée » (fredonne.py) : (système, clé, x du début, texte lu)
     for n_t, ((si, k, ligne, b), lettres) in enumerate(zip(taches, lus)):
@@ -548,7 +596,8 @@ def relit_et_place(root, omr, images, lecteur, lexique=None, cherche_bandes=Fals
         tirets = [b[0] + t for t in traits_union(crops[n_t], g['interligne'])] if traits else ()
         il = g['interligne']
         lettres = decolle(lettres, b[0], [x for x, _ in groupes(par.get(cle, []), il, a[si], il / 10)], il, lexique)
-        numero, syl = segmente(lettres, b[0], tirets, FIN_LIGNE * il)
+        bornes = {}
+        numero, syl = segmente(lettres, b[0], tirets, FIN_LIGNE * il, bornes)
         if journal is not None:
             journal.append({'tache': n_t, 'systeme': si, 'page': g['page'], 'rang': k, 'cle': cle,
                             'ligne': ligne, 'boite': b, 'brut': ''.join(c for c, *_ in lettres),
@@ -569,6 +618,7 @@ def relit_et_place(root, omr, images, lecteur, lexique=None, cherche_bandes=Fals
         autres = [segmente(lu[n_t], b[0])[1] for lu in tous[1:]]
         syl = [x + tuple(a) for x, a in zip(syl, rapproche_lecteurs(syl, autres, g['interligne']))]
         if syl:
+            bornes_de[id(syl)] = bornes
             par_portee.setdefault((si, cle), []).append((b[1], numero, syl))
     posees = 0
     suites = {}  # (partie, portée, couplet) -> {système: [<lyric> posés, dans l'ordre]}
@@ -595,11 +645,16 @@ def relit_et_place(root, omr, images, lecteur, lexique=None, cherche_bandes=Fals
                                              accord=ACCORD_LECTEURS if len(lecteurs) > 1 else 0.0)
             if journal is not None:
                 journal.append(('placement', len(syl), len(choix), len(att)))
+            elidable = elidables(syl, bornes_de[id(syl)])
+            xs = [x[1] - dx[0] for x in syl]
+            reunies = elisions([(t, x[2]) for t, x in zip(textes, syl)], xs, choix, [x for x, _ in att], il, elidable)
+            sans_note = {r[0] for r in reunies.values()}
             posees_ici = {}
             for i, j in sorted(choix.items()):
+                texte, sy = reunies[i][1:3] if i in reunies else (textes[i], syl[i][2])
                 ly = ET.SubElement(att[j][1], 'lyric', number=str(v))
-                ET.SubElement(ly, 'syllabic').text = syl[i][2]
-                ET.SubElement(ly, 'text').text = textes[i]
+                ET.SubElement(ly, 'syllabic').text = sy
+                ET.SubElement(ly, 'text').text = texte
                 suites.setdefault((cle[1], cle[2], v), {}).setdefault(si, []).append(ly)
                 posees_ici[i] = ly
                 posees += 1
@@ -607,8 +662,10 @@ def relit_et_place(root, omr, images, lecteur, lexique=None, cherche_bandes=Fals
                 # x en dixièmes depuis le début du système (comme RP.attaques), décalage de la ligne retiré
                 lignes_lues.append({'partie': cle[1], 'portee': cle[2], 'indice': indices[cle[1]] + int(cle[2]) - 1,
                                     'systeme': si, 'couplet': v,
-                                    'syllabes': [[(x[1] - dx[0] - a[si]) / z, textes[i], x[2], posees_ici.get(i)]
-                                                 for i, x in enumerate(syl)]})
+                                    'syllabes': [[((reunies[i][3] if i in reunies else xs[i]) - a[si]) / z, textes[i],
+                                                  x[2], posees_ici.get(i),
+                                                  None if elidable[i] is None or i in reunies else elidable[i] / z]
+                                                 for i, x in enumerate(syl) if i not in sans_note]})
     continue_mots(suites)
     return posees + pose_indications(root, indications, par, a, geo, journal)
 
@@ -807,10 +864,10 @@ def ecrit_lignes(lignes, f):
     out = []
     for li in lignes:
         syl = []
-        for x, texte, sy, ly in li['syllabes']:
+        for x, texte, sy, ly, *elidable in li['syllabes']:
             if ly is not None:
                 texte, sy = ly.findtext('text') or texte, ly.findtext('syllabic') or sy
-            syl.append([round(float(x), 1), texte, sy])
+            syl.append([round(float(x), 1), texte, sy] + [round(float(e), 1) for e in elidable if e is not None])
         out.append(dict(li, syllabes=syl))
     Path(f).write_text(json.dumps(out, ensure_ascii=False), encoding='utf-8')
 
@@ -1006,8 +1063,12 @@ def reporte_lignes(lignes, ancres_, portees, pos):
                 n['paroles'] = {}
             for li in lis:
                 syl = li['syllabes']
-                choix = place_recale([s[0] for s in syl], [x for x, _ in att], 10.0) if syl else {}
+                dx, xs_att = [], [x for x, _ in att]
+                choix = place_recale([s[0] for s in syl], xs_att, 10.0, decalage=dx) if syl else {}
+                reunies = elisions([s[1:3] for s in syl], [s[0] - dx[0] for s in syl], choix, xs_att, 10.0,
+                                   [s[3] if len(s) > 3 else None for s in syl]) if choix else {}
                 for i, j in choix.items():
-                    att[j][1]['paroles'][int(li['couplet'])] = {'texte': syl[i][1], 'syl': syl[i][2]}
+                    texte, sy = reunies[i][1:3] if i in reunies else syl[i][1:3]
+                    att[j][1]['paroles'][int(li['couplet'])] = {'texte': texte, 'syl': sy}
             out[k] = copies[k]
     return out

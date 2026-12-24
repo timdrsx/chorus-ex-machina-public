@@ -312,14 +312,15 @@ def pose(xml, dossier_omr, pages, lecteurs=None, lexique=None, journal=None):
                 continue
             crops = [image.crop(b) for _, b in taches]
             tous = [lit(crops) for lit in lecteurs]
-            par_portee = {}
+            par_portee, bornes_de = {}, {}
             for n_t, ((k, b), lettres) in enumerate(zip(taches, tous[0])):
                 v, i, _, n = sy[k]
                 att = attaques(pos, v, i)
                 tirets = [b[0] + t for t in PP.traits_union(crops[n_t], il)]
                 xs_att = [x for x, _, _ in att]
                 lettres = PP.decolle(lettres, b[0], xs_att, il, lexique, saut=SAUT, ecart_max=ECART)
-                _, syl = PP.segmente(lettres, b[0], tirets, PP.FIN_LIGNE * il)
+                bornes = {}
+                _, syl = PP.segmente(lettres, b[0], tirets, PP.FIN_LIGNE * il, bornes)
                 sures = confiance_sur(lettres)
                 garde = PP.ressemble_paroles(syl, sures) or (
                     PP.BANDE_ALIGNEE and PP.ressemble_paroles(syl, sures, PP.CONFIANCE_ALIGNEE)
@@ -334,6 +335,7 @@ def pose(xml, dossier_omr, pages, lecteurs=None, lexique=None, journal=None):
                 syl = [x + tuple(a) for x, a in zip(syl, PP.rapproche_lecteurs(syl, autres, il))]
                 if not syl:
                     continue
+                bornes_de[id(syl)] = bornes
                 par_portee.setdefault(k, []).append((b[1], syl))
             for k, lignes in par_portee.items():
                 v, i, _, n = sy[k]
@@ -343,13 +345,17 @@ def pose(xml, dossier_omr, pages, lecteurs=None, lexique=None, journal=None):
                 plus = max(len(x) for _, x in lignes)
                 lignes = [x for x in sorted(lignes, key=lambda t: t[0]) if not PP._ecartee(x[1], plus, lexique)]
                 for couplet, (_, syl) in enumerate(lignes, 1):
-                    choix = PP.place_recale([x[1] for x in syl], [x for x, _, _ in att], il, saut=SAUT,
-                                            ecart_max=ECART)
+                    dx, xs_att = [], [x for x, _, _ in att]
+                    choix = PP.place_recale([x[1] for x in syl], xs_att, il, decalage=dx, saut=SAUT, ecart_max=ECART)
                     textes = [x[0] for x in syl]
                     if lexique is not None:
                         textes = ocr_paroles.choisit([[x[3], x[0], *x[4:]] for x in syl], [x[2] for x in syl],
                                                      lexique, accord=PP.ACCORD_LECTEURS if len(lecteurs) > 1 else 0.0)
+                    # deux mots sur une note (« te‿es-pan-te ») : celui qui reste sans note rejoint l'autre
+                    reunies = PP.elisions([(t, x[2]) for t, x in zip(textes, syl)], [x[1] - dx[0] for x in syl], choix,
+                                          xs_att, il, PP.elidables(syl, bornes_de[id(syl)]))
                     for a, j in sorted(choix.items()):
+                        texte, sy_ = reunies[a][1:3] if a in reunies else (textes[a], syl[a][2])
                         _, mesure, t = att[j]
                         cle = (debuts[rang_page] + mesure, t, n)
                         note = index[v].get(cle)
@@ -360,8 +366,8 @@ def pose(xml, dossier_omr, pages, lecteurs=None, lexique=None, journal=None):
                                 if ly.get('number') == str(couplet):
                                     nt.remove(ly)
                             ly = ET.SubElement(nt, 'lyric', number=str(couplet))
-                            ET.SubElement(ly, 'syllabic').text = syl[a][2]
-                            ET.SubElement(ly, 'text').text = textes[a]
+                            ET.SubElement(ly, 'syllabic').text = sy_
+                            ET.SubElement(ly, 'text').text = texte
                             cle_s = (parts[v].get('id'), str(n), couplet, nt.findtext('voice') or '1')
                             suites.setdefault(cle_s, {}).setdefault(si_global, []).append(ly)
                         posees += 1

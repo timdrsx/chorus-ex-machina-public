@@ -120,6 +120,26 @@ def aligne_local(q, p):
 
 
 def corrige_ligne(syllabes, corpus):
+    """_corrige_syllabes, deux mots chantés sur une note (« Ky-ri-e‿e-lei-son ») comparés chacun de leur côté."""
+    morceaux, rangs = [], []
+    for k, (t, sy) in enumerate(syllabes):
+        mots = t.split('‿')
+        for q, m in enumerate(mots):
+            avant = q == 0 and sy in ('middle', 'end')
+            apres = q == len(mots) - 1 and sy in ('begin', 'middle')
+            morceaux.append((m, sy if len(mots) == 1 else
+                             ('middle' if avant else 'begin') if apres else ('end' if avant else 'single')))
+            rangs.append(k)
+    nv = _corrige_syllabes(morceaux, corpus)
+    if nv is None:
+        return None
+    out = [[] for _ in syllabes]
+    for k, t in zip(rangs, nv):
+        out[k].append(t)
+    return ['‿'.join(x) for x in out]
+
+
+def _corrige_syllabes(syllabes, corpus):
     """syllabes : [(texte, syllabique)] d'une ligne (couplet d'une portée dans un système, dans l'ordre). Renvoie
     les nouveaux textes (même nombre), ou None si aucun passage ne ressemble assez. Les syllabes hors de la fenêtre
     rapprochée, et celles qui contiennent æ ou œ, ne changent pas."""

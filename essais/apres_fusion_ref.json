@@ -826,17 +826,17 @@
    "chiffres": {
     "controle.erreurs": 0,
     "controle.notes": 0.9347,
-    "controle.syllabes": 0.7770562770562771,
+    "controle.syllabes": 0.7229437229437229,
     "reglage.erreurs": 0,
-    "reglage.notes": 0.8856,
-    "reglage.syllabes": 0.9198813056379822
+    "reglage.notes": 0.8845,
+    "reglage.syllabes": 0.8486646884272997
    },
    "fichiers": {
-    "41bd61a121e2": 0.8815,
-    "49b916e84a62": 0.9341,
-    "f55af849bcb8": 0.92
+    "41bd61a121e2": 0.6074,
+    "49b916e84a62": 0.978,
+    "f55af849bcb8": 0.7657
    },
-   "secondes": 71
+   "secondes": 81
   }
  },
  "date": "2026-12-24 00:08",

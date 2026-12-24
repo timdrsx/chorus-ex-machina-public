@@ -971,8 +971,11 @@ def _entrees_page(cles, noms_lignes):
 
 def _voix_serree(mesure, voix, n):
     """Copie d'une mesure d'une portée de chœur serré réduite à une de ses n voix : la note de son rang dans chaque
-    accord (0 = la plus haute) ; une note seule est chantée par toutes les voix (unisson)."""
+    accord (0 = la plus haute) ; une note seule est chantée par toutes les voix (unisson). Deux voix écrites à part
+    (hampes en haut, hampes en bas) sont séparées de même (_voix_ecrite)."""
     mm = copy.deepcopy(mesure)
+    if _voix_ecrite(mm, voix, n):
+        return mm
     for c in list(mm.recurse().getElementsByClass(chord.Chord)):
         hauteurs = sorted(c.pitches, key=lambda x: -x.ps)
         h = hauteurs[round(voix * (len(hauteurs) - 1) / max(1, n - 1))]
@@ -983,6 +986,43 @@ def _voix_serree(mesure, voix, n):
         nn.stemDirection = c.stemDirection
         c.activeSite.replace(c, nn)
     return mm
+
+
+def _voix_ecrite(mm, voix, n):
+    """Mesure mm écrite en n voix séparées (<voice>) : n'en garde que celle de rang voix (hampes en haut d'abord, puis la
+    plus haute). Là où elle n'est pas écrite, le pupitre chante ce que chante l'autre (unisson noté une seule fois) ;
+    un silence écrit reste un silence. Faux, sans rien changer, si la mesure n'a pas n voix."""
+    def ecrits(v):
+        return [e for e in v.notesAndRests if not (e.isRest and e.style.hideObjectOnPrint)
+                and (e.isRest or e.isNote or e.isChord)]
+
+    def rang(v):
+        ns = [e for e in ecrits(v) if not e.isRest]
+        hampes = sum({'up': 1, 'down': -1}.get(e.stemDirection, 0) for e in ns)
+        return -((hampes > 0) - (hampes < 0)), -sum(max(x.ps for x in e.pitches) for e in ns) / len(ns)
+
+    voix_mm = list(mm.voices)
+    chantees = [v for v in voix_mm if any(not e.isRest for e in ecrits(v))]
+    if n < 2 or len(chantees) != n:
+        return False
+    chantees.sort(key=rang)
+    tout = [[(float(v.offset + e.offset), e) for e in ecrits(v)] for v in chantees]
+    garde = list(tout[voix])
+    for k in sorted(range(n), key=lambda k: abs(k - voix))[1:]:
+        for t, e in tout[k]:
+            fin = t + float(e.quarterLength)
+            if all(fin <= u + 1e-6 or t >= u + float(x.quarterLength) - 1e-6 for u, x in garde):
+                garde.append((t, e))
+    # syllabe portée par une seule des voix qui attaquent ensemble
+    textes = {round(t, 4): e.lyrics for v in tout for t, e in v if not e.isRest and e.lyrics}
+    for v in voix_mm:
+        mm.remove(v)
+    for t, e in sorted(garde, key=lambda x: x[0]):
+        ee = copy.deepcopy(e)
+        if not ee.isRest and not ee.lyrics and round(t, 4) in textes:
+            ee.lyrics = copy.deepcopy(textes[round(t, 4)])
+        mm.insert(t, ee)
+    return True
 
 
 def _mesure_de_silences(mm, m):

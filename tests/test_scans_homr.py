@@ -427,3 +427,49 @@ def test_ligne_ouverte_page_2_garde_les_sauts_de_page(tmp_path):
     premiere = converter.parse(str(tmp_path / 'a.musicxml')).parts[0]
     assert premiere.partName == 'Soliste'
     assert lecture._pages_systemes(list(premiere.getElementsByClass('Measure')))[0] == [1, 2, 3]
+
+
+def _mesure_deux_voix(haut, bas):
+    """Mesure à deux voix écrites à part : [(hauteur ou None pour un silence, durée, syllabe)], None = pas écrit."""
+    from music21 import note, stream
+    m = stream.Measure()
+    for nom, contenu, hampe in (('1', haut, 'up'), ('2', bas, 'down')):
+        v = stream.Voice(id=nom)
+        t = 0.0
+        for h, d, *syl in contenu:
+            if h != 'vide':
+                x = note.Note(h) if h else note.Rest()
+                x.quarterLength = d
+                if h:
+                    x.stemDirection = hampe
+                    if syl:
+                        x.lyric = syl[0]
+                v.insert(t, x)
+            else:
+                x = note.Rest(quarterLength=d)
+                x.style.hideObjectOnPrint = True  # « forward » de MusicXML
+                v.insert(t, x)
+            t += d
+        m.insert(0, v)
+    return m
+
+
+def _lue(m):
+    return [(float(x.offset), x.nameWithOctave if x.isNote else '-', float(x.quarterLength), x.lyric)
+            for x in m.recurse().notesAndRests]
+
+
+def test_portee_serree_a_deux_voix_separee_en_deux_pupitres():
+    """Chœur serré écrit en deux voix (hampes en haut, hampes en bas) : chaque pupitre ne reçoit que la sienne, avec
+    les syllabes, même quand elles se croisent (un scan du réglage, lu par le site)."""
+    m = _mesure_deux_voix([('C4', 1.5, 'Jé'), ('G4', .5, 'sus')], [('A4', 1.5), ('B3', .5)])
+    assert _lue(lecture._voix_serree(m, 0, 2)) == [(0, 'C4', 1.5, 'Jé'), (1.5, 'G4', .5, 'sus')]
+    assert _lue(lecture._voix_serree(m, 1, 2)) == [(0, 'A4', 1.5, 'Jé'), (1.5, 'B3', .5, 'sus')]
+    assert not list(lecture._voix_serree(m, 1, 2).voices) and len(list(m.voices)) == 2
+
+
+def test_voix_serree_unisson_ecrit_une_fois_et_vrai_silence():
+    """Là où la seconde voix n'est pas écrite, le pupitre chante l'unisson ; un silence écrit reste un silence."""
+    m = _mesure_deux_voix([('E4', 1), ('F4', 1), ('G4', 1)], [('C4', 1), ('vide', 1), (None, 1)])
+    assert _lue(lecture._voix_serree(m, 1, 2)) == [(0, 'C4', 1, None), (1, 'F4', 1, None), (2, '-', 1, None)]
+    assert [x[1] for x in _lue(lecture._voix_serree(m, 0, 2))] == ['E4', 'F4', 'G4']

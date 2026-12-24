@@ -166,6 +166,17 @@ def fond(m):
     return fond_liaisons(m['notes'], m['liees'])
 
 
+def _portees_serrees(moteur, imprimees):
+    """Système imprimé serré (S/A, T/B) que le moteur range sur une ligne par pupitre : chaque paire de lignes voisines,
+    réunie, est aussi une réponse possible pour une portée imprimée. Seulement si deux fois plus de lignes que de portées
+    imprimées y chantent. Sans cela, deux voix bien séparées seraient à moitié fausses."""
+    ks = [k for k, ms in sorted(moteur.items()) if any(m['notes'] for m in ms)]
+    if len(ks) != 2 * imprimees:
+        return {}
+    return {1000 + a: [{q: x[q] | y[q] for q in ('notes', 'syl')} for x, y in zip(moteur[a], moteur[b])]
+            for a, b in zip(ks[::2], ks[1::2])}
+
+
 def juge(syst, cols):
     """Compteur d'un scan : ses systèmes (systemes()) contre les colonnes du moteur (colonnes())."""
     c = Counter()
@@ -179,6 +190,7 @@ def juge(syst, cols):
         debut += n
         ks = sorted(cols[0]) if cols else []
         moteur = {k: [cols[r][k] if r is not None else vide for r in ici] for k in ks}
+        moteur.update(_portees_serrees(moteur, len(s)))
         lien = V.apparie([p['mesures'] for p in s], moteur) if ks else {}
         for i, p in enumerate(s):
             k, o = lien.get(i, (None, 0))

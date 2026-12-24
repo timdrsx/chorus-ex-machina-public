@@ -118,3 +118,26 @@ def test_controle_en_totaux_seulement(B):
     assert list(r['scans']) == ['a'] and r['jeux']['controle']['notes'] == 3
     assert list(r['resolutions']['controle']) == ['plus de 250 dpi']
     assert not any('b' == l.split()[0] for l in B.compare(r, r))
+
+
+def _serre(B, scan):
+    """Le même scan, ses deux portées imprimées sur une seule (chœur serré)."""
+    return [[dict(a, mesures=[dict(x, notes=x['notes'] | y['notes'], syl=x['syl'] | y['syl'])
+                              for x, y in zip(a['mesures'], b['mesures'])])] for a, b in scan]
+
+
+def test_portee_serree_repartie_sur_deux_lignes(B):
+    """Une portée « S/A » que le moteur sépare en deux pupitres est juste en entier ; une voix fausse se voit."""
+    c = B.juge(_serre(B, _scan(B)), B.colonnes(_partition()))
+    assert (c['notes'], c['notes_justes'], c['notes_en_trop']) == (32, 32, 0)
+    p = _partition()
+    for n in p['portees'][1]['notes']:
+        n['pitch'] += 1
+    c = B.juge(_serre(B, _scan(B)), B.colonnes(p))
+    assert c['notes_justes'] == 16
+
+
+def test_portees_ouvertes_jamais_reunies(B):
+    """Autant de lignes que de portées imprimées : aucune réunion possible."""
+    cols = B.colonnes(_partition())
+    assert B._portees_serrees({k: [x[k] for x in cols] for k in (0, 1)}, 2) == {}

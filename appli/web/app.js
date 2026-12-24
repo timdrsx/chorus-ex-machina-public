@@ -297,8 +297,8 @@ async function vueVerif() {
       <div id="structure"></div>
       <div class="actions"><button id="appliquer" disabled>Appliquer les changements</button><span class="doux petit" id="struct-msg"></span></div>
     </div>
-    <div class="carte">
-      <div class="onglets"><button data-o="correction">Corriger la lecture</button><button data-o="lignes">Écouter chaque voix</button></div>
+    <div class="carte" id="carte-lecture">
+      <div class="onglets"><button data-o="correction">${petitEcran() ? 'Vérifier la lecture' : 'Corriger la lecture'}</button><button data-o="lignes">Écouter chaque voix</button></div>
       <div id="onglet"></div>
     </div>
     <div class="actions suite"><span class="espace"></span><button class="principal" id="vers3">Réglages des voix →</button></div>`;
@@ -310,6 +310,9 @@ async function vueVerif() {
     if (!confirm(`Supprimer « ${P.titre} »${(P.parties || []).length ? ' et ses parties' : ''}, ses corrections et ses pistes ? Enregistre d'abord le projet pour le garder.`)) return;
     try { await api.envoie('DELETE', `/api/projets/${P.id}`); location.hash = '#/'; } catch (e) { toast(e.message, true); }
   };
+  // téléphone : comparer l'original et la lecture d'abord, le reste dessous (l'avertissement d'un scan reste en tête)
+  if (petitEcran()) ($('#rappel-scan') || $('h1', vue())).after($('#carte-lecture'));
+  if (petitEcran() && $('#rappel-scan')) $('h1', vue()).after($('#rappel-scan'));
   dessineStructure(P);
   brancheParties(P);
   const ong = $$('.onglets button');
@@ -317,9 +320,7 @@ async function vueVerif() {
   let enCours = null;
   const ouvre = o => { ong.forEach(x => x.classList.toggle('actif', x.dataset.o === o)); document.body.classList.remove('atelier-ouvert'); if (o === 'correction') enCours = vueCorrection(); else vueLignes(); };
   ong.forEach(b => b.onclick = async () => { if (b.dataset.o === 'lignes') await relireSiBesoin(); ouvre(b.dataset.o); });
-  // sur un téléphone, un PDF lu exactement s'ouvre sur l'écoute ; l'éditeur reste à un geste (et s'ouvre pour un scan)
-  const optique = /optique/i.test(P.source || '');
-  ouvre((petitEcran() ? optique : SCAN(P)) || P.edition ? 'correction' : 'lignes');
+  ouvre(SCAN(P) || P.edition ? 'correction' : 'lignes');
   rappelScan(P).then(() => {
     const editeur = async doutes => {
       ong.forEach(x => x.classList.toggle('actif', x.dataset.o === 'correction'));
@@ -476,7 +477,8 @@ function sansPolice(svg) {
 
 async function rendXml(el, xml, { scale = 38, parPage = false } = {}) {
   const t = await verovioPret();
-  t.setOptions({ pageWidth: Math.max(600, el.clientWidth - 20) * 100 / scale, scale, adjustPageHeight: true, footer: 'none',
+  // téléphone : lignes plus courtes, donc notes plus grandes (la page de 600 px y était réduite de moitié)
+  t.setOptions({ pageWidth: Math.max(petitEcran() ? 420 : 600, el.clientWidth - 20) * 100 / scale, scale, adjustPageHeight: true, footer: 'none',
     header: 'none', breaks: 'auto', pageMarginLeft: 30, pageMarginRight: 30, pageMarginTop: 30,
     pageMarginBottom: 30, lyricSize: 4.2, svgHtml5: true });
   // parPage : un bloc par page de l'original, pour rester face au scan
@@ -695,8 +697,11 @@ async function vueCorrection() {
   const choisisVue = r => {
     preference('vue', null, r ? 'relecture' : 'partition');
     $('#ed-vue-r').classList.toggle('actif', r); $('#ed-vue-p').classList.toggle('actif', !r);
-    panneauDoute();
-    if (!r) { ed.cibles = null; marque(); const mi = rangCourant(); const g = mi != null && gMesure(mi); if (g) g.scrollIntoView({ block: 'center', inline: 'nearest' }); }
+    if (r && mesureParMesure() && rangCourant() == null) return ouvreMesure(0);
+    const mi = rangCourant();
+    if (!r && petitEcran() && !ed.sel) ed.mesure = null;  // rien de choisi : la partition entière, sans outils ouverts
+    palette(); panneauDoute(); barreDoutes();
+    if (!r) { ed.cibles = null; marque(); const g = mi != null && gMesure(mi); if (g) g.scrollIntoView({ block: 'center', inline: 'nearest' }); }
   };
   $('#ed-vue-r').onclick = () => choisisVue(true);
   $('#ed-vue-p').onclick = () => choisisVue(false);
@@ -725,7 +730,8 @@ async function vueCorrection() {
   catch (e) { $('#v-lu').innerHTML = blocErreur(e.message, e.detail); return; }
   if (ed.seuil == null || !(ed.index.niveaux || [ed.seuil]).includes(ed.seuil)) ed.seuil = ed.index.seuil;
   // place de chaque mesure sur les pages du scan (extrait montré à côté de la mesure choisie)
-  ed.pages = pages; ed.nbPlaces = null;
+  // (PDF lu exactement : seulement sur téléphone, l'ordinateur montre les deux partitions entières côte à côte)
+  ed.pages = petitEcran() || !/lecture exacte/i.test(P.source || '') ? pages : 0; ed.nbPlaces = null; ed.placesLues = !ed.pages;
   majPlaces();
   // portées non chantées (accompagnement) : masquées, sauf si on demande à les voir ; seulement quand les
   // parties du fichier lu correspondent une à une aux portées de la structure
@@ -739,6 +745,8 @@ async function vueCorrection() {
   ed.coupletVu = null;
   majCoupletVu();
   $('#ed-couplet').onchange = e => { ed.coupletVu = e.target.value; if (e.target.value !== 'tous') ed.couplet = e.target.value; ed.svgMesure = null; dessineLu(true); palette(); };
+  // téléphone : une mesure à la fois, dès l'ouverture
+  if (mesureParMesure() && listeMesures().length) { ed.mesure = `m${Math.max(0, partiesVues().indexOf(true))}-0`; ed.mesureMontree = 0; panneauDoute(); }
   await dessineLu();
   lieDefilement();
   document.onkeydown = raccourcis;
@@ -751,7 +759,8 @@ function majPlaces() {
   if (!ed.pages || n === ed.nbPlaces) return;
   ed.nbPlaces = n;
   const id = etat.id;
-  api.get(`/api/projets/${id}/edition/places`).then(r => { if (etat.id === id) { ed.places = r; panneauDoute(); } }).catch(() => {});
+  api.get(`/api/projets/${id}/edition/places`).then(r => { if (etat.id === id) ed.places = r; }).catch(() => {})
+    .then(() => { if (etat.id === id) { ed.placesLues = true; panneauDoute(); } });
 }
 
 function indexe() {
@@ -849,11 +858,13 @@ function barreDoutes() {
     <button class="mini" id="d-prec" ${ms.length ? '' : 'disabled'} title="Mesure douteuse précédente (Maj+D)">◀ Précédente</button>
     <button class="mini principal" id="d-suiv" ${ms.length ? '' : 'disabled'} title="Mesure douteuse suivante (D)">Suivante ▶</button>
     ${i >= 0 ? `<span class="doux">${i + 1} sur ${ms.length}</span>` : ''}
+    ${petitEcran() && !vueRelecture() ? '<button class="mini" id="d-seule">Mesure par mesure</button>' : ''}
     <span class="espace"></span>
     <label><span class="lib">Montrer</span> <select id="d-niveau" aria-label="Mesures à montrer">${niveaux().map(([s, t]) => `<option value="${s}" ${s === ed.seuil ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <span class="doux">D : suivante · J : juste · M : écouter la mesure</span></div>`;
   $('#d-prec').onclick = () => allerDoute(-1);
   $('#d-suiv').onclick = () => allerDoute(1);
+  if ($('#d-seule')) $('#d-seule').onclick = () => $('#ed-vue-r').click();
   $('#d-niveau').onchange = e => { ed.seuil = +e.target.value; marque(); barreDoutes(); panneauDoute(); };
 }
 
@@ -877,7 +888,8 @@ function ouvreMesure(mi, defile = true) {
   const pi = us.length ? us[0].part : partiesVues().indexOf(true);
   const notes = (ed.index.portees[pi] || []).filter(x => x.mesure === mi);
   const n = notes.find(x => !x.silence) || notes[0];
-  ed.sel = n ? n.id : null;
+  // mesure par mesure (téléphone) : aucune note choisie d'office, les outils cacheraient la moitié de l'écran
+  ed.sel = n && !mesureParMesure() ? n.id : null;
   ed.mesure = `m${pi}-${mi}`;
   marque(); palette(); panneauDoute(); barreDoutes();
   if (defile) {
@@ -950,8 +962,12 @@ function panneauDoute() {
   // vue « relecture » : l'extrait du scan au-dessus de la mesure lue, en grand, à la place des partitions entières ;
   // vue « partition » : seulement les raisons du doute, au-dessus de l'original et de la lecture entiers
   // (sans extrait du scan, mais avec l'original : on garde l'original et la lecture entiers, côte à côte)
-  const detail = vueRelecture() && (!!pl || !$('#v-orig'));
+  // téléphone : une mesure à la fois, même celle qui n'a pas d'extrait (ajoutée à la main), dès que d'autres en ont un
+  const seule = mesureParMesure() && (!$('#v-orig') || !ed.placesLues || Object.keys(ed.places || {}).length > 0);
+  const detail = seule || vueRelecture() && (!!pl || !$('#v-orig'));
+  $('#atelier')?.classList.toggle('seule', seule);
   $('#atelier')?.classList.toggle('relecture', detail);
+  if (seule) return panneauMesure(el, { mi, us, pl, parts, justes });
   $('#atelier')?.style.setProperty('--h-detail-max', `${hauteurDetail()}px`);
   el.innerHTML = `
     ${detail ? `<div class="dp-vues">
@@ -997,26 +1013,126 @@ function panneauDoute() {
   ed.mesureMontree = mi;
 }
 
+// téléphone : une mesure à la fois, l'original au-dessus de la lecture (ou à côté quand le système est haut), le tout
+// dans l'écran sans défiler ; les flèches, la liste ou un glissement du doigt passent à la mesure voisine
+function panneauMesure(el, { mi, us, pl, parts, justes }) {
+  const ms = listeMesures(), n = ms.length, rang = ms.findIndex(([m]) => m === mi);
+  const douteuses = new Set(mesuresDouteuses().map(([m]) => m));
+  const va = d => { const c = ms[rang + d]; if (c) { envoieHauteur(); ouvreMesure(c[0]); } };
+  const faux = parts.some(pi => comptes(pi, mi).some(x => x.ecart));
+  const original = $('#v-orig');
+  el.innerHTML = `
+    <div class="dp-nav">
+      <button id="dp-avant" aria-label="Mesure précédente" ${rang <= 0 ? 'disabled' : ''}>◀</button>
+      <select id="dp-aller" aria-label="Aller à la mesure">${ms.map(([m, num]) => `<option value="${m}" ${m === mi ? 'selected' : ''}>Mesure ${esc(num)}${m !== mi ? '' : +num === rang + 1 ? ` sur ${n}` : ` (${rang + 1}/${n})`}${douteuses.has(m) ? ' ⚠' : ''}</option>`).join('')}</select>
+      <button id="dp-apres" class="principal" aria-label="Mesure suivante" ${rang >= n - 1 ? 'disabled' : ''}>▶</button></div>
+    <div class="dp-actions">
+      <button class="mini" id="dp-ecoute">♪ Écouter</button>
+      ${us.length ? '<button class="mini" id="dp-juste">✓ Juste</button>' : ''}
+      ${douteuses.size ? `<button class="mini" id="dp-suiv" aria-label="Mesure douteuse suivante">⚠ Suivante (${douteuses.size})</button>` : ''}
+      <button class="mini" id="dp-entiere">Tout voir</button></div>
+    <div class="dp-vues">
+      ${original ? `<div class="dp-extrait dp-ex-scan"><span class="dp-legende">Original</span><div class="dp-place">${pl ? '' : `<p class="doux petit">${ed.placesLues ? 'Cette mesure n\'a pas d\'extrait de l\'original.' : 'Extrait de l\'original en préparation…'}</p>`}</div></div>` : ''}
+      <div class="dp-extrait"><span class="dp-legende">Lu par l'appli</span><div id="dp-lu" class="dp-lu"></div></div>
+    </div>
+    <div class="dp-info">
+      ${us.length ? `<ul class="dp-raisons">${us.map(d => `<li><b>${esc(nomPartie(d.part))}</b> : ${d.raisons.length ? d.raisons.map(r => esc(r.replace(/\bvoix (\d+)\b/g, (_, v) => nomVoix(d.part, v)))).join(' ; ') : 'plusieurs petits signes'}</li>`).join('')}</ul>` : ''}
+      ${faux ? `<div class="dp-comptes">${parts.map(pi => `<div><b>${esc(nomPartie(pi))}</b> ${compteHtml(pi, mi)}</div>`).join('')}</div>` : ''}
+      <p class="doux petit">${parts.length && parts.every(pi => justes.has(`${pi}-${mi}`)) ? '✓ Marquée juste. ' : ''}Touche une note pour la corriger.</p>
+    </div>`;
+  $('#dp-avant').onclick = () => va(-1);
+  $('#dp-apres').onclick = () => va(1);
+  $('#dp-aller').onchange = e => { envoieHauteur(); ouvreMesure(+e.target.value); };
+  $('#dp-ecoute').onclick = () => ecouteMesure(mi);
+  if ($('#dp-juste')) $('#dp-juste').onclick = () => marqueJuste();
+  if ($('#dp-suiv')) $('#dp-suiv').onclick = () => { envoieHauteur(); allerDoute(1); };
+  $('#dp-entiere').onclick = () => $('#ed-vue-p').click();
+  const vues = $('.dp-vues', el);
+  let doigt = null;
+  vues.ontouchstart = e => { doigt = e.touches.length === 1 ? [e.touches[0].clientX, e.touches[0].clientY] : null; };
+  vues.ontouchend = e => {
+    if (!doigt) return;
+    const dx = e.changedTouches[0].clientX - doigt[0], dy = e.changedTouches[0].clientY - doigt[1];
+    doigt = null;
+    if (Math.abs(dx) > 60 && Math.abs(dx) > 2 * Math.abs(dy)) va(dx < 0 ? 1 : -1);
+  };
+  poseMesure(mi);
+  const outils = !$('#palette').hidden;
+  if (ed.mesureMontree !== mi || (outils && !ed.outilsVus)) requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
+  ed.mesureMontree = mi; ed.outilsVus = outils;
+}
+
+// les deux extraits, à la même hauteur : côte à côte ou l'un au-dessus de l'autre, selon ce qui les montre le plus grands
+async function poseMesure(mi) {
+  const el = $('#doute-panneau'), lu = $('#dp-lu');
+  let g = null;
+  try { g = ed.xmlAffiche ? await svgMesure(mi) : null; } catch (e) { if ($('#dp-lu') === lu) lu.innerHTML = `<p class="erreur petit">${esc(e.message)}</p>`; return; }
+  if ($('#dp-lu') !== lu || rangCourant() !== mi) return;  // une autre mesure a été choisie entre-temps
+  const vues = $('.dp-vues', el), pl = ed.places?.[mi], LEGENDE = 20, ENTRE = 8;
+  // place libre : l'écran moins la barre des étapes et ce qui entoure les extraits ; la palette ouverte en prend la moitié
+  const largeur = Math.max(200, el.clientWidth - 20);
+  const autour = $('.dp-nav', el).offsetHeight + $('.dp-actions', el).offsetHeight + 40;
+  const bas = !$('#palette').hidden ? innerHeight * 0.5 : ($('.actions.suite')?.offsetHeight || 0) + Math.min(70, $('.dp-info', el).offsetHeight);
+  const haut = Math.max(180, innerHeight - 55 - autour - bas);
+  const rs = pl ? cadreScan(pl, mi).ratio : 0, rl = g ? g.W / g.H : rs || 1.5;
+  const hCote = Math.min(haut - LEGENDE, (largeur - ENTRE) / (rs + rl));
+  const moitie = $('.dp-place, .dp-scan', el) ? haut / 2 - LEGENDE - 3 : haut - LEGENDE;
+  const hs = rs ? Math.min(moitie, largeur / rs) : 0, hl = Math.min(moitie, largeur / rl);
+  const cote = !!pl && hCote > Math.min(hs, hl);
+  vues.classList.toggle('cote-a-cote', cote);
+  if (pl) $('.dp-place, .dp-scan', el).outerHTML = extraitScan(pl, mi, largeur, cote ? hCote : hs);
+  if (!g) return;
+  const h = Math.min(cote ? hCote : hl, g.H * 5);
+  lu.innerHTML = g.svg;
+  const s = $(':scope > svg', lu);
+  s.setAttribute('viewBox', `0 0 ${g.W} ${g.H}`);
+  s.setAttribute('width', `${Math.floor(h * rl)}px`); s.setAttribute('height', `${Math.floor(h)}px`);
+  ed.cibles = null;
+  brancheSouris(lu);
+  marqueDans('#dp-lu');
+}
+
+// téléphone : l'armure et le chiffrage déjà en vigueur ne sont pas répétés (l'original ne les a pas non plus au milieu
+// d'une ligne) ; la mesure prend leur place
+function sansRappels(xml, doc, mi) {
+  const d = new DOMParser().parseFromString(xml, 'application/xml');
+  const parts = [...doc.querySelectorAll('score-partwise > part')];
+  [...d.querySelectorAll('score-partwise > part')].forEach((p, i) => {
+    const ecrite = parts[i]?.querySelectorAll(':scope > measure')[mi];
+    for (const tag of ['key', 'time']) {
+      if (mi === 0 || ecrite?.querySelector(`:scope > attributes > ${tag}`)) continue;
+      p.querySelectorAll(`:scope > measure > attributes > ${tag}`).forEach(x => { if (tag === 'time') x.remove(); else x.setAttribute('print-object', 'no'); });  // (Verovio dessine un chiffrage caché)
+    }
+  });
+  return new XMLSerializer().serializeToString(d);
+}
+
+// dessin d'une mesure, gardé tant que ni elle ni la partition ne changent : {svg, W, H}
+async function svgMesure(mi) {
+  const c = ed.svgMesure;
+  if (c && c.mi === mi && c.xml === ed.xmlAffiche) return c;
+  const source = ed.xmlAffiche;
+  await verovioPret();
+  if (!tk2) tk2 = new verovio.toolkit();
+  const doc = new DOMParser().parseFromString(source, 'application/xml');
+  let xml = tranche(doc, mi, Math.min(listeMesures().length, mi + 1));
+  if (petitEcran()) xml = sansRappels(xml, doc, mi);
+  tk2.setOptions({ pageWidth: 3000, scale: 40, adjustPageHeight: true, adjustPageWidth: true, breaks: 'none', footer: 'none',
+    header: 'none', pageMarginLeft: 10, pageMarginRight: 10, pageMarginTop: 10, pageMarginBottom: 10, lyricSize: 4.2, svgHtml5: true });
+  tk2.loadData(xml);
+  const svg = sansPolice(tk2.renderToSVG(1));
+  const taille = n => parseFloat(svg.match(new RegExp(`<svg[^>]*?\\s${n}="([\\d.]+)`))?.[1]) || 100;
+  return ed.svgMesure = { mi, xml: source, svg, W: taille('width'), H: taille('height') };
+}
+
 // la lecture de la mesure et de ses voisines, en grand, à côté de l'extrait du scan (second afficheur Verovio : les
 // identifiants des notes sont les mêmes que dans la partition entière, un clic choisit la note)
 let tk2 = null;
 async function dessineMesure(mi) {
   const el = $('#dp-lu'); if (!el || !ed.xmlAffiche) return;
+  if ($('#atelier').classList.contains('seule')) return poseMesure(mi);
   try {
-    // même mesure, même partition : le dessin déjà fait resert (un clic sur une autre note de la mesure est immédiat)
-    const c = ed.svgMesure;
-    let svg = c && c.mi === mi && c.xml === ed.xmlAffiche ? c.svg : null;
-    if (!svg) {
-      await verovioPret();
-      if (!tk2) tk2 = new verovio.toolkit();
-      const nm = listeMesures().length;
-      const xml = tranche(new DOMParser().parseFromString(ed.xmlAffiche, 'application/xml'), mi, Math.min(nm, mi + 1));
-      tk2.setOptions({ pageWidth: 3000, scale: 40, adjustPageHeight: true, adjustPageWidth: true, breaks: 'none', footer: 'none',
-        header: 'none', pageMarginLeft: 10, pageMarginRight: 10, pageMarginTop: 10, pageMarginBottom: 10, lyricSize: 4.2, svgHtml5: true });
-      tk2.loadData(xml);
-      svg = sansPolice(tk2.renderToSVG(1));
-      ed.svgMesure = { mi, xml: ed.xmlAffiche, svg };
-    }
+    const { svg } = await svgMesure(mi);
     if ($('#dp-lu') !== el || rangCourant() !== mi) return;  // une autre mesure a été choisie entre-temps
     el.innerHTML = svg;
     // en relecture, la mesure remplit la place libre (au plus deux fois et demie sa taille de base)
@@ -1159,7 +1275,7 @@ function palette() {
   const pal = $('#palette'); if (!pal) return;
   if (ed.passage) { pal.hidden = false; return palettePassage(pal); }
   const x = ed.sel && ed.infos[ed.sel];
-  if (!x && !ed.mesure) { pal.hidden = true; return; }
+  if (!x && (!ed.mesure || mesureParMesure())) { pal.hidden = true; return; }
   pal.hidden = false;
   const [pi, mi] = (ed.mesure || 'm0-0').slice(1).split('-').map(Number);
   const num = x ? x.num : (listeMesures().find(([m]) => m === mi) || [, mi + 1])[1];
@@ -1249,7 +1365,7 @@ function palette() {
     opere(b.dataset.op, ed.sel, kw);
   });
   const mid = `m${pi}-${mi}`;
-  $('#p-ferme').onclick = () => { envoieHauteur(); ed.sel = null; ed.mesure = null; marque(); palette(); panneauDoute(); barreDoutes(); };
+  $('#p-ferme').onclick = () => { envoieHauteur(); ed.sel = null; if (!mesureParMesure()) ed.mesure = null; marque(); palette(); panneauDoute(); barreDoutes(); };
   $('#p-annule').onclick = annule;
   $('#p-retablit').onclick = retablit;
   if ($('#p-nolet')) $('#p-nolet').onclick = () => nolet();
@@ -1649,6 +1765,7 @@ function preference(nom, defaut, valeur) {
 
 // hauteur des extraits de la mesure en grand : un quart de la fenêtre, entre 100 et 240 pixels
 const vueRelecture = () => preference('vue', 'relecture') !== 'partition';
+const mesureParMesure = () => petitEcran() && vueRelecture();
 const hauteurDetail = () => Math.round(Math.max(110, Math.min(340, innerHeight * 0.3)));
 
 // fenêtre redimensionnée : la partition est remise à la largeur, la mesure en grand à la hauteur
@@ -1852,7 +1969,7 @@ function brancheSouris(vue) {
     if (!x || x.silence) return;
     const g = $(`[data-id="${CSS.escape(id)}"]`, vue);
     // un degré tous les demi-interlignes, mais au moins 8 pixels par degré : le geste reste précis à petite taille
-    ed.glisse = { vue, id, y0: e.clientY, px: Math.max(8, interlignePx(g).px / 2), n: 0, actif: false, pointeur: e.pointerId };
+    ed.glisse = { vue, id, x0: e.clientX, y0: e.clientY, px: Math.max(8, interlignePx(g).px / 2), n: 0, actif: false, pointeur: e.pointerId };
   };
   vue.onpointerup = vue.onpointercancel = e => {
     const gl = ed.glisse;
@@ -1873,6 +1990,8 @@ function glisse(e) {
   const gl = ed.glisse;
   const dy = e.clientY - gl.y0;
   if (!gl.actif) {
+    // doigt qui part de côté : il change de mesure, il ne déplace pas la note
+    if (e.pointerType === 'touch' && Math.abs(e.clientX - gl.x0) > Math.max(8, Math.abs(dy))) { ed.glisse = null; return; }
     if (Math.abs(dy) < 5) return;
     gl.actif = true;
     try { gl.vue.setPointerCapture(gl.pointeur); } catch { /* sans capture : le glisser marche tant qu'on reste dans la vue */ }

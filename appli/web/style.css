@@ -392,7 +392,7 @@ select { max-width: 100%; }
   .table-voix .cv-ecoute button { width: 100%; }
   .ligne-champs:has(> #ap-m1) { gap: .4rem; align-items: center; }
   #ap-m1, #ap-m2 { width: 3.6rem; }
-  .barre-doutes > .doux:last-child, .barre-doutes.rien button { display: none; }  /* raccourcis clavier ; rien à parcourir */
+  .barre-doutes > .doux:last-child, .barre-doutes.rien button:not(#d-seule) { display: none; }  /* raccourcis clavier ; rien à parcourir */
   .liste-projets a { flex-wrap: wrap; }
   .prog-ligne { grid-template-columns: 1fr auto; gap: .2rem .8rem; margin: .7rem 0; }
   .prog-ligne .barre-prog { grid-column: 1 / -1; grid-row: 2; }
@@ -449,6 +449,22 @@ select { max-width: 100%; }
   .doute-panneau { padding: .4rem .5rem; }
   .atelier.relecture .dp-legende { display: none; }
   .atelier.relecture .dp-info { max-height: 17vh; }
+  /* une mesure à la fois : flèches et boutons toujours à la même place, l'original et la lecture dessous */
+  .atelier.seule #doutes, .atelier.seule .pal-vide { display: none; }
+  .atelier.seule .doute-panneau { margin: 0 -.5rem; padding: .4rem .5rem; gap: .35rem; }
+  .atelier.seule .dp-legende { display: block; line-height: 16px; height: 16px; }
+  .atelier.seule .dp-info { order: 0; max-height: none; overflow: visible; }
+  .atelier.seule .dp-info p, .atelier.seule .dp-raisons { margin: .1rem 0; }
+  .atelier.seule .dp-vues { touch-action: pan-y; flex: none; }
+  .atelier.seule .dp-vues.cote-a-cote { gap: 8px; }
+  .atelier.seule .dp-lu { touch-action: pan-y; }
+  .atelier.seule .dp-lu > svg { flex: none; }
+  body:has(#palette:not([hidden])) .atelier.seule :is(.dp-actions, .dp-info) { display: none; }  /* place pour la mesure et les outils */
+  .dp-nav { display: flex; gap: .4rem; }
+  .dp-nav button { min-width: 4rem; font-size: 1.1rem; }
+  .dp-nav select { flex: 1; min-width: 0; text-align: center; font-weight: 600; }
+  .dp-actions { display: flex; gap: .3rem; }
+  .dp-actions button.mini { flex: 1 1 auto; padding: .3rem .3rem; font-size: .85rem; white-space: nowrap; }
   .dp-tete { gap: .3rem; }
   .dp-tete button.mini { padding: .3rem .5rem; }
 }

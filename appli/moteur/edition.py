@@ -105,6 +105,7 @@ class Edition:
         # repérage des mesures douteuses (doute.py) : dossier « omr » de la lecture d'un scan, décalage des mesures
         # d'une partie dans la partition entière, première page du scan affichée par ce projet
         self.omr, self.decalage, self.premiere_page = None, 0, 1
+        self.boites = None  # PDF lu exactement : fonction qui donne la place des mesures lues (projet.boites)
 
     @property
     def existe(self):
@@ -388,7 +389,19 @@ class Edition:
         return doute.Contexte(self.root)
 
     def places(self):
-        """Place de chaque mesure sur les pages du scan (doute.places), {rang: boîte}."""
+        """Place de chaque mesure sur les pages de l'original, {rang: boîte} : celle du scan (doute.places), ou celle
+        que la lecture exacte d'un PDF a notée."""
+        if self.omr is None and self.boites is not None:
+            lues = self.boites()
+            rangs = doute.rangs_corriges(self.root)
+            if rangs is None:
+                # aucune mesure ajoutée ni retirée : même nombre de mesures, sinon ce n'est pas cette lecture
+                if len(self.root.find('part').findall('measure')) != len(lues):
+                    return {}
+                rangs = {k: k for k in range(len(lues))}
+            elif max(rangs, default=0) >= len(lues):
+                return {}
+            return {mi: lues[k] for k, mi in rangs.items() if lues[k]}
         return doute.places(self.contexte(), self.premiere_page)
 
     def suspectes(self):

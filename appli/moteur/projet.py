@@ -135,13 +135,45 @@ class Projet:
             part = lecture.lire(src or self.source, self.dir, reprises=self.etat.get('reprises_auto', True),
                                 enchainer=1, progres=self._progres_lecture,
                                 source=self.etat.get('source') if src and self.etat.get('omr') else None)
+        return part, self._forme(part)
+
+    def _forme(self, part):
+        """La partition à chanter : couplets enchaînés ou passage à couplets repris, selon le choix fait."""
         n = self.etat.get('enchainer', 1)
         if n > 1:
-            return part, lecture.enchaine(part, n)
+            return lecture.enchaine(part, n)
         if self.etat.get('forme_couplets', FORME_COUPLETS) == 'passage':
             # couplets superposés sans reprise : le passage qui les porte est chanté une fois par couplet
-            return part, mcouplets.deroule(part)
-        return part, part
+            return mcouplets.deroule(part)
+        return part
+
+    # --- place des mesures sur les pages d'un PDF lu exactement -----------------------------------
+    def _ecrit_boites(self, part):
+        """places.json : la place de chaque mesure de la partition à chanter, sur les images de pages/ (celles d'une
+        partie commencent à sa première page)."""
+        pages = [m['page'] for m in part['mesures'] if m.get('page')] if part else []
+        p0 = min(pages) if pages and self.etat.get('parent') else 1
+        lues = [dict(m['boite'], page=m['boite']['page'] - p0 + 1) if m.get('boite') else None
+                for m in (part['mesures'] if part else [])]
+        (self.dir / 'places.json').write_text(json.dumps(lues), encoding='utf-8')
+        return lues
+
+    def boites(self):
+        """Place des mesures lues, dans l'ordre de la partition d'avant toute correction. Un projet lu avant que
+        places.json existe a son PDF relu une fois (quelques secondes)."""
+        f = self.dir / 'places.json'
+        if f.exists():
+            return json.loads(f.read_text(encoding='utf-8'))
+        part = None
+        try:
+            P = Projet(self.etat['parent']) if self.etat.get('parent') else self
+            part = lecture._vectoriel_ou_rien(P.source)
+            if part and P is not self:
+                part = mparties.decoupe(part, self.etat['partie']['de'], self.etat['partie']['a'])
+            part = part and self._forme(part)
+        except Exception:  # noqa: BLE001 - sans place, l'éditeur montre les pages entières
+            traceback.print_exc()
+        return self._ecrit_boites(part)
 
     def lire(self, corrige=None, parties_seules=False):
         if parties_seules:  # découpage changé à la main : seules les parties sont refaites
@@ -159,6 +191,8 @@ class Projet:
             cession.cede()  # site : la page reçoit ses réponses pendant la lecture (moteur.cession)
             (self.dir / 'partition.pkl').write_bytes(pickle.dumps(part))
             self._part = part
+            if any(m.get('boite') for m in part['mesures']):
+                self._ecrit_boites(part)
             if corrige:
                 self.etat['lu_depuis'] = Path(corrige).name
             if not ancien[0] and part['titre'] and part['titre'] not in ('export_musescore', 'source', 'controle',
@@ -365,8 +399,8 @@ class Projet:
 
     def _contexte_doute(self, E):
         """Où le repérage des mesures douteuses trouve les lectures du scan : le dossier omr du projet (ou de la
-        partition entière pour une partie de messe, avec le décalage de ses mesures et sa première page). Rien pour une
-        version corrigée envoyée, ni pour un PDF lu exactement."""
+        partition entière pour une partie de messe, avec le décalage de ses mesures et sa première page). Un PDF lu
+        exactement n'a que la place de ses mesures (boites). Rien pour une version corrigée envoyée."""
         P, dec, page0 = self, 0, 1
 
         def envoyee(Q):
@@ -392,6 +426,8 @@ class Projet:
                 page0 = 1
         if P.etat.get('omr') and (P.dir / 'omr').exists():
             E.omr, E.decalage, E.premiere_page = P.dir / 'omr', dec, page0
+        elif P.etat['ext'] == '.pdf' and 'lecture exacte' in (P.etat.get('source') or ''):
+            E.boites = self.boites
         return E
 
     def _musicxml_parent(self):

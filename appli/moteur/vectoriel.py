@@ -1012,6 +1012,9 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
     else:
         x_incipit = None
     mrec = []
+    # place du système sur la page (_boites en fait la place de chaque mesure)
+    cadre = {'x0': st0.x0, 'x1': st0.x1, 'portees': [(s.top, s.bottom) for s in sst], 'sp': sp,
+             'tourne': page.rotation_matrix, 'page': (page.rect.width, page.rect.height)}
     for mi, (a, b) in enumerate(mes_x):
         if mi:
             chiffrage = chiffrage_fin(*mes_x[mi - 1], chiffrage)
@@ -1023,7 +1026,7 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
             mrec.append({'ts': list(chiffrage), 'debut': qdebut, 'duree': F(4 * chiffrage[0], chiffrage[1]),
                          'libre': isinstance(chiffrage, _Defaut),
                          'x': (a, b), 'page': pno + 1, 'ytop': sst[0].top, 'xsys': sst[0].x0, 'sp': sp,
-                         'n': len(mesures) + len(mrec) + 1})
+                         'cadre': cadre, 'n': len(mesures) + len(mrec) + 1})
             qdebut += F(4 * chiffrage[0], chiffrage[1])
     # chiffrage de précaution après la dernière barre du système : il vaut pour le système suivant
     chiffrage = next((lit_chiffrage(d, chiffrage, sst[k]) for k in ordre_k
@@ -1886,6 +1889,35 @@ def _sans_parties_separees(modele):
             return
 
 
+def _boites(mes):
+    """Place de chaque mesure sur l'image de sa page, au format de doute.places (fractions de la largeur et de la
+    hauteur de la page) : {'page', 'x0', 'x1' (la mesure), 'sx0', 'sx1', 'y0', 'y1' (le système, paroles comprises),
+    'portees', 'ratio'}. Le système s'arrête avant les portées du système voisin."""
+    par_page = defaultdict(list)
+    for m in mes:
+        if not any(c is m['cadre'] for c in par_page[m['page']]):
+            par_page[m['page']].append(m['cadre'])
+    out = []
+    for m in mes:
+        c, sp = m['cadre'], m['cadre']['sp']
+        haut, bas = c['portees'][0][0], c['portees'][-1][1]
+        # (un système voisin est au-dessus ou au-dessous, et partage une partie de la largeur)
+        voisins = [v for v in par_page[m['page']] if v is not c and v['x0'] < c['x1'] and v['x1'] > c['x0']]
+        y0 = max([haut - 4 * sp] + [v['portees'][-1][1] + sp for v in voisins if v['portees'][-1][1] < haut])
+        y1 = min([bas + 7 * sp] + [v['portees'][0][0] - sp for v in voisins if v['portees'][0][0] > bas])
+        y0, y1 = min(y0, haut - 0.5 * sp), max(y1, bas + 0.5 * sp)
+        L, H = c['page']
+
+        def rect(x0, a, x1, b):
+            q = pymupdf.Rect(x0, a, x1, b) * c['tourne']
+            return [round(min(1.0, max(0.0, float(v))), 5) for v in (q.x0 / L, q.y0 / H, q.x1 / L, q.y1 / H)]
+        x0, h0, x1, h1 = rect(m['x'][0], y0, m['x'][1], y1)
+        sx0, _, sx1, _ = rect(c['x0'], y0, c['x1'], y1)
+        out.append({'page': m['page'], 'x0': x0, 'x1': x1, 'sx0': sx0, 'sx1': sx1, 'y0': h0, 'y1': h1,
+                    'portees': [rect(c['x0'], a, c['x1'], b)[1::2] for a, b in c['portees']], 'ratio': round(L / H, 5)})
+    return out
+
+
 def lire_modele(chemin):
     """Lecture vectorielle convertie au modèle commun (voir lecture.py), ou None si le PDF ne s'y prête pas."""
     r = lit(chemin)
@@ -1895,8 +1927,10 @@ def lire_modele(chemin):
     fin = mes[-1]
     # dernière mesure de la pièce : incomplète permise
     alertes = [a for a in r['alertes'] if not (a.get('court') and a.get('mesure') == str(fin['n']))]
+    boites = _boites(mes)
     mesures = [{'n': m['n'], 'num': str(m['n']), 'orig': i, 'passage': 1, 'debut': m['debut'], 'duree': m['duree'],
-                'ts': m['ts'], 'page': m['page'], 'ytop': m['ytop'], 'xsys': m['xsys'], 'sp': m['sp']}
+                'ts': m['ts'], 'page': m['page'], 'ytop': m['ytop'], 'xsys': m['xsys'], 'sp': m['sp'],
+                'boite': boites[i]}
                 for i, m in enumerate(mes)]
     # rang du système (dans l'ordre de lecture) : sert à placer les titres de parties (module parties)
     sy = -1

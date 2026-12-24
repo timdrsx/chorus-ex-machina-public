@@ -92,6 +92,31 @@ try {
     const haut = await page.evaluate(() => document.querySelector('#v-lu').getBoundingClientRect().top - document.querySelector('#atelier').getBoundingClientRect().top);
     dit(`outils au-dessus de la partition : ${Math.round(haut)} px`);
     if (haut > 330) manque(`correction : ${Math.round(haut)} px d'outils avant la partition`);
+    // une mesure à la fois : l'original et la lecture ensemble à l'écran, sans défiler, à chaque mesure
+    await page.waitForFunction(() => window.eval('ed.placesLues') && document.querySelector('.atelier.seule #dp-lu svg'), { timeout: 60_000 });
+    const etatMesure = () => page.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect(), v = r('.dp-vues');
+      return { mesure: +document.querySelector('#dp-aller').value, haut: Math.round(v.top - r('.barre').bottom), bas: Math.round(r('.actions.suite').top - v.bottom),
+        scan: Math.round(r('.dp-scan')?.height ?? 0), lu: Math.round(r('#dp-lu svg').height), large: Math.round(Math.max(r('.dp-scan')?.right ?? 0, r('#dp-lu').right) - innerWidth),
+        entiere: !!document.querySelector('#v-lu').offsetParent, outils: !document.querySelector('#palette').hidden }; });
+    const juge = (nom, p, mesure) => { dit(`${nom} : ${JSON.stringify(p)}`);
+      if (p.mesure !== mesure || p.haut < 0 || p.bas < 0 || p.scan < 80 || p.lu < 80 || p.large > 0 || p.entiere || p.outils) manque(`${nom} : mesure et original pas ensemble à l'écran`); };
+    for (const k of [1, 2, 3]) {
+      await page.tap('#dp-apres');
+      await new Promise((ok) => setTimeout(ok, 700));
+      juge(`mesure-${k + 1}`, await etatMesure(), k);
+      if (k === 1) await capture('mesure-par-mesure');
+    }
+    // glisser du doigt, en partant d'une note : la mesure change, la note ne bouge pas
+    const glisse = await page.evaluate(() => { const n = document.querySelector('#dp-lu g.note .notehead').getBoundingClientRect(); return { x: n.left + n.width / 2, y: n.top + n.height / 2 }; });
+    const annulable = () => page.$eval('#ed-annule', (b) => !b.disabled);
+    const avantGeste = await annulable();
+    await page.touchscreen.touchStart(glisse.x, glisse.y);
+    for (let d = 15; d <= 105; d += 15) await page.touchscreen.touchMove(glisse.x + (glisse.x > width / 2 ? -d : d), glisse.y + 3);
+    await page.touchscreen.touchEnd();
+    await new Promise((ok) => setTimeout(ok, 700));
+    juge('glissement', await etatMesure(), glisse.x > width / 2 ? 4 : 2);
+    if (await annulable() !== avantGeste) manque('glissement : une note a été déplacée');
+    await page.evaluate(() => document.querySelector('#ed-options').scrollIntoView({ block: 'center' }));  // sorti de dessous la barre des étapes
     await page.click('#ed-options');
     await capture('correction-affichage');
     await page.click('#ed-vue-p');
@@ -134,7 +159,7 @@ try {
         await new Promise((ok) => setTimeout(ok, 1200));
         const p = await page.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect();
           return { barre: Math.round(r('.barre').bottom), panneau: Math.round(r('#doute-panneau').top), scan: Math.round(r('.dp-scan')?.height ?? 0),
-            lu: Math.round(r('#dp-lu svg').height), luBas: Math.round(r('#dp-lu').bottom), palette: Math.round(r('#palette').top) }; });
+            lu: Math.round(r('#dp-lu svg').height), luBas: Math.round(r('#dp-lu').bottom), palette: Math.round(document.querySelector('#palette').hidden ? r('.actions.suite').top : r('#palette').top) }; });
         dit(`${nom} : ${JSON.stringify(p)}`);
         if (p.panneau < p.barre - 2 || p.luBas > p.palette + 2 || p.lu < 60) manque(`${nom} : mesure en grand cachée ou trop petite`);
         await capture(nom);

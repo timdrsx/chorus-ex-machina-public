@@ -829,6 +829,8 @@ MUTATIONS = [
      '4 * sp * echelle(code, w / sp)', '4 * sp'),
     ('sibelius_annexe', 'Glyphes : polices annexes de toutes les polices de Sibelius', 'appli/moteur/vectoriel.py',
      '(opus|helsinki|reprise|inkpen2?|norfolk|pori)', '(opus)'),
+    ('places_systeme_voisin', "Place des mesures : l'extrait s'arrête avant le système voisin", 'appli/moteur/vectoriel.py',
+     " + [v['portees'][0][0] - sp for v in voisins if v['portees'][0][0] > bas])", ')'),
     ('noms_abreges', 'Parties : noms abrégés au deuxième système, chacun garde son rang', 'appli/moteur/vectoriel.py',
      ' or _noms_abreges(parties, etiq, cles_sys):', ':'),
     ('noms_abreges_repete', "Parties : un nom répété en entier n'est pas une abréviation", 'appli/moteur/vectoriel.py',

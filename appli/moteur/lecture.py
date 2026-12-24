@@ -982,7 +982,18 @@ def _cles_pupitres(noms_page, rangs):
     return out
 
 
-def _aligne_pages(lignes, page):
+def _mains(portees):
+    """Par portée d'une page lue par homr : 0 pour une portée seule, 1 et 2 pour les deux portées d'une accolade ;
+    None si la page n'est pas faite de portées seules puis, dessous, d'accolades (des voix et leur piano)."""
+    from music21 import stream
+    out = []
+    for p in portees:
+        out.append((2 if out and out[-1] == 1 else 1) if isinstance(p, stream.PartStaff) else 0)
+    seules = out.count(0)
+    return out if 0 < seules < len(out) and not any(out[:seules]) else None
+
+
+def _aligne_pages(lignes, page, mains=None):
     """Aligne les portées d'une page sur les lignes déjà assemblées, d'après leurs clés (_cles_pupitres ; None =
     nom inconnu). Renvoie la suite fusionnée [(ligne ou None, portée ou None)] dans l'ordre de la partition : une
     portée sans ligne ouvre une ligne nouvelle à cet endroit (soliste qui n'entre qu'à la page 2), une ligne sans
@@ -991,8 +1002,12 @@ def _aligne_pages(lignes, page):
     Sans aucun nom des deux côtés : par rang, comme avant (portées en trop écartées). Sinon, alignement de coût
     minimal dans l'ordre : même nom 0, nom inconnu d'un côté ou chœur serré face à l'un de ses pupitres (« S/A » et
     « Soprano ») 1, deux noms différents 3 (une étiquette mal lue sur une page ne doit pas ouvrir une ligne), ligne
-    ouverte ou absente 2."""
-    if not any(lignes) or not any(page):
+    ouverte ou absente 2.
+
+    mains : (celles des lignes, celles de la page), d'après _mains, quand les deux ont des voix au-dessus d'un piano :
+    une voix ne va jamais sur la ligne du piano, ni le piano sur celle d'une voix, avec ou sans noms (« voix, piano »
+    à la page 1 puis « trois voix, piano » : deux lignes de voix s'ouvrent au-dessus du piano)."""
+    if mains is None and (not any(lignes) or not any(page)):
         return [(k, k if k < len(page) else None) for k in range(len(lignes))]
     from .etiquettes import COMPOSANTES
 
@@ -1008,6 +1023,11 @@ def _aligne_pages(lignes, page):
     # retour en arrière ci-dessous préfère les appariements en fin de suite : on le fait sur les suites retournées.
     lignes, page = lignes[::-1], page[::-1]
     n, m = len(lignes), len(page)
+    if mains is not None:
+        ml, mp = mains[0][::-1], mains[1][::-1]
+        autre = [[0 if a == b else 5 for b in mp] for a in ml]  # plus cher qu'une ligne absente et une ouverte
+    else:
+        autre = [[0] * m for _ in range(n)]
     inf = float('inf')
     cout = [[inf] * (m + 1) for _ in range(n + 1)]
     cout[0][0] = 0
@@ -1017,7 +1037,7 @@ def _aligne_pages(lignes, page):
             if c == inf:
                 continue
             if i < n and j < m:
-                d = ecart(lignes[i], page[j])
+                d = ecart(lignes[i], page[j]) + autre[i][j]
                 cout[i + 1][j + 1] = min(cout[i + 1][j + 1], c + d)
             if i < n:
                 cout[i + 1][j] = min(cout[i + 1][j], c + 2)
@@ -1026,7 +1046,7 @@ def _aligne_pages(lignes, page):
     out, i, j = [], n, m
     while i or j:
         if i and j:
-            d = ecart(lignes[i - 1], page[j - 1])
+            d = ecart(lignes[i - 1], page[j - 1]) + autre[i - 1][j - 1]
             if cout[i][j] == cout[i - 1][j - 1] + d:
                 out.append((i - 1, j - 1))
                 i, j = i - 1, j - 1
@@ -1037,7 +1057,10 @@ def _aligne_pages(lignes, page):
         else:
             out.append((None, j - 1))
             j -= 1
-    return [(None if x is None else n - 1 - x, None if y is None else m - 1 - y) for x, y in out]
+    out = [(None if x is None else n - 1 - x, None if y is None else m - 1 - y) for x, y in out]
+    if mains is not None:  # un second piano sans nom n'ouvre pas de ligne : elle passerait pour une voix
+        out = [(x, y) for x, y in out if x is not None or not mains[1][y] or page[::-1][y]]
+    return out
 
 
 def _entrees_page(cles, noms_lignes):
@@ -1306,7 +1329,8 @@ def _assemble(fichiers, sortie, illisibles=(), noms=None):
         # la partie la plus longue de la page donne le nombre de mesures : les autres sont complétées de silences
         ref = max(parts, key=lambda p: len(p.getElementsByClass(stream.Measure)))
         entrees = _entrees_page(cles, {c[0] for _, c in lignes if c})
-        fusion = _aligne_pages([c for _, c in lignes], [e[3] for e in entrees])
+        mains = _mains([p for p, _ in lignes]), _mains([parts[e[0]] for e in entrees])
+        fusion = _aligne_pages([c for _, c in lignes], [e[3] for e in entrees], mains if all(mains) else None)
         # mesures des pages d'avant, prises avant que la page ne s'ajoute aux lignes : une ligne ouverte après une ligne
         # déjà rallongée de cette page (Ténor et Basse qui n'entrent qu'à la page 2) aurait sinon trop de silences
         avant = list(lignes[0][0].getElementsByClass(stream.Measure))

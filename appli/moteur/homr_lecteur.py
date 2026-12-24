@@ -257,7 +257,9 @@ def _aligne_parties():
     """Code principal de homr (617) : quand le nombre de portées change d'un système à l'autre sans qu'il sache dire
     à quelles parties vont celles d'un système réduit (Kyrie à 2 portées puis Gloria à 4), homr lit chaque portée à
     part, bout à bout dans une seule partie : pupitres et paroles sont perdus pour toute la page. Ici, comme homr
-    0.7.0, les portées d'un système réduit vont aux parties du haut, dans l'ordre (les autres parties s'y taisent)."""
+    0.7.0, les portées d'un système réduit vont aux parties du haut, dans l'ordre (les autres parties s'y taisent),
+    mais une accolade vue par homr reste une accolade : « voix, piano » puis « trois voix, piano », le piano du
+    premier système va au piano, pas à la deuxième voix (_places)."""
     try:
         import homr.staff_parsing as sp
     except ImportError:
@@ -269,10 +271,25 @@ def _aligne_parties():
     def _assign_parts(staffs):
         r = avant(staffs)
         if r is None and PARTIES_EN_HAUT:
-            r = [tuple(range(len(row.staffs))) for row in staffs]
+            r = _places([tuple(bool(getattr(s, 'is_grandstaff', False)) for s in row.staffs) for row in staffs])
         return r
     _assign_parts.chorus = True
     sp._assign_parts = _assign_parts
+
+
+def _places(formes):
+    """Parties des portées de chaque système. formes : par système, une accolade (True) ou une portée seule (False)
+    par portée de homr. Les parties sont celles d'un système le plus fourni ; un système réduit y prend les premières
+    places de même forme, dans l'ordre, ou à défaut les parties du haut."""
+    from itertools import combinations
+    n = max(map(len, formes))
+    grandes = [f for f in formes if len(f) == n]
+    out = []
+    for f in formes:
+        rang = tuple(range(len(f)))
+        out.append(rang if len(f) == n else next(
+            (c for g in grandes for c in combinations(range(n), len(f)) if tuple(g[k] for k in c) == f), rang))
+    return out
 
 
 def _ouvre_faux(faux, defauts):

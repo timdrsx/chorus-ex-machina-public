@@ -109,3 +109,62 @@ def test_partie_a_deux_portees_d_un_musicxml(tmp_path):
         f'</backup>{note_(2)}</measure></part></score-partwise>', encoding='utf-8')
     m = lecture.nettoie_noms_omr(lecture.lire_musicxml(x, 'omr'))
     assert [s['chante'] for s in lignes.structure_auto(m)] == [True, False, False]
+
+
+# --- scans : l'accolade vue par homr, d'une page à l'autre ---
+
+def _page_homr(chemin, formes, pas):
+    """Page de homr : une mesure en ronde ; formes : 1 (une portée) ou 2 (accolade) par partie, chacune à son octave."""
+    def ronde(octave, portee):
+        return (f'<note><pitch><step>{pas}</step><octave>{octave}</octave></pitch><duration>4</duration>'
+                f'<voice>{portee}</voice><type>whole</type><staff>{portee}</staff></note>')
+    corps, liste = '', ''
+    for k, n in enumerate(formes):
+        nom = 'Piano' if n == 2 else 'Voice'
+        liste += f'<score-part id="P{k + 1}"><part-name>{nom}</part-name></score-part>'
+        cles = ''.join(f'<clef number="{c}"><sign>{"GF"[c - 1]}</sign><line>{(2, 4)[c - 1]}</line></clef>'
+                       for c in range(1, n + 1))
+        notes = '<backup><duration>4</duration></backup>'.join(
+            ronde(5 - k if n == 1 else (7, 1)[c - 1], c) for c in range(1, n + 1))
+        corps += (f'<part id="P{k + 1}"><measure number="1"><attributes><divisions>1</divisions>'
+                  f'<time><beats>4</beats><beat-type>4</beat-type></time><staves>{n}</staves>{cles}</attributes>'
+                  f'{notes}</measure></part>')
+    chemin.write_text('<?xml version="1.0" encoding="utf-8"?><score-partwise version="4.0"><part-list>'
+                      + liste + '</part-list>' + corps + '</score-partwise>', encoding='utf-8')
+
+
+def _chant_homr(dossier, *pages):
+    from moteur import lecture
+    fichiers = []
+    for n, (formes, pas) in enumerate(pages, 1):
+        _page_homr(dossier / f'p{n}.musicxml', formes, pas)
+        fichiers.append((n, dossier / f'p{n}.musicxml'))
+    m = lecture.lire_musicxml(lecture._assemble(fichiers, dossier / 'a.musicxml'), 'omr', reprises=False)
+    return m, [(bool(p.get('accolade')), [(n['mesure'], n['pitch']) for n in p['notes']]) for p in m['portees']]
+
+
+def test_scan_voix_et_piano_puis_trois_voix_et_piano(tmp_path):
+    """Page 1 « voix, piano », page 2 « trois voix, piano », sans aucun nom : les voix 2 et 3 ouvrent leurs lignes
+    au-dessus du piano, qui reste d'un seul tenant."""
+    _, lues = _chant_homr(tmp_path, ((1, 2), 'C'), ((1, 1, 1, 2), 'D'))
+    assert lues == [(False, [(1, 72), (2, 74)]), (False, [(2, 62)]), (False, [(2, 50)]),
+                    (True, [(1, 96), (2, 98)]), (True, [(1, 24), (2, 26)])]
+
+
+def test_scan_trois_voix_et_piano_puis_une_voix_et_piano(tmp_path):
+    _, lues = _chant_homr(tmp_path, ((1, 1, 1, 2), 'C'), ((1, 2), 'D'))
+    assert lues == [(False, [(1, 72), (2, 74)]), (False, [(1, 60)]), (False, [(1, 48)]),
+                    (True, [(1, 96), (2, 98)]), (True, [(1, 24), (2, 26)])]
+
+
+def test_scan_second_piano_sans_nom_n_ouvre_pas_de_voix(tmp_path):
+    _, lues = _chant_homr(tmp_path, ((1, 2), 'C'), ((1, 2, 2), 'D'))
+    assert [a for a, _ in lues] == [False, True, True]
+
+
+def test_scan_accolade_au_dessus_d_une_portee_seule_garde_le_rang(tmp_path):
+    """Un chœur serré sous accolade au-dessus d'une portée seule n'est pas « des voix et leur piano » : par rang."""
+    _, lues = _chant_homr(tmp_path, ((2, 1), 'C'), ((1, 1, 1), 'D'))
+    assert [len(n) for _, n in lues] == [2, 2, 2]
+    _, lues = _chant_homr(tmp_path, ((2, 1), 'C'), ((1, 2), 'D'))
+    assert [len(n) for _, n in lues] == [2, 2, 2]

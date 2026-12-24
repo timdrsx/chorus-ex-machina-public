@@ -194,6 +194,18 @@ def test_systeme_reduit_range_dans_les_parties_du_haut(monkeypatch):
     assert sp._assign_parts(systemes) == [(0, 1), (0, 1, 2, 3)]
 
 
+def test_piano_d_un_systeme_reduit_reste_au_piano():
+    """« Voix, piano » puis « trois voix, piano » : homr hésite sur la place de la voix et renonce ; le piano du premier
+    système va quand même au piano, pas à la deuxième voix. Une forme inconnue garde les parties du haut."""
+    from moteur.homr_lecteur import _places
+    v, p = False, True
+    assert _places([(v, p), (v, v, v, p)]) == [(0, 3), (0, 1, 2, 3)]
+    assert _places([(v, v, v, p), (v, v), (p,)]) == [(0, 1, 2, 3), (0, 1), (3,)]
+    assert _places([(p, v), (v, v, p)]) == [(0, 1), (0, 1, 2)]
+    # deux systèmes aussi fournis de formes différentes : celui qui convient
+    assert _places([(v, v, v), (v, v, p), (v, p)]) == [(0, 1, 2), (0, 1, 2), (0, 2)]
+
+
 _DEUX_VOIX = '''<part id="P1"><measure number="1"><attributes><divisions>1</divisions></attributes>
 <note><pitch><step>E</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><staff>1</staff></note>
 <note><pitch><step>D</step><octave>5</octave></pitch><duration>1</duration><voice>1</voice><staff>1</staff></note>

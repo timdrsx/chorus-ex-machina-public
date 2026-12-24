@@ -1,6 +1,6 @@
 // Lecture d'un scan coupée puis reprise, dans Chrome (sans tête, écran de téléphone, profil jetable) :
 //   node site/essais/reprise_scan.mjs [--donnees <racine des données>] [--dossier site/dist-reprise] [--port 8661]
-//                                     [--chant 042] [--sortie livraisons/reprise_scan.json] [--sans-assembler]
+//                                     [--url https://… (site en ligne, au lieu d'un site assemblé ici)] [--chant 042] [--sortie livraisons/reprise_scan.json] [--sans-assembler]
 // 1. lecture d'une traite d'un faux scan de 3 pages (la référence) ;
 // 2. le même scan, onglet fermé pendant la page 2, puis rouvert : la lecture doit repartir seule, sans repasser par la
 //    page 1, et rendre la même partition ;
@@ -39,14 +39,15 @@ for f in sys.argv[2:]:
     page = doc.new_page(width=im.width * 72 / dpi, height=im.height * 72 / dpi)
     page.insert_image(page.rect, filename=f)
 doc.save(sys.argv[1])`, PDF, ...pages], { stdio: ['ignore', 'ignore', 'inherit'] });
-if (!process.argv.includes('--sans-assembler')) {
+const URL_SITE = arg('--url', null);
+if (!URL_SITE && !process.argv.includes('--sans-assembler')) {
   dit('Assemblage du site…');
   execFileSync(process.execPath, ['site/assemble.mjs', '--sortie', DOSSIER, '--donnees', DONNEES, '--sans-compteur'],
     { stdio: ['ignore', 'ignore', 'inherit'] });
 }
 
 const PROFIL = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-04-reprise-'));
-const serveur = await demarre({ dossier: DOSSIER, port: Number(arg('--port', 8661)) });
+const serveur = URL_SITE ? { url: URL_SITE.replace(/\/$/, ''), ferme: async () => {} } : await demarre({ dossier: DOSSIER, port: Number(arg('--port', 8661)) });
 const navigateur = await puppeteer.launch({ executablePath: CHROME, headless: 'new', userDataDir: PROFIL,
   protocolTimeout: 3600_000, args: ['--no-first-run', '--no-default-browser-check', '--disable-sync'] });
 const res = { criteres: {}, etapes: {} };

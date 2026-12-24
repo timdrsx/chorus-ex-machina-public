@@ -30,6 +30,20 @@ def cede():
     _DERNIERE[0] = time.monotonic()
 
 
+class LectureArretee(BaseException):
+    """La partition en cours de lecture vient d'être supprimée. Pas une Exception : les « au pire, on garde ce qu'on a »
+    du moteur ne doivent pas la rattraper."""
+
+
+ARRET = [None]  # f() lève LectureArretee si la lecture en cours doit s'arrêter ; posé par api.lance_lecture
+
+
+def verifie():
+    """À appeler seulement depuis une lecture (une requête de la page peut passer pendant qu'elle cède la main)."""
+    if ARRET[0] is not None:
+        ARRET[0]()
+
+
 def actif():
     return _CEDE[0] is not None
 

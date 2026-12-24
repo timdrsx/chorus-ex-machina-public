@@ -243,11 +243,22 @@ async function rappelScan(P) {
   el.hidden = false;
 }
 
+// étape 2, et pendant la lecture (elle s'arrête alors au prochain pas) ; les parties d'une messe partent avec l'entière
+async function supprimePartition(P, question, enLecture = false) {
+  if (!confirm(question)) return;
+  try {
+    await api.envoie('DELETE', `/api/projets/${P.id}`);
+    if (enLecture) toast('Lecture arrêtée, partition supprimée');
+    location.hash = '#/';
+  } catch (e) { toast(e.message, true); }
+}
+
 function vueLecture() {
   const P = etat.P;
   if (P.statut === 'erreur') {
     vue().innerHTML = `<div class="carte"><h2>Lecture impossible</h2>${blocErreur(P.erreur, P.erreur_detail)}
-      <div class="actions"><a class="bouton" href="#/">Déposer un autre fichier</a></div></div>`;
+      <div class="actions"><a class="bouton" href="#/">Déposer un autre fichier</a>${P.parent ? '' : '<button id="supprimer">Supprimer</button>'}</div></div>`;
+    if ($('#supprimer')) $('#supprimer').onclick = () => supprimePartition(P, `Supprimer « ${P.titre} » ?`);
     return;
   }
   const scan = SCAN(P) && !/numérique/.test(P.progres || '');
@@ -260,7 +271,9 @@ function vueLecture() {
   vue().innerHTML = `<div class="carte"><div class="spinner"></div><p style="text-align:center">${esc(P.progres || 'Lecture de la partition…')}</p>
     <p class="doux petit" style="text-align:center">${pg && TS ? esc(remplit(suiviScan.mesuree ? TS.progression_mesuree : TS.progression, { reste: duree(pg.reste) })) : scan ? (enScan ? esc(TS.lecture) : 'Un scan demande une reconnaissance optique : compte environ 20 à 40 secondes par page.') : 'Notes, rythmes, voix, paroles, reprises.'}
     ${t >= 10 ? `<br>En cours depuis ${depuis}. ${enScan ? '' : 'Tu peux laisser cette page ouverte.'}` : ''}</p>
-    ${enScan ? `<p style="text-align:center">${esc(TS.consigne)}</p>` : ''}</div>`;
+    ${enScan ? `<p style="text-align:center">${esc(TS.consigne)}</p>` : ''}
+    ${P.parent ? '' : '<div class="actions" style="justify-content:center"><button class="mini" id="supprimer">Arrêter et supprimer</button></div>'}</div>`;
+  if ($('#supprimer')) $('#supprimer').onclick = () => supprimePartition(P, `Arrêter la lecture de « ${P.titre} » et supprimer cette partition ?`, true);
   sondage = setTimeout(route, 1500);
 }
 
@@ -315,10 +328,7 @@ async function vueVerif() {
   $('#titre').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/reglages`, { titre: e.target.value }); toast('Titre enregistré'); };
   if ($('#enchainer')) $('#enchainer').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/enchainer`, e.target.value === 'passage' ? { forme: 'passage' } : { n: +e.target.value }); route(); };
   $('#vers3').onclick = async () => { await relireSiBesoin(); va(3); };
-  if ($('#supprimer')) $('#supprimer').onclick = async () => {
-    if (!confirm(`Supprimer « ${P.titre} »${(P.parties || []).length ? ' et ses parties' : ''}, ses corrections et ses pistes ? Enregistre d'abord le projet pour le garder.`)) return;
-    try { await api.envoie('DELETE', `/api/projets/${P.id}`); location.hash = '#/'; } catch (e) { toast(e.message, true); }
-  };
+  if ($('#supprimer')) $('#supprimer').onclick = () => supprimePartition(P, `Supprimer « ${P.titre} »${(P.parties || []).length ? ' et ses parties' : ''}, ses corrections et ses pistes ? Enregistre d'abord le projet pour le garder.`);
   // téléphone : comparer l'original et la lecture d'abord, le reste dessous (l'avertissement d'un scan reste en tête)
   if (petitEcran()) ($('#rappel-scan') || $('h1', vue())).after($('#carte-lecture'));
   if (petitEcran() && $('#rappel-scan')) $('h1', vue()).after($('#rappel-scan'));

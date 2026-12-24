@@ -58,10 +58,16 @@ self.addEventListener('install', (ev) => {
     const m = await r.clone().json();
     if (m.version !== VERSION) throw new Error(`manifeste ${m.version} ≠ ${VERSION} (déploiement en cours ?)`);
     const c = await caches.open(COQUILLE);
-    await c.put(MANIFESTE, new Response(await r.blob(), { headers: entetes(r) }));
+    // stockage plein : la version s'installe quand même (sinon le navigateur resterait sur l'ancienne pour toujours) ;
+    // repond() demande au réseau ce qui n'a pas pu être gardé
+    const range = (url, rep) => c.put(url, rep).catch((e) => {
+      if (e?.name !== 'QuotaExceededError') throw e;
+      console.warn('chorus sw : stockage plein', url);
+    });
+    await range(MANIFESTE, new Response(await r.blob(), { headers: entetes(r) }));
     await Promise.all(m.coquille.map(async (f) => {
       const x = await reseau(f.url);
-      await c.put(f.url, new Response(await x.blob(), { status: 200, headers: entetes(x, f.empreinte) }));
+      await range(f.url, new Response(await x.blob(), { status: 200, headers: entetes(x, f.empreinte) }));
     }));
     manifesteP = Promise.resolve(indexe(m));
   })());

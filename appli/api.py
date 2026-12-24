@@ -29,7 +29,7 @@ import zipfile
 from functools import lru_cache
 from pathlib import Path
 
-from moteur import chant, edition, garde, lecture, projet
+from moteur import cession, chant, edition, garde, lecture, projet
 from moteur.projet import Projet, TRAVAUX
 
 FORMATS = {'.pdf', '.mscz', '.mscx', '.musicxml', '.xml', '.mxl', '.png', '.jpg', '.jpeg', '.tif', '.tiff'}
@@ -43,6 +43,7 @@ EXTENSION_PROJET = '.chorus'
 _verrou_apercu = threading.Lock()
 _verrou_lecture = threading.Lock()  # une lecture à la fois : une reconnaissance optique prend plus d'un Go
 LECTURES = {}  # id -> début de la lecture en cours dans ce processus
+_LUES = {}  # id -> Projet que lit une tâche de lance_lecture (la suppression l'arrête)
 _verrou_suivi = threading.Lock()  # vérifier puis inscrire dans LECTURES d'un seul geste
 EN_LECTURE = "La partition est déjà en cours de lecture : attends qu'elle soit terminée."
 IMPREVU = "un cas imprévu s'est produit. Réessaie ; si cela recommence, relance l'appli."
@@ -138,7 +139,10 @@ def charge(ident, essais=20):
     PREPARE(ident)
     for k in range(essais):
         try:
-            return Projet(ident)
+            P = Projet(ident)
+            if _supprimee(P):
+                break
+            return P
         except KeyError:
             break
         except (ValueError, OSError):
@@ -148,6 +152,26 @@ def charge(ident, essais=20):
         raise Erreur(500, "Le dossier de cette partition est abîmé : dépose la partition à nouveau.")
     raise Erreur(404, "Cette partition n'existe plus : elle a peut-être été supprimée. "
                       "Retourne à l'accueil pour la déposer à nouveau.")
+
+
+def _supprimee(P):
+    """Partition (ou partie d'une partition) supprimée pendant sa lecture. Si l'appli a été fermée avant la fin de
+    l'arrêt, ses fichiers sont encore là : ils sont effacés maintenant, et la lecture ne repart pas."""
+    racine = P.etat.get('parent') or P.id
+    if racine in _LUES:
+        return bool(_LUES[racine].etat.get('supprimee'))
+    if not P.etat.get('supprimee'):
+        return False
+    _efface(P.id)
+    return True
+
+
+def _efface(ident):
+    """Efface la partition et ses parties (<id>-p<k>) ; vrai s'il n'en reste rien."""
+    dossiers = [d for d in projet.RACINE.glob('*-p*') if re.fullmatch(re.escape(ident) + r'-p\d+', d.name)]
+    for d in [*dossiers, projet.RACINE / ident]:
+        shutil.rmtree(d, ignore_errors=True)
+    return not (projet.RACINE / ident).exists()
 
 
 def charge_lu(ident):
@@ -162,10 +186,11 @@ def charge_lu(ident):
     return P
 
 
-def _prend_verrou(verrou):
+def _prend_verrou(verrou, verifie=lambda: None):
     # par petites attentes plutôt qu'en bloquant : dans le Worker du navigateur, une attente bloquante figerait la
     # seule tâche qui pourrait rendre le verrou
     while not verrou.acquire(blocking=False):
+        verifie()
         DORT(0.2)
 
 
@@ -182,9 +207,10 @@ def lance_lecture(P, preparation=None, **kw):
                 P.etat['progres'] = (f'En attente : la lecture de « {_LUE[0]} » doit finir d\'abord…' if _LUE[0] else
                                      'En attente : une autre partition est en cours de lecture…')
                 P.sauve()
-                _prend_verrou(_verrou_lecture)
-            _LUE[0] = P.etat.get('titre')
+                _prend_verrou(_verrou_lecture, P.verifie_arret)
+            _LUE[0], cession.ARRET[0] = P.etat.get('titre'), P.verifie_arret
             try:
+                P.verifie_arret()
                 if kw.get('ouvert'):
                     lit_ouvert(P, kw.get('corrige'))
                 else:
@@ -192,13 +218,20 @@ def lance_lecture(P, preparation=None, **kw):
                 if REPRISE and P.etat.pop('lecture_demandee', None) is not None:
                     P.sauve()
             finally:
-                _LUE[0] = None
+                _LUE[0] = cession.ARRET[0] = None
                 _verrou_lecture.release()
+        except cession.LectureArretee:
+            pass
         finally:
-            LECTURES.pop(P.id, None)
+            with _verrou_suivi:
+                if P.etat.get('supprimee'):  # avant de quitter LECTURES : rien ne relance la lecture entre-temps
+                    _efface(P.id)
+                _LUES.pop(P.id, None)
+                LECTURES.pop(P.id, None)
     with _verrou_suivi:
         if P.id in LECTURES:
             raise Erreur(409, EN_LECTURE)
+        _LUES[P.id] = P
         LECTURES[P.id] = time.time()  # avant d'écrire « lecture » : le suivi ne la croit jamais interrompue
     try:
         if preparation:
@@ -209,6 +242,7 @@ def lance_lecture(P, preparation=None, **kw):
         P.sauve()
         TACHE(tache)
     except BaseException:
+        _LUES.pop(P.id, None)
         LECTURES.pop(P.id, None)  # rien n'a démarré : sinon l'interface attendrait une lecture fantôme
         raise
 
@@ -380,7 +414,18 @@ def _occupe(P):
 
 
 def supprime(ident):
+    """Efface la partition, ses parties, ses corrections et ses pistes. Pendant sa lecture (ou en attente de lecture),
+    elle disparaît tout de suite ; la lecture s'arrête à son prochain pas et efface alors les fichiers."""
     P = charge(ident)
+    with _verrou_suivi:
+        lue = _LUES.get(P.id)
+        if lue is not None:
+            lue.etat['supprimee'] = True
+            try:
+                lue.sauve()  # gardé : appli fermée avant la fin de l'arrêt, la lecture ne repart pas
+            except (OSError, RuntimeError):
+                pass  # la lecture écrit au même instant : son prochain pas l'arrête
+            return {'ok': True}
     enfants = P.enfants()  # les parties (messe…) partent avec la partition entière
     if _occupe(P):
         raise Erreur(409, 'Un calcul est en cours sur cette partition : attends la fin avant de la supprimer.')

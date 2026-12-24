@@ -194,6 +194,7 @@ def moteur_navigateur():
         # le calcul en WASM ne rend jamais la main au Worker : sans cette cession, l'examen d'un autre fichier ou la
         # liste des projets attendait la fin de la page (plus d'une minute)
         cession.cede()
+        cession.verifie()  # partition supprimée pendant sa lecture : on s'arrête ici, pas à la page suivante
         cles = list(entrees)
         tableaux = [entrees[k] if not isinstance(entrees[k], Poignee) else None for k in cles]
         poignees = [entrees[k].n if isinstance(entrees[k], Poignee) else -1 for k in cles]

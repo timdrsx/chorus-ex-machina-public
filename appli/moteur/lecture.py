@@ -534,18 +534,25 @@ def _audiveris(pdf, dossier, pages, total, langues, progres):
     with open(dossier / 'audiveris.log', 'w', encoding='utf-8', errors='replace') as journal:
         proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding='utf-8',
                                 errors='replace', creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
-        for ligne in proc.stdout:
-            journal.write(ligne)
-            m = re.search(r'#(\d+)\]', ligne)
-            if m:
-                page = int(m.group(1))
-                if 'Error processing' in ligne or 'Exception' in ligne.split('|')[-1][:40]:
-                    echecs.add(page)
-            m = re.search(r'StepMonitoring\s+\d+\s+\|\s+(\w+)', ligne)
-            if m and progres:
-                progres(f'Reconnaissance optique : page {page} sur {total} '
-                        f'({ETAPES_OMR.get(m.group(1), m.group(1).lower())})')
-        proc.wait(timeout=7200)
+        try:
+            for ligne in proc.stdout:
+                journal.write(ligne)
+                m = re.search(r'#(\d+)\]', ligne)
+                if m:
+                    page = int(m.group(1))
+                    if 'Error processing' in ligne or 'Exception' in ligne.split('|')[-1][:40]:
+                        echecs.add(page)
+                m = re.search(r'StepMonitoring\s+\d+\s+\|\s+(\w+)', ligne)
+                if m and progres:
+                    progres(f'Reconnaissance optique : page {page} sur {total} '
+                            f'({ETAPES_OMR.get(m.group(1), m.group(1).lower())})')
+            proc.wait(timeout=7200)
+        except cession.LectureArretee:  # partition supprimée : le programme et ceux qu'il a lancés s'arrêtent aussi
+            if os.name == 'nt':
+                subprocess.run(['taskkill', '/PID', str(proc.pid), '/T', '/F'], capture_output=True)
+            proc.kill()
+            proc.wait(timeout=30)
+            raise
     return sorted(dossier.rglob('*.mxl'), key=_rang_mouvement), sorted(echecs)
 
 

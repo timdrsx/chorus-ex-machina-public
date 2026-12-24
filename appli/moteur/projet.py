@@ -73,6 +73,10 @@ class Projet:
     def creer(cls, nom_fichier, data):
         base = re.sub(r'[^\w\-]+', '-', Path(nom_fichier).stem).strip('-')[:40] or 'partition'
         ident = f"{time.strftime('%Y%m%d-%H%M%S')}-{base}"
+        k, seul = 1, ident
+        while (RACINE / ident).exists():  # même fichier redéposé dans la même seconde
+            k += 1
+            ident = f'{seul}-{k}'
         d = RACINE / ident
         d.mkdir(parents=True)
         ext = Path(nom_fichier).suffix.lower()
@@ -338,6 +342,7 @@ class Projet:
             p['id'] = f'{self.id}-p{k + 1}'
         for k, p in enumerate(voulues):
             cession.cede()
+            self.verifie_arret()
             ident = p['id']
             d = RACINE / ident
             titre = f"{self.etat['titre']} – {p['nom']}"
@@ -485,7 +490,13 @@ class Projet:
             self.controle()
         return f
 
+    def verifie_arret(self):
+        """Lève LectureArretee si la partition a été supprimée pendant sa lecture (api.supprime)."""
+        if self.etat.get('supprimee'):
+            raise cession.LectureArretee
+
     def _progres_lecture(self, texte):
+        self.verifie_arret()
         self.etat['progres'] = texte
         self.sauve()
 

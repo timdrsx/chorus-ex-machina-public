@@ -190,7 +190,7 @@ def test_l_attente_nomme_la_partition_en_cours(site, monkeypatch):
     def lire(self, **kw):
         if not vus:  # pendant la lecture de la première, la seconde trouve la place prise
             vus.append(None)
-            monkeypatch.setattr(site.api, '_prend_verrou', lambda v: vus.append(site.api.charge(b).etat['progres']))
+            monkeypatch.setattr(site.api, '_prend_verrou', lambda v, verifie: vus.append(site.api.charge(b).etat['progres']))
             monkeypatch.setattr(site.api, '_verrou_lecture', Verrou())
             site.taches[1]()
 

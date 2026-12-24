@@ -197,6 +197,29 @@ async function telecharge(manquants, avance) {
   }
 }
 
+// Range dans son cache un fichier que le SW n'a pas gardé ; faux si le stockage du navigateur est plein. Le SW range
+// chaque fichier pendant que la page le lit, et un échec y passe inaperçu : sans ce contrôle, pret() retéléchargeait
+// sans fin les mêmes fichiers (« 97 Mo sur 417 Ko »).
+async function garde(f, m) {
+  for (let k = 0; k < 10; k++) {  // le SW finit d'écrire
+    if (await enCache(f, m)) return true;
+    await new Promise((ok) => setTimeout(ok, 100));
+  }
+  try {
+    const r = await fetch(f.url, { cache: 'no-store' });
+    if (!r.ok) throw new Error(`${f.url} : ${r.status}`);
+    const h = new Headers(r.headers);
+    h.set('x-empreinte', f.empreinte);
+    const b = await r.blob();
+    await (await caches.open(f.modele ? m.cacheModeles : m.cacheLourd)).put(f.url, new Response(b, { headers: h }));
+    return true;
+  } catch (e) {
+    if (e.name === 'QuotaExceededError') return false;
+    throw e;
+  }
+}
+const SANS_GARDER = 20e6;  // octets redemandés au réseau à chaque ouverture, au plus, quand le stockage est plein
+
 // Rend la main quand le site peut chanter : SW aux commandes, fichiers lourds en cache. Montre au besoin, dans
 // `hote`, la taille à télécharger, un bouton, la progression, et reprend tout seul après une coupure.
 // auto : lance le téléchargement sans attendre le bouton (essais automatiques : ?auto=1).
@@ -258,9 +281,25 @@ export async function pret(hote = document.querySelector('main'), { auto = new U
   for (let essai = 0; ; essai++) {
     try {
       await telecharge(manquants, avance);
+      const m = await manifeste();
+      const perdus = [];
+      for (const f of manquants) {
+        if (!(perdus.length ? await enCache(f, m) : await garde(f, m))) perdus.push(f);
+      }
+      if (perdus.length) {
+        const o = perdus.reduce((s, f) => s + f.taille, 0);
+        carte.remove();
+        if (o > SANS_GARDER) throw Object.assign(new Error(remplit(J.prep_plein, { taille: t(o) })), { plein: true });
+        const b = bandeau(J.stockage_plein, J.stockage_plein_bouton, () => b.remove());
+        return { horsLigne: false, plein: true };
+      }
       ({ manquants } = await reste());
       if (!manquants.length) break;
     } catch (e) {
+      if (e.plein) throw e;
+      const est = await navigator.storage?.estimate?.().catch(() => null);
+      const { octets: o } = await reste();
+      if (est?.quota && est.quota - est.usage < o) { carte.remove(); throw new Error(remplit(J.prep_plein, { taille: t(o) })); }
       if (essai >= 30) { carte.remove(); throw new Error(remplit(J.prep_erreur, { erreur: e.message ?? e })); }
       const s = Math.min(30, 2 ** Math.min(essai, 5));
       etat.textContent = remplit(J.prep_coupe, { s });

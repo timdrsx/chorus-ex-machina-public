@@ -63,6 +63,7 @@ def _debruite(gris, bande=160):
         haut = max(0, y - marge)
         out[y:y + bande] = f(gris[haut:min(h, y + bande + marge)])[y - haut:][:bande]
         cession.cede()
+        cession.verifie()
     return out
 
 

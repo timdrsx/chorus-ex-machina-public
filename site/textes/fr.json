@@ -24,6 +24,7 @@
   "js": {
     "maj_dispo": "Une nouvelle version du site est prête.",
     "maj_bouton": "Recharger",
+    "maj_encours": "Mise à jour…",
     "hors_ligne": "Hors ligne : le site fonctionne avec les fichiers déjà téléchargés.",
     "non_pris_en_charge": "Ce navigateur n'est pas garanti : le site est fait pour Chrome ou Edge sur ordinateur. Vous pouvez essayer quand même.",
     "sans_sw": "Ce navigateur ne permet pas de garder le site hors ligne (service worker indisponible, ou navigation privée).",
@@ -68,7 +69,7 @@
     "progression": "Il reste environ {reste} (à peu près {secondes} s par page).",
     "rappel_titre": "Partition lue sur un scan : à vérifier",
     "rappel": "Environ 1 note sur 10 et 1 syllabe sur 4 peuvent être fausses. Les mesures les plus douteuses sont surlignées : relis-les et corrige-les dans l'éditeur avant de générer les pistes.",
-    "rappel_atelier": "Environ 1 note sur 10 et 1 syllabe sur 4 peuvent être fausses : relis les mesures douteuses (bouton « Suivante ▶ » ou touche D) et corrige-les avant de générer les pistes.",
+    "rappel_atelier": "Environ 1 note sur 10 et 1 syllabe sur 4 peuvent être fausses : relis les mesures douteuses (bouton « Suivante ▶ ») et corrige-les avant de générer les pistes.",
     "rappel_doutes": "Relire les mesures douteuses",
     "rappel_editeur": "Ouvrir l'éditeur",
     "lecture": "Le scan est lu dans ce navigateur : compte environ {secondes} secondes par page."

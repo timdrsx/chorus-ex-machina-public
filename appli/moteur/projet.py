@@ -772,6 +772,10 @@ class Projet:
                     stems = {k: stems[k] for k in lig if k in stems}  # ordre des lignes (place dans la stéréo)
                 job['fichiers'] += [f.name for f in mixage.mixe(stems, lig, self.partition, tmap, tr, r, pistes,
                                                                 titre, suffixe, au_piano=au_piano)]
+                if vitesse == 1:
+                    self._lecteur(stems, lig, tmap, pistes / 'lecteur', titre, au_piano)
+                    job['lecteur'] = True
+            job.setdefault('lecteur', False)  # versions lentes seulement
             with zipfile.ZipFile(pistes / f'Pistes - {titre}.zip', 'w', zipfile.ZIP_STORED) as z:
                 for f in job['fichiers']:
                     z.write(pistes / f, f)
@@ -780,12 +784,26 @@ class Projet:
             job['etat'] = 'fini'
             job['message'] = f"Terminé en {time.time() - job['debut']:.0f} s"
             self.etat['derniere_generation'] = {'fichiers': job['fichiers'], 'zip': job['zip'],
+                                                'lecteur': job['lecteur'],
                                                 'quand': time.strftime('%Y-%m-%d %H:%M')}
             self.sauve()
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             job['etat'] = 'erreur'
             job['message'] = f'{type(e).__name__}: {e}'
+
+    def _lecteur(self, stems, lignes, tmap, dossier, titre, au_piano):
+        """Ce que demande le lecteur de répétition (chantier 11), à la vitesse 1 : voix séparées, partition affichée
+        (copie : controle.musicxml est réécrit à chaque relecture) et repère de temps, écrit en dernier. Hors du zip
+        et de la liste des pistes."""
+        facteur, voix = mixage.voix_separees(stems, self.etat['reglages'], dossier, titre, au_piano)
+        source = self.dir / 'controle.musicxml'
+        if not source.exists():
+            self.controle()
+        shutil.copyfile(source, dossier / 'partition.musicxml')
+        duree = max(len(x) for x in stems.values()) / mixage.SR
+        (dossier / 'repere.json').write_text(json.dumps(
+            mixage.repere(lignes, self.partition, tmap, voix, facteur, duree), ensure_ascii=False), encoding='utf-8')
 
     # --- aperçu rapide d'une ligne ------------------------------------------------------------
     def apercu(self, nom, m1, m2, banque_cache):

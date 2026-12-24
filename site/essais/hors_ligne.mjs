@@ -1,6 +1,8 @@
 // Banc du site public en une commande (Chrome sans tête, profil jetable, faux Cloudflare local) :
 //   node site/essais/hors_ligne.mjs [--sans-assembler] [--dossier site/dist] [--captures <dossier>] [--sortie <f.json>]
 //                                   [--sans-coupure] [--port 8656] [--appli web|prototype] [--pdf <partition.pdf>]
+//                                   [--donnees <racine des données hors git, depuis un worktree>]
+//                                   [--lecteur-seul : s'arrête après le lecteur, sans rechanter hors ligne (chant long)]
 // 1. assemble le site (site/assemble.mjs), le sert par serveur_site.mjs (en-têtes _headers, compteur sur SQLite) ;
 // 2. première visite : pages du site, puis /chanter/ : taille annoncée, téléchargement avec progression, coupé une fois
 //    au milieu (serveur arrêté 10 s) pour vérifier la reprise ; puis une partition MusicXML chantée en ligne ;
@@ -12,6 +14,9 @@
 // --appli web (chantier 07b, défaut depuis la bêta du 2026-12-10) : le site avec l'interface complète (appli/web) ; aux étapes 2 et 3, un PDF (par défaut
 //   « un chant en espagnol », du réglage) est déposé par l'interface, lu, montré (partition gravée par Verovio), puis chanté
 //   depuis la page des réglages (durée estimée affichée) ; hors ligne, la même chose dans une page rechargée.
+//   Lecteur de répétition (chantier 11) : ouvert et joué en ligne (à 100 %, puis à 70 % avec boucle et décompte), puis
+//   hors ligne sur le chant fait en ligne ; ce même chant, rendu « d'avant le lecteur » (ses fichiers retirés du
+//   stockage), doit proposer « Préparer le lecteur » et s'ouvrir ensuite sans rien rechanter.
 // --appli prototype : le prototype navigateur/index.html, avec le MusicXML site/essais/essai.musicxml.
 // Code de sortie : 0 tout juste, 1 un critère manqué, 2 impossible ici (mémoire, autre Chrome d'essai), 3 erreur.
 import assert from 'node:assert/strict';
@@ -23,17 +28,19 @@ import { createRequire } from 'node:module';
 import { demarre } from './serveur_site.mjs';
 
 // puppeteer-core : celui du prototype (navigateur/node_modules)
-const puppeteer = createRequire(path.resolve('navigateur/package.json'))('puppeteer-core');
-
 const arg = (nom, d = null) => (process.argv.includes(nom) ? process.argv[process.argv.indexOf(nom) + 1] : d);
+const DONNEES = path.resolve(arg('--donnees', '.'));
+const puppeteer = createRequire(path.join(DONNEES, 'navigateur', 'package.json'))('puppeteer-core');
+
 const DOSSIER = arg('--dossier', 'site/dist');
 const PORT = Number(arg('--port', 8656));
 const CAPTURES = arg('--captures');
 const SORTIE = arg('--sortie');
+const LECTEUR_SEUL = process.argv.includes('--lecteur-seul');
 const COUPURE = !process.argv.includes('--sans-coupure');
 const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const APPLI = arg('--appli', 'web');
-const PARTITION = path.resolve(APPLI === 'web' ? arg('--pdf', 'base/un chant en espagnol/un chant en espagnol.pdf') : 'site/essais/essai.musicxml');
+const PARTITION = path.resolve(APPLI === 'web' ? arg('--pdf', path.join(DONNEES, 'base/un chant en espagnol/un chant en espagnol.pdf')) : 'site/essais/essai.musicxml');
 if (!fs.existsSync(PARTITION)) { console.error(`Partition introuvable : ${PARTITION}`); process.exit(2); }
 const t0 = Date.now();
 const dit = (s) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(4)} s] ${s}`);
@@ -45,7 +52,7 @@ if (Number(autres) > 0) { console.error(`Refusé : un autre Chrome d'essai tourn
 
 if (!process.argv.includes('--sans-assembler')) {
   dit('Assemblage du site…');
-  execFileSync(process.execPath, ['site/assemble.mjs', '--sortie', DOSSIER, '--appli', APPLI], { stdio: ['ignore', 'ignore', 'inherit'] });
+  execFileSync(process.execPath, ['site/assemble.mjs', '--sortie', DOSSIER, '--appli', APPLI, '--donnees', DONNEES], { stdio: ['ignore', 'ignore', 'inherit'] });
 }
 const resume = JSON.parse(fs.readFileSync(path.join(DOSSIER, 'resume.json'), 'utf8'));
 const base = path.join(path.resolve(DOSSIER), 'compteur-essai.sqlite');
@@ -186,7 +193,7 @@ try {
     const t2 = Date.now();
     await page.click('#lancer');
     await page.waitForFunction(() => /fichiers prêts|a échoué/.test(document.getElementById('pistes')?.textContent ?? ''), { timeout: 3600_000, polling: 1000 });
-    const etat = await page.$eval('#pistes', (e) => e.innerText.split('\n').slice(0, 2).join(' '));
+    const etat = await page.$eval('#pistes', (e) => e.innerText.match(/\d+ fichiers prêts|.*a échoué.*/)?.[0] ?? '');
     if (!/fichiers prêts/.test(etat)) throw new Error(`${etiquette} : ${etat}`);
     const mp3 = await page.evaluate(async () => Promise.all([...document.querySelectorAll('#pistes a[download]')].map(async (a) => {
       const b = new Uint8Array(await (await fetch(a.href)).arrayBuffer());
@@ -197,8 +204,85 @@ try {
     assert.ok(mp3.length > 0, `${etiquette} : aucune piste`);
     assert.ok(mp3.every((m) => m.id3 && m.credits && m.octets > 10_000), `${etiquette} : MP3 vide ou sans crédits`);
     await capture('pistes-' + etiquette);
-    return { lecture_s, notes_gravees, estimation, secondes: Math.round((Date.now() - t2) / 1000), etat, mp3: mp3.length, ep: await page.evaluate(() => window.CHORUS_SITE.stats.ep) };
+    return { id, lecture_s, notes_gravees, estimation, secondes: Math.round((Date.now() - t2) / 1000), etat, mp3: mp3.length, ep: await page.evaluate(() => window.CHORUS_SITE.stats.ep) };
   }
+  // ---- lecteur de répétition (chantier 11) ----
+  // ouvre l'étape 4 du chant id dans une page rechargée
+  async function ouvrePistes(id) {
+    await page.goto('about:blank');
+    await page.goto(`${URL0}/chanter/#/p/${encodeURIComponent(id)}/4`, { waitUntil: 'domcontentloaded' });
+    await page.waitForFunction(() => window.CHORUS_SITE?.stats && !document.querySelector('.prep-site'), { timeout: 900_000, polling: 500 });
+  }
+  // écoute s secondes : niveau du son qui sort, position dans la partition, mesures surlignées
+  const ecoute = (s) => page.evaluate(async (duree) => {
+    const M = repetition.moteur, a = M.ctx.createAnalyser(), x = new Float32Array(a.fftSize = 2048);
+    M.sortie.connect(a);
+    let pic = 0; const vues = new Set(), de = M.instant(), t = performance.now();
+    while (performance.now() - t < duree * 1000) {
+      a.getFloatTimeDomainData(x); for (const v of x) pic = Math.max(pic, Math.abs(v));
+      vues.add(document.querySelectorAll('.mesure-jouee').length === 1 ? repetition.rang : -1);
+      await new Promise((ok) => setTimeout(ok, 50));
+    }
+    M.sortie.disconnect(a);
+    return { pic: +pic.toFixed(3), avance: +(M.instant() - de).toFixed(2), marche: M.enMarche, mesures: [...vues] };
+  }, s);
+  // mémoire privée des processus de ce Chrome (Mo)
+  const memoire = () => Number(execSync('powershell -NoProfile -Command "(Get-CimInstance Win32_Process -Filter \\"Name=\'chrome.exe\'\\" '
+    + `| Where-Object { $_.CommandLine -like '*${path.basename(PROFIL)}*' } | Measure-Object PrivatePageCount -Sum).Sum / 1MB"`, { encoding: 'utf8' }).trim().replace(',', '.'));
+  async function repete(etiquette) {
+    const t = Date.now();
+    await page.waitForFunction(() => typeof repetition !== 'undefined' && repetition?.gMesures?.length, { timeout: 120_000, polling: 200 });
+    const r = { ouverture_s: +((Date.now() - t) / 1000).toFixed(1) };
+    Object.assign(r, await page.evaluate(() => ({ voix: repetition.repere.voix.length, mesures: repetition.repere.mesures.length, gravees: repetition.gMesures.length })));
+    assert.equal(r.gravees, r.mesures, `${etiquette} : mesures affichées et repère`);
+    // le lecteur retient vitesse et boucle d'un passage à l'autre : c'est voulu, on repart de 100 % sans boucle
+    r.retenu = await page.evaluate(() => [repetition.choix.vitesse, repetition.choix.enBoucle]);
+    await page.evaluate(() => { repetition.changeVitesse(100); if (repetition.choix.enBoucle) repetition.basculeBoucle(); repetition.moteur.position = 0;
+      const c = document.getElementById('rep-compte'); if (c.checked) c.click(); document.getElementById('rep-jouer').scrollIntoView({ block: 'center' }); });
+    // la note du tempo (« ♩ = 72 ») : police de Verovio chargée malgré la CSP
+    r.police = await page.waitForFunction(() => !document.querySelector('#rep-partition .tempo') || [...document.fonts].some((f) => f.family === 'Leipzig' && f.status === 'loaded'), { timeout: 5_000 }).then(() => true, () => false);
+    assert.ok(r.police, `${etiquette} : police des notes du texte absente`);
+    r.duree_chant_s = await page.evaluate(() => Math.round(repetition.repere.duree));
+    const mo = Math.round(memoire());
+    const t2 = Date.now();
+    await page.click('#rep-jouer');
+    await page.waitForFunction('repetition.moteur.enMarche', { timeout: 120_000 });
+    r.voix_pretes_s = +((Date.now() - t2) / 1000).toFixed(1);
+    r.memoire_mo = [mo, Math.round(memoire())];  // avant et après le décodage des voix
+    r.normal = await ecoute(5);
+    // passage de deux mesures, décompte, 70 % : le module de ralenti se charge maintenant
+    await page.evaluate(() => { repetition.poseBoucle(2, 3); document.getElementById('rep-compte').click(); repetition.changeVitesse(70); });
+    await page.waitForFunction('repetition.moteur.enMarche && repetition.moteur.vitesse === 0.7', { timeout: 60_000 });
+    r.ralenti = await ecoute(9);
+    r.etire = await page.evaluate(() => !!repetition.moteur.etire && repetition.choix.vitesse === 70);
+    await capture('lecteur-' + etiquette);
+    await page.evaluate(() => repetition.bascule());
+    assert.ok(r.normal.marche && r.normal.pic > 0.02 && r.normal.avance > 4 && !r.normal.mesures.includes(-1), `${etiquette} : écoute ${JSON.stringify(r.normal)}`);
+    assert.ok(r.etire && r.ralenti.marche && r.ralenti.pic > 0.02 && r.ralenti.mesures.every((m) => m === 2 || m === 3), `${etiquette} : ralenti ${JSON.stringify(r)}`);
+    return r;
+  }
+  // le chant id tel qu'une version sans lecteur l'aurait laissé (page fermée : le moteur n'écrit plus dans l'OPFS)
+  async function commeAvant(id) {
+    await page.goto(URL0 + '/', { waitUntil: 'domcontentloaded' });
+    await page.evaluate(async (nom) => {
+      const d = await (await (await navigator.storage.getDirectory()).getDirectoryHandle('chorus-projets')).getDirectoryHandle(nom);
+      await (await d.getDirectoryHandle('pistes')).removeEntry('lecteur', { recursive: true });
+      const f = await d.getFileHandle('etat.json'), e = JSON.parse(await (await f.getFile()).text());
+      if (!e.derniere_generation?.lecteur) throw new Error('etat.json : lecteur attendu');
+      delete e.derniere_generation.lecteur;
+      const w = await f.createWritable(); await w.write(JSON.stringify(e)); await w.close();
+    }, id);
+  }
+  async function prepareAncien(id) {
+    await commeAvant(id);
+    await ouvrePistes(id);
+    await page.waitForSelector('#rep-prepare', { timeout: 120_000 });
+    const t = Date.now();
+    await page.click('#rep-prepare');
+    await page.waitForFunction(() => (typeof repetition !== 'undefined' && repetition?.gMesures?.length) || /a échoué/.test(document.getElementById('pistes')?.textContent ?? ''), { timeout: 600_000, polling: 300 });
+    return { preparation_s: Math.round((Date.now() - t) / 1000), ...await repete('ancien') };
+  }
+
   // en cas d'échec : ce que la page montre (vue, message, bandeau du moteur) et une capture
   const chanteAppli = APPLI === 'web' ? async (etiquette) => {
     try { return await chanteWeb(etiquette); } catch (e) {
@@ -212,6 +296,10 @@ try {
   // ---- en ligne : une partition chantée (le compteur reçoit les pistes) ----
   res.etapes.chant_en_ligne = await chanteAppli('en-ligne');
   dit(`Chant en ligne : ${JSON.stringify(res.etapes.chant_en_ligne).slice(0, 400)}`);
+  if (APPLI === 'web') {
+    res.etapes.lecteur_en_ligne = await repete('en-ligne');
+    dit(`Lecteur en ligne : ${JSON.stringify(res.etapes.lecteur_en_ligne)}`);
+  }
   await new Promise((ok) => setTimeout(ok, 1500));
 
   // ---- 3. hors ligne ----
@@ -219,9 +307,20 @@ try {
   const nAvant = journal.length;
   const consoleAvant = console_.length;
   dit('Serveur arrêté : rechargement hors ligne.');
-  await page.goto(URL0 + '/chanter/', { waitUntil: 'domcontentloaded' });
-  res.etapes.chant_hors_ligne = await chanteAppli('hors-ligne');
-  dit(`Chant hors ligne : ${JSON.stringify(res.etapes.chant_hors_ligne).slice(0, 400)}`);
+  if (APPLI === 'web') {
+    const id = res.etapes.chant_en_ligne.id;
+    await ouvrePistes(id);
+    res.etapes.lecteur_hors_ligne = await repete('hors-ligne');
+    assert.deepEqual(res.etapes.lecteur_hors_ligne.retenu, [70, true], 'hors ligne : vitesse et boucle retenues');
+    dit(`Lecteur hors ligne : ${JSON.stringify(res.etapes.lecteur_hors_ligne)}`);
+    res.etapes.lecteur_chant_d_avant = await prepareAncien(id);
+    dit(`Chant d'avant le lecteur : ${JSON.stringify(res.etapes.lecteur_chant_d_avant)}`);
+  }
+  if (!LECTEUR_SEUL) {
+    await page.goto(URL0 + '/chanter/', { waitUntil: 'domcontentloaded' });
+    res.etapes.chant_hors_ligne = await chanteAppli('hors-ligne');
+    dit(`Chant hors ligne : ${JSON.stringify(res.etapes.chant_hors_ligne).slice(0, 400)}`);
+  }
   for (const url of ['/', '/credits/', '/vie-privee/', '/mentions-legales/', '/licence/licence-absente/']) {
     await page.goto(URL0 + url, { waitUntil: 'domcontentloaded' });
     assert.ok(/Chorus/.test(await page.title()), `${url} hors ligne : ${await page.title()}`);

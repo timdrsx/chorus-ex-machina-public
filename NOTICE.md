@@ -1,7 +1,7 @@
 # Composants tiers
 
-Chaque composant garde sa propre licence. Aucun de ceux-ci n'est recopié dans ce dépôt : ils sont installés à part ou
-chargés à l'exécution.
+Chaque composant garde sa propre licence. Sauf Signalsmith Stretch, recopié ici avec sa licence en tête de fichier,
+ils sont installés à part ou chargés à l'exécution.
 
 | Composant | Licence |
 |---|---|
@@ -11,6 +11,7 @@ chargés à l'exécution.
 | espeak-ng (`espeakng-loader`, `@echogarden/espeak-ng-emscripten`) | GPL-3.0 |
 | paquet `cmudict` | GPL-3.0 ou ultérieure |
 | `lameenc`, `@breezystack/lamejs`, Verovio | LGPL-3.0 |
+| Signalsmith Stretch (`appli/web/signalsmith-stretch.js`) | MIT |
 | Pyodide | MPL-2.0 |
 | `phonemizer`, PaddleOCR / RapidOCR (PP-OCR) | Apache-2.0 |
 | onnxruntime, `wasm-media-encoders` | MIT |

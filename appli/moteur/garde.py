@@ -221,13 +221,13 @@ TECHNIQUE = re.compile(r'Traceback|Error\b|Exception|NoneType|object has no|Errn
 TRADUCTIONS = [
     (r'CalledProcessError.*(MuseScore|mscore)',
      "MuseScore n'a pas pu ouvrir ce fichier : il est peut-être abîmé, ou enregistré par une version de MuseScore "
-     "plus récente que celle de cet ordinateur. Ouvre-le dans MuseScore et exporte-le en MusicXML (Fichier > "
+     "plus récente que celle de cet appareil. Ouvre-le dans MuseScore et exporte-le en MusicXML (Fichier > "
      "Exporter), puis dépose le fichier exporté."),
     (r'TimeoutExpired',
      "La lecture a pris beaucoup trop de temps et a été abandonnée. Essaie avec moins de pages, ou avec un fichier "
      "MusicXML exporté depuis ton logiciel."),
     (r'MemoryError|bad allocation|Insufficient memory|OutOfMemory|Unable to allocate',
-     "La partition est trop lourde pour la mémoire de cet ordinateur. Ferme d'autres programmes et réessaie, ou "
+     "La partition est trop lourde pour la mémoire de cet appareil. Ferme d'autres applications et réessaie, ou "
      "dépose moins de pages."),
     (r'Too large image',
      "Les pages sont trop grandes pour la reconnaissance optique. Rescanne la partition au format A4, à 300 points "
@@ -236,7 +236,7 @@ TRADUCTIONS = [
      "Ce fichier MusicXML est abîmé ou incomplet : il s'est sans doute mal enregistré ou mal téléchargé. "
      "Exporte-le à nouveau depuis ton logiciel."),
     (r'No space left|disk full|ENOSPC|\[Errno 28\]',
-     "Le disque de cet ordinateur est plein : libère de la place, puis réessaie."),
+     "L'espace de stockage de cet appareil est plein : libère de la place, puis réessaie."),
     # calcul des modèles (onnxruntime, onnxruntime-web en WebGPU ou WASM) : la partition, déjà lue, n'y est pour rien
     (r'OrtRun|ONNXRuntimeError|onnxruntime|WebGPU|GPUDevice|GPUBuffer',
      "Le moteur de calcul des voix a rencontré une erreur interne : ta partition n'y est pour rien. Relance la "

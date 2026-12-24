@@ -23,6 +23,7 @@ Sur la machine de l'utilisateur (rien sur C) : `source "/d/Chorus ex machina/bas
 | `test_lecteur_*.py` : une règle du lecteur par fichier, sur de petites partitions **gravées à la volée** (`graveur.py`) dont la vérité est connue | rien | oui |
 | `test_lignes.py`, `test_pieges.py`, `test_paroles.py`, `test_chant.py` (sauf la vraie voix) | rien (espeak-ng vient de `espeakng-loader`) | oui |
 | `test_chant.py::test_une_phrase_chantee_par_une_vraie_voix` (marque `voix`, ~10 s) | une voix dans `outil/voix` | sauté, avec sa raison |
+| `test_lecteur_repetition.py` (voix séparées, repère de temps), `test_repetition_js.py` (calculs de `web/repetition.js`) | Deno pour le second | oui, le second sauté sans Deno |
 | `test_base.py` (marque `base`) : deux mesures-pièges du **réglage** par règle (33 en tout), ce que fixe la règle figé par empreinte | la base de partitions (dossier `base/`) | sauté, avec sa raison |
 | `test_pieges.py::test_partage_conforme_aux_resultats_enregistres` | `essais/eval_vect_avant.json` (hors git) | sauté, avec sa raison |
 

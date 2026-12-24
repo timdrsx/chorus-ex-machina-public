@@ -4,7 +4,7 @@
 //                          [--lien-code <adresse du dépôt public>] [--morceau-mio 20]
 // Sortie : <sortie>/public/ (fichiers servis, avec _headers et _routes.json), <sortie>/functions/compte.js (compteur),
 // <sortie>/d1/schema.sql, <sortie>/wrangler.toml. Voir site/LISEZ-MOI.md.
-// --donnees : où trouver ce qui est hors git (navigateur/node_modules, navigateur/paquets, livraisons/04/modeles/web,
+// --donnees : où trouver ce qui est hors git (navigateur/node_modules, site/node_modules, navigateur/paquets, livraisons/04/modeles/web,
 //   outil/voix, appli/outils/homr) ; par défaut la racine du dépôt.
 // Fichiers « à la demande » (--appli web) : la lecture des scans (paquets Python et modèles de homr, ~160 Mo) n'est
 //   pas dans le premier téléchargement ; le moteur la demande au premier scan, le service worker la garde ensuite.
@@ -119,7 +119,7 @@ ajoute(coquille, '/appli/web/style.css', path.join(RACINE, 'appli', 'web', 'styl
 ajoute(coquille, '/appli/web/icone.svg', path.join(RACINE, 'appli', 'web', 'icone.svg'));
 ajoute(coquille, '/licence/agpl-3.0.txt', path.join(RACINE, 'LICENSE'));
 // police du logo (Cormorant Garamond, OFL) servie par le site, au lieu de Google Fonts
-const FONTS = path.join(SITE, 'node_modules', '@fontsource', 'cormorant-garamond');
+const FONTS = path.join(DONNEES, 'site', 'node_modules', '@fontsource', 'cormorant-garamond');
 let polices = '/* Cormorant Garamond (SIL OFL-1.1), copie servie par le site (@fontsource/cormorant-garamond) */\n';
 for (const [poids, style] of [[700, 'normal'], [500, 'italic']]) {
   const f = `cormorant-garamond-latin-${poids}-${style}.woff2`;
@@ -212,7 +212,7 @@ if (APPLI === 'prototype') {
   if (total !== annonce) throw new Error(`homr_page.mjs : TAILLES (${annonce}) ≠ taille des modèles (${total})`);
   ajoute(lourds, '/appli/api.py', path.join(RACINE, 'appli', 'api.py'));
   ajoute(lourds, '/py/site_web.py', path.join(NAV, 'py', 'site_web.py'));
-  ajoute(lourds, '/chanter/verovio-toolkit-wasm.js', path.join(SITE, 'node_modules', 'verovio', 'dist', 'verovio-toolkit-wasm.js'));
+  ajoute(lourds, '/chanter/verovio-toolkit-wasm.js', path.join(DONNEES, 'site', 'node_modules', 'verovio', 'dist', 'verovio-toolkit-wasm.js'));
 } else {
   throw new Error(`--appli ${APPLI} : prototype ou web`);
 }

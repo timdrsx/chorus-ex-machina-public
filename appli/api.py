@@ -674,6 +674,19 @@ def piste(ident, nom):
     return fichier(f, TYPES_PISTE.get(f.suffix.lower()), nom=nom)
 
 
+TYPES_LECTEUR = {'.mp3': 'audio/mpeg', '.json': 'application/json',
+                 '.musicxml': 'application/vnd.recordare.musicxml+xml'}
+
+
+def lecteur(ident, nom):
+    """Fichiers du lecteur de répétition (projet._lecteur) : repere.json, partition.musicxml, voix-1.mp3…"""
+    d = (charge(ident).dir / 'pistes' / 'lecteur').resolve()
+    f = (d / nom).resolve()
+    if f.parent != d or not f.is_file():
+        raise Erreur(404, 'Not Found')
+    return fichier(f, TYPES_LECTEUR.get(f.suffix.lower()), nom=nom)
+
+
 # --- place prise, ménage --------------------------------------------------------------------------------------------
 
 def _famille(P):
@@ -893,6 +906,7 @@ ROUTES = [
     ('GET', rf'/api/projets/{_ID}/travail', travail, None),
     ('GET', rf'/api/projets/{_ID}/estimation', estimation, None),
     ('GET', rf'/api/projets/{_ID}/pistes/([^/]+)', piste, None),
+    ('GET', rf'/api/projets/{_ID}/lecteur/([^/]+)', lecteur, None),
     ('DELETE', rf'/api/projets/{_ID}/pistes', purge_pistes, None),
     ('GET', rf'/api/projets/{_ID}/projet{re.escape(EXTENSION_PROJET)}', exporte, None),
 ]

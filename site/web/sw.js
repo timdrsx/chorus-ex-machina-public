@@ -178,7 +178,17 @@ async function relaieApi(ev) {
   const reponse = new Promise((ok) => { port1.onmessage = (m) => ok(m.data); });
   c.postMessage({ chorus: 'api', methode: r.method, url: r.url, contenu: r.headers.get('content-type'), corps },
     [port2, ...(corps ? [corps] : [])]);
-  const x = await reponse;
+  // page fermée ou rechargée avant la réponse : on n'attend plus, sinon cette requête retient l'ancienne version du site
+  let fini = false;
+  const partie = (async () => {
+    while (!fini) {
+      await new Promise((ok) => setTimeout(ok, 1000));
+      if (!(await self.clients.get(c.id))) return null;
+    }
+    return null;
+  })();
+  const x = await Promise.race([reponse, partie]);
+  fini = true;
   if (!x) return enJson(503, SANS_MOTEUR);
   return new Response(x.corps, { status: x.statut, headers: x.entetes });
 }

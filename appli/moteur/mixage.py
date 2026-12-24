@@ -5,6 +5,8 @@ from pathlib import Path
 import numpy as np
 
 SR = 44100
+DEBIT_LECTEUR = 96    # kbit/s, en mono : voix séparées du lecteur de répétition
+VERSION_REPERE = 1    # format de repere.json : à augmenter s'il change (la page demande alors de régénérer)
 
 # Crédits écrits dans chaque MP3 (étiquette ID3v2.3 placée devant les trames : le son n'est pas touché).
 # Format exigé par LUNAI : « <personnage> from LUNAI Project ».
@@ -119,16 +121,67 @@ def mp3(chemin, gauche, droite=None, debit=160, etiquette=b''):
     pic = np.abs(st).max()
     if pic > 0.95:
         st *= 0.95 / pic
+    Path(chemin).write_bytes(etiquette + _encode(st, debit))
+
+
+def _encode(son, debit):
+    """Trames MP3 d'un son (échantillons, canaux) déjà à son niveau."""
     # importé ici : la synthèse en Python ARM64 (synthese_externe) charge ce module sans encoder de MP3, et Windows
     # peut y refuser l'extension non signée de lameenc (Smart App Control, rapport interne)
     import lameenc
     enc = lameenc.Encoder()
     enc.set_bit_rate(debit)
     enc.set_in_sample_rate(SR)
-    enc.set_channels(2)
+    enc.set_channels(son.shape[1])
     enc.set_quality(2)
-    data = enc.encode((st * 32767).astype(np.int16).tobytes()) + enc.flush()
-    Path(chemin).write_bytes(etiquette + data)
+    return enc.encode((son * 32767).astype(np.int16).tobytes()) + enc.flush()
+
+
+def _places(stems, r):
+    """Lignes à leur niveau et de même longueur, et place de chacune dans la stéréo du chœur (-0,6 à 0,6)."""
+    n = max(len(x) for x in stems.values())
+    vol = {k: db(r['voix'].get(k, {}).get('volume', 0)) for k in stems}
+    stems = {k: np.pad(niveau(v), (0, n - len(v))) * vol[k] for k, v in stems.items()}
+    return n, stems, {k: -0.6 + 1.2 * i / max(len(stems) - 1, 1) for i, k in enumerate(stems)}
+
+
+def voix_separees(stems, r, dossier, titre, au_piano=()):
+    """Un MP3 mono par ligne, sans clics, pour le lecteur de répétition (chantier 11) : la page les mélange. Un seul
+    facteur pour toutes (celui de mp3() est propre à chaque fichier et fausserait l'équilibre). Renvoie le facteur et,
+    par ligne, son nom, son fichier, sa place dans la stéréo du Tutti et si elle est jouée au piano."""
+    dossier = Path(dossier)
+    dossier.mkdir(parents=True, exist_ok=True)
+    _, stems, pan = _places(stems, r)
+    facteur = float(min(1.0, 0.95 / max(max(float(np.abs(x).max()) for x in stems.values()), 1e-9)))
+    voix = []
+    for i, (k, x) in enumerate(stems.items()):
+        piano_seul = k in au_piano
+        f = dossier / f'voix-{i + 1}.mp3'
+        credits = [] if piano_seul else [r['voix'].get(k, {}).get('banque')]
+        f.write_bytes(etiquette_id3(k, titre, credits) + _encode((x * facteur)[:, None], DEBIT_LECTEUR))
+        voix.append({'nom': k, 'fichier': f.name, 'place': round(float(pan[k]), 4), 'piano': piano_seul})
+    return facteur, voix
+
+
+def repere(lignes, partition, tmap, voix, facteur, duree):
+    """Repère de temps du lecteur de répétition : où tombe chaque mesure, chaque temps et chaque note dans les pistes,
+    en secondes, avec la carte du mixage (décompte, introduction sautée, « rit. », points d'orgue). Les mesures sont
+    celles de controle.musicxml, reprises et couplets déroulés, dans le même ordre ; une mesure d'introduction qui n'est
+    pas rendue n'a pas de temps (None)."""
+    s = lambda q: round(float(tmap(q)), 4)
+    depart = getattr(tmap, 'depart', 0)
+    mesures = []
+    for m in partition['mesures']:
+        rendue = m['debut'] >= depart
+        nb, pulse = temps_battus(m['ts'])
+        mesures.append({'num': str(m['num']), 'passage': int(m['passage']),
+                        'debut': s(m['debut']) if rendue else None,
+                        'fin': s(m['debut'] + m['duree']) if rendue else None,
+                        'temps': [s(m['debut'] + b * pulse) for b in range(int(m['duree'] / pulse) or 1)]
+                        if rendue else []})
+    return {'version': VERSION_REPERE, 'duree': round(float(duree), 4), 'facteur': facteur, 'mesures': mesures,
+            'voix': [dict(v, notes=[[s(e['t']), s(F(e['t']) + F(e['dur'])), int(e['pitch'])]
+                                    for e in lignes[v['nom']]['evts'] if e['pitch'] is not None]) for v in voix]}
 
 
 def mixe(stems, lignes, partition, tmap, transposes, r, dossier, titre, suffixe='', progres=None, au_piano=()):
@@ -137,13 +190,10 @@ def mixe(stems, lignes, partition, tmap, transposes, r, dossier, titre, suffixe=
     voix."""
     dossier = Path(dossier)
     dossier.mkdir(parents=True, exist_ok=True)
-    n = max(len(x) for x in stems.values())
-    vol = {k: db(r['voix'].get(k, {}).get('volume', 0)) for k in stems}
-    stems = {k: np.pad(niveau(v), (0, n - len(v))) * vol[k] for k, v in stems.items()}
+    n, stems, pan = _places(stems, r)
     clics = piste_clics(n, partition, tmap, r.get('metronome', 'decompte'), r.get('decompte')) \
         * db(r.get('clics_db', -14))
     noms = list(stems)
-    pan = {k: -0.6 + 1.2 * i / max(len(noms) - 1, 1) for i, k in enumerate(noms)}
     fichiers = []
     sorties = r.get('sorties', ['avec_choeur', 'seule', 'tutti'])
     debit = r.get('debit', 160)

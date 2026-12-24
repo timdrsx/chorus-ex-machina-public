@@ -91,7 +91,15 @@ un PC x64. Options : `--port N`, `--sans-navigateur`,
    (latin romain / allemand / français / restitué, anglais US / UK, r roulé, accents), tempos (par paliers ou
    progressifs : ritardando, accelerando ; les « rit. » écrits sont proposés d'office), version lente,
    points d'orgue, qualité, vibrato, respirations, métronome, piano guide, stéréo, fichiers voulus.
-4. **Pistes** : génération avec progression, écoute et téléchargement (MP3 un par un ou zip).
+4. **Pistes** : génération avec progression, puis :
+   - **Répéter** (`web/repetition.js`) : la partition suit le son, la mesure en cours est surlignée ; cliquer une mesure y
+     va. « Ma voix » et trois équilibres (ma voix devant, tout le chœur, sans ma voix), ou un volume par voix sous « Régler
+     chaque voix ». Vitesse de 50 à 100 % sans changer la hauteur. Boucle : bouton, listes « de la mesure … à la mesure … »
+     ou deux clics sur la partition ; décompte facultatif avant de partir et avant chaque tour. Clavier : Espace, ← →
+     (mesure), B (boucle), + et − (vitesse). Les choix sont retenus par chant dans le navigateur. Des pistes faites avant
+     le lecteur demandent une fois « Préparer le lecteur » (rien n'est rechanté si les réglages n'ont pas changé). Il joue
+     la vitesse normale : avec des versions lentes seulement, il n'est pas proposé ;
+   - écoute et téléchargement (MP3 un par un ou zip).
 
 Une ligne déjà chantée avec les mêmes réglages n'est pas recalculée : changer seulement le mixage est immédiat.
 
@@ -140,10 +148,12 @@ pas de reprises, et seuls les tempos chiffrés.
 - `moteur/parties.py` : parties d'une messe ou d'un recueil (titres, découpage).
 - `moteur/paroles.py` : prononciation (règles pour le latin, dictionnaire CMU pour l'anglais, espeak-ng sinon).
 - `moteur/chant.py` : voix DiffSinger (ONNX, processeur), carte des temps.
-- `moteur/mixage.py` : MP3, décompte, piano guide.
+- `moteur/mixage.py` : MP3, décompte, piano guide ; pour le lecteur de répétition, une voix par MP3 et `repere.json` (instants des
+  mesures et des notes), dans `pistes/lecteur/`, hors du zip.
 - `moteur/edition.py` : corrections note par note dans le MusicXML lu ; `moteur/doute.py` : mesures douteuses et place
   des mesures sur le scan ; `moteur/nettoyage.py` : préparation des scans.
-- `moteur/projet.py` : enchaînement et cache ; `serveur.py` : API locale ; `web/` : interface.
+- `moteur/projet.py` : enchaînement et cache ; `serveur.py` : API locale ; `web/` : interface (`signalsmith-stretch.js` : ralenti,
+  licence MIT).
 - `moteur/garde.py` : garde-fous au dépôt et messages d'erreur pour un choriste.
 - `projets/` : une partition déposée par dossier (source, réglages, pistes).
 - `Lancer.vbs`, `Arreter.vbs`, `Creer-raccourci.vbs`, `chorus.ico` : lancement sans fenêtre, arrêt, raccourcis.

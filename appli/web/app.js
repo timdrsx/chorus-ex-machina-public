@@ -115,7 +115,8 @@ function majNav() {
 
 let sondage = null;
 let vueMontree = null;  // partition et étape affichées : on repart du haut de la page quand elles changent
-function arreteTout() { arreteLecture(); clearTimeout(sondage); sondage = null; }
+let repetition = null;  // lecteur de répétition ouvert à l'étape 4 (repetition.js)
+function arreteTout() { arreteLecture(); repetition?.quitte(); repetition = null; clearTimeout(sondage); sondage = null; }
 
 async function route() {
   arreteTout();
@@ -264,7 +265,7 @@ async function vueVerif() {
   const nCouplets = P.couplets.length;
   vue().innerHTML = `
     <h1><input type="text" id="titre" value="${esc(P.titre)}" style="font-size:1.3rem;font-weight:700;width:min(36rem,90vw)" aria-label="Titre"></h1>
-    <div class="actions" style="margin-top:0"><a class="bouton mini" href="/api/projets/${P.id}/projet.chorus" download title="Un fichier .chorus : la partition, ses corrections et ses réglages (sans les pistes, qui se recalculent), à rouvrir ici ou sur un autre ordinateur${P.parent ? ' ; toute la partition, avec ses parties' : ''}">Enregistrer le projet</a>
+    <div class="actions" style="margin-top:0"><a class="bouton mini" href="/api/projets/${P.id}/projet.chorus" download title="Un fichier .chorus : la partition, ses corrections et ses réglages (sans les pistes, qui se recalculent), à rouvrir ici ou sur un autre appareil${P.parent ? ' ; toute la partition, avec ses parties' : ''}">Enregistrer le projet</a>
       ${P.parent ? '' : '<button class="mini" id="supprimer">Supprimer la partition</button>'}</div>
     <p>
       <span class="pastille">${esc(P.source)}</span>
@@ -457,6 +458,22 @@ function verovioPret() {
   });
 }
 
+// Verovio met dans chaque dessin qui écrit une note dans du texte (tempo « ♩ = 72 ») sa police entière, en « data: » : la
+// CSP du site la refuse (un carré à la place de la note). On la charge ici depuis ses octets, une fois, et on la retire.
+const policesSvg = new Set();
+function sansPolice(svg) {
+  return svg.replace(/@font-face\s*\{[^}]*\}/g, regle => {
+    const nom = regle.match(/font-family:\s*['"]?([^;'"]+)/)?.[1].trim(), b64 = regle.match(/;base64,([A-Za-z0-9+/=]+)/)?.[1];
+    if (!nom || !b64) return regle;
+    if (!policesSvg.has(nom)) {
+      policesSvg.add(nom);
+      const f = new FontFace(nom, Uint8Array.from(atob(b64), c => c.charCodeAt(0)));
+      f.load().then(() => document.fonts.add(f), e => console.warn('police de Verovio', e));
+    }
+    return '';
+  });
+}
+
 async function rendXml(el, xml, { scale = 38, parPage = false } = {}) {
   const t = await verovioPret();
   t.setOptions({ pageWidth: Math.max(600, el.clientWidth - 20) * 100 / scale, scale, adjustPageHeight: true, footer: 'none',
@@ -468,7 +485,7 @@ async function rendXml(el, xml, { scale = 38, parPage = false } = {}) {
   blocs.forEach((x, k) => {
     t.loadData(x);
     let svg = '';
-    for (let i = 1; i <= t.getPageCount(); i++) svg += t.renderToSVG(i);
+    for (let i = 1; i <= t.getPageCount(); i++) svg += sansPolice(t.renderToSVG(i));
     html += `<div class="page-lue" data-page="${k + 1}">${parPage ? `<div class="num-page">page ${k + 1}</div>` : ''}${svg}</div>`;
   });
   el.innerHTML = html;
@@ -659,7 +676,7 @@ async function vueCorrection() {
     </div>
     </div>
     <div id="palette" class="palette" hidden></div>
-    <div id="pal-vide" class="pal-vide petit doux">Clique une note de la partition lue (ou tout près) pour la corriger. Glisse-la vers le haut ou le bas pour changer sa hauteur. Pour <b>ajouter une note</b>, choisis la note voisine puis <kbd>N</kbd> (après) ou <kbd>I</kbd> (avant).</div>
+    <div id="pal-vide" class="pal-vide petit doux">Choisis une note de la partition lue (ou tout près) pour la corriger. Glisse-la vers le haut ou le bas pour changer sa hauteur. Pour <b>ajouter une note</b>, choisis la note voisine puis « ＋ Ajouter une note » <kbd>N</kbd>.</div>
     </div>
     </div>`;
   document.body.classList.toggle('atelier-ouvert', plein);
@@ -931,7 +948,7 @@ function panneauDoute() {
   el.innerHTML = `
     ${detail ? `<div class="dp-vues">
       ${pl ? `<div class="dp-extrait dp-ex-scan"><span class="dp-legende">Scan (la mesure est encadrée)</span><div class="dp-place"></div></div>` : ''}
-      <div class="dp-extrait"><span class="dp-legende">Lecture : clique une note, glisse-la pour changer sa hauteur</span><div id="dp-lu" class="dp-lu"></div></div>
+      <div class="dp-extrait"><span class="dp-legende">Lecture : choisis une note, glisse-la pour changer sa hauteur</span><div id="dp-lu" class="dp-lu"></div></div>
     </div>` : ''}
     <div class="dp-info">
       <div class="dp-tete"><b>Mesure ${esc(num)}</b>
@@ -985,7 +1002,7 @@ async function dessineMesure(mi) {
       tk2.setOptions({ pageWidth: 3000, scale: 40, adjustPageHeight: true, adjustPageWidth: true, breaks: 'none', footer: 'none',
         header: 'none', pageMarginLeft: 10, pageMarginRight: 10, pageMarginTop: 10, pageMarginBottom: 10, lyricSize: 4.2, svgHtml5: true });
       tk2.loadData(xml);
-      svg = tk2.renderToSVG(1);
+      svg = sansPolice(tk2.renderToSVG(1));
       ed.svgMesure = { mi, xml: ed.xmlAffiche, svg };
     }
     if ($('#dp-lu') !== el || rangCourant() !== mi) return;  // une autre mesure a été choisie entre-temps
@@ -1258,7 +1275,7 @@ function palette() {
 // serrée, le groupe se défait
 async function nolet(n = 3, dans = 2) {
   const x = ed.sel && ed.infos[ed.sel];
-  if (!x) return toast('Clique d\'abord la première note du groupe.');
+  if (!x) return toast('Choisis d\'abord la première note du groupe.');
   const defait = !!x.nolet;
   if (await opere('nolet', ed.sel, defait ? {} : { n, dans }))
     toast(defait ? 'Les notes reprennent leur durée normale.' : `${n} notes dans le temps de ${dans} : vérifie le compte des temps.`);
@@ -1267,7 +1284,7 @@ async function nolet(n = 3, dans = 2) {
 // la note choisie est tenue pendant les suivantes : elle passe à part (voix de la portée qui ne chante pas ici, ou
 // nouvelle), la suite de sa voix recule à sa place
 async function tenue() {
-  if (!ed.sel || !ed.infos[ed.sel] || ed.infos[ed.sel].silence) return toast('Clique d\'abord la note tenue (pas un silence).');
+  if (!ed.sel || !ed.infos[ed.sel] || ed.infos[ed.sel].silence) return toast('Choisis d\'abord la note tenue (pas un silence).');
   const id = ed.sel;
   if (await opere('voix', id)) toast('La note est tenue à part ; les notes suivantes reculent à sa place. Vérifie le compte des temps.');
 }
@@ -1863,13 +1880,13 @@ function noteDeDepart() {
 
 function ajouteNote(ou) {
   const id = noteDeDepart();
-  if (!id) return toast('Clique d\'abord la note à côté de laquelle ajouter la nouvelle (ou une mesure).');
+  if (!id) return toast('Choisis d\'abord la note à côté de laquelle ajouter la nouvelle (ou une mesure).');
   if (ou === 'accord' && ed.infos[id].silence) return toast('Un silence n\'a pas d\'accord : choisis une note.');
   opere('ajoute', id, { ou });
 }
 
 function supprimeNote() {
-  if (!ed.sel || !ed.infos[ed.sel]) return toast('Clique d\'abord la note à supprimer.');
+  if (!ed.sel || !ed.infos[ed.sel]) return toast('Choisis d\'abord la note à supprimer.');
   // ensuite : la note d'avant dans la même voix (ou celle d'après), pour enchaîner les corrections
   const [pi, k] = ed.ordre[ed.sel];
   const l = ed.index.portees[pi], x = ed.infos[ed.sel];
@@ -2383,7 +2400,7 @@ async function vuePistes() {
       el.innerHTML = `<div class="carte"><h2>${esc(j.message)}</h2>
         <div class="barre-prog" style="margin:.5rem 0 1rem"><div style="width:${(fait * 100).toFixed(1)}%"></div></div>
         <p class="doux petit">${Math.floor(ecoule / 60)} min ${ecoule % 60} s écoulées${reste != null ? ` · environ ${Math.ceil(reste / 60)} min restantes` : resteEst != null ? ` · environ ${Math.ceil(resteEst / 60)} min restantes (estimation)` : ''}.
-        Le calcul se fait sur ton ordinateur ; les lignes déjà chantées avec les mêmes réglages sont reprises telles quelles.</p>
+        Le calcul se fait sur ton appareil ; les lignes déjà chantées avec les mêmes réglages sont reprises telles quelles.</p>
         ${window.CHORUS_SITE?.lenteur?.() ? `<p class="alerte petit">${esc(window.CHORUS_SITE.lenteur())}</p>` : ''}
         ${lignes.map(([n, v]) => `<div class="prog-ligne"><span>${esc(n)}</span><div class="barre-prog"><div style="width:${v * 100}%"></div></div><span class="petit doux">${Math.round(v * 100)} %</span></div>`).join('')}
       </div>`;
@@ -2397,7 +2414,14 @@ async function vuePistes() {
     }
     const f = j.fichiers || [];
     const url = x => `/api/projets/${P.id}/pistes/${encodeURIComponent(x)}`;
-    el.innerHTML = `<div class="carte">
+    repetition?.quitte(); repetition = null;
+    // pistes d'avant le lecteur : une nouvelle génération le prépare, sans rechanter les lignes inchangées ; pistes
+    // lentes seulement (lecteur : false) : pas de lecteur, qui joue la vitesse normale
+    const prepare = j.lecteur ? '' : `<div class="carte"><h2>Répéter</h2><p>${j.lecteur === false
+      ? "Pour répéter ici avec la partition, coche la vitesse normale dans les réglages, puis génère à nouveau."
+      : 'Écoute ta voix avec la partition qui suit. Ces pistes datent d’avant le lecteur : il faut le préparer une fois. Les voix déjà chantées avec les mêmes réglages sont reprises.'}</p>
+      ${j.lecteur === false ? '' : '<div class="actions"><button class="principal" id="rep-prepare">Préparer le lecteur</button></div>'}</div>`;
+    el.innerHTML = `<div id="repetition">${prepare}</div><div class="carte">
       <div class="actions" style="margin-top:0"><h2 style="margin:0">${f.length} fichiers prêts</h2><span class="espace"></span>
         ${j.zip ? `<a class="bouton principal" href="${url(j.zip)}">Tout télécharger (.zip)</a>` : ''}</div>
       <p class="doux petit">${esc(j.message || (j.quand ? 'Générées le ' + j.quand : ''))}. Chaque piste commence par le décompte.</p>
@@ -2405,6 +2429,11 @@ async function vuePistes() {
         <audio controls preload="none" src="${url(x)}"></audio><a class="bouton mini" href="${url(x)}" download>MP3</a></div>`).join('')}
       <p class="petit doux" style="margin-top:1rem">Voix : Albus Korde from LUNAI Project et Llane Crow from LUNAI Project (lunaiproject.github.io) — usage non commercial, crédits à mentionner si tu partages.</p>
       <div class="actions"><button data-va="3">← Modifier les réglages</button><span class="espace"></span><button class="mini" id="purge" title="Les pistes et les lignes chantées gardées sont effacées ; elles se recalculent en générant à nouveau">Effacer les pistes</button></div></div>`;
+    if (j.lecteur) { repetition = new LecteurRepetition($('#repetition'), P.id); repetition.ouvre(); }
+    if ($('#rep-prepare')) $('#rep-prepare').onclick = async () => {
+      try { await api.envoie('POST', `/api/projets/${P.id}/generer`, {}); } catch (e) { toast(e.message, true); }
+      suivre();
+    };
     $('#purge').onclick = async () => {
       if (!confirm('Effacer les pistes de cette partition ? Il faudra les générer à nouveau pour les écouter.')) return;
       try { const r = await api.envoie('DELETE', `/api/projets/${P.id}/pistes`); toast(`Pistes effacées : ${mo(r.liberes)} libérés`); suivre(); } catch (e) { toast(e.message, true); }

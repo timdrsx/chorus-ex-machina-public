@@ -321,6 +321,33 @@ body.atelier-ouvert { overflow: hidden; }
 /* palette à droite (plein écran large) : la note d'abord, la mesure ensuite */
 @media (min-width: 1100px) { .atelier.plein .palette .pal-mesure, .atelier.plein .palette .pal-copie, .atelier.plein .palette .pal-plus { order: 2; } }
 
+/* lecteur de répétition (étape 4, repetition.js) */
+.rep-haut { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; }
+.rep-haut h2 { margin: 0; }
+.rep-champ { display: inline-flex; align-items: center; gap: .4rem; }
+.rep-modes { display: inline-flex; flex-wrap: wrap; gap: .3rem; }
+.repetition button[aria-pressed="true"] { background: var(--accent-doux); border-color: var(--accent); color: var(--accent); font-weight: 600; }
+.rep-voix { margin: .8rem 0; }
+.rep-voix summary { cursor: pointer; color: var(--doux); font-size: .9rem; }
+.rep-une { display: grid; grid-template-columns: minmax(8rem, 14rem) minmax(100px, 20rem) auto; gap: .8rem; align-items: center; padding: .25rem 0; }
+.rep-lecture { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
+.rep-lecture input { flex: 1; min-width: 140px; accent-color: var(--accent); }
+.rep-lecture button { min-width: 7.5rem; justify-content: center; }
+#rep-ou { min-width: 13rem; font-variant-numeric: tabular-nums; }
+.rep-vue { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin: .6rem 0; }
+.rep-vue .espace { flex: 1; }
+.rep-vue .case { margin: 0; }
+#rep-partition { max-height: 62vh; overflow: auto; position: relative; cursor: pointer; }
+.rep-outils { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; margin-top: .8rem; }
+.rep-outils .case { margin: 0; }
+.rep-outils input[type=range] { width: 9rem; accent-color: var(--accent); }
+.rep-pc { min-width: 3.2rem; font-variant-numeric: tabular-nums; }
+#rep-passage { flex-wrap: wrap; }
+#rep-passage select { max-width: 11rem; }
+.mesure-boucle { fill: #9cc4f5; fill-opacity: .35; stroke: none; }
+.mesure-jouee { fill: #ffd76a; fill-opacity: .55; stroke: none; }
+@media (max-width: 600px) { .rep-une { grid-template-columns: 1fr auto; } .rep-une span { grid-column: 1 / -1; } }
+
 /* sections repliables des réglages (repliées d'office sur un téléphone) */
 .pli > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; }
 .pli > summary::-webkit-details-marker { display: none; }

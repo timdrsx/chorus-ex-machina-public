@@ -23,6 +23,7 @@ onnxruntime-web). Hébergement prévu : Cloudflare Pages (`*.pages.dev`). **Rien
 | `essais/hors_ligne.mjs` | banc complet dans Chrome, en une commande |
 | `essais/lecture_fluide.mjs` | gel du moteur pendant la lecture de PDF numériques (délai des réponses ; chantier 07b, rapport interne) |
 | `essais/captures_mobile.mjs` | captures de chaque écran à la taille d'un téléphone (ou d'un ordinateur : `--largeur 1280 --hauteur 800`) ; échoue si un fichier peut être déposé avant que le site soit prêt, si un écran déborde ou si la page fait une erreur |
+| `essais/maj_site.mjs` | passage d'une version du site à la suivante (bandeau « Recharger », deux publications de suite, requête restée en suspens, version prête à l'ouverture) |
 | `essais/duree_chant.mjs`, `essais/etalonne_duree.mjs` | durée réelle de la génération contre la durée annoncée (WebGPU ou `--sans-webgpu`), et étalonnage des coefficients de `navigateur/site/api.js` (chantier 07b) |
 
 ## Installer (une fois)
@@ -46,12 +47,13 @@ lui-même, sans Google Fonts ni jsDelivr.
 | Essai du compteur | `node site/essais/compteur_essai.mjs` |
 | Gel pendant la lecture (~2 min) | `node site/essais/lecture_fluide.mjs [--sans-assembler] [pdf…]` (code 0 : tout gel sous 2 s) |
 | Écrans du téléphone (~45 s, site déjà assemblé) | `node site/essais/captures_mobile.mjs --sortie <dossier> [--largeur 1280 --hauteur 800] [--sombre]` |
+| Mise à jour (~1 min, site déjà assemblé) | `node site/essais/maj_site.mjs [--dossier site/dist]` ; à lancer avant de publier quand `site.mjs` ou `sw.js` change |
 | **Banc complet** (~5 à 10 min) | `node site/essais/hors_ligne.mjs --dossier site/dist-web --sortie livraisons/07-beta/hors_ligne_web.json` (interface complète par défaut : un PDF du réglage lu, gravé et chanté en ligne puis hors ligne) |
 | Banc complet du prototype | `node site/essais/hors_ligne.mjs --appli prototype --captures livraisons/07c/captures --sortie livraisons/07c/hors_ligne.json` (un MusicXML chanté) |
 | Durée de la génération | `node site/essais/duree_chant.mjs [--sans-webgpu] <partition…>` puis `node site/essais/etalonne_duree.mjs livraisons/07b/duree_*.json` |
 
 Le banc complet : pages du site isolées (COOP/COEP), premier chargement coupé au milieu puis repris, une partition
-chantée en ligne, puis le serveur arrêté : la page recharge et rechante hors ligne ; aucune requête de Chrome hors du
+chantée en ligne, le lecteur de répétition joué, puis le serveur arrêté : la page recharge, rejoue et rechante hors ligne ; aucune requête de Chrome hors du
 site (journal réseau `--log-net-log`) ; aucune violation de la CSP ; le compteur n'a reçu que des POST sans corps ni
 cookie avec `e` et `n`, et sa base ne garde que `(jour, evenement, total)`. Code 0 : tout juste.
 

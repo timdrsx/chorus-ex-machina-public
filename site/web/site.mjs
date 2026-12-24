@@ -75,6 +75,40 @@ function bandeau(texte, bouton, action) {
   return d;
 }
 
+// Passe à la version en attente, puis recharge. Chrome ne laisse la place au nouveau service worker qu'une fois finies
+// les requêtes de l'ancien : une requête /api/ restée sans réponse (page fermée pendant le démarrage du moteur) le retient
+// jusqu'à 5 minutes, sans rien montrer. Au bout de 3 s, on retire donc l'enregistrement : la page rechargée vient du
+// réseau et réinstalle la dernière version. Les caches (voix, modèles, partitions) ne sont pas touchés.
+function metAJour(reg) {
+  window.__chorusRechargeAuChangement = true;
+  try { sessionStorage.setItem('chorus-maj', String(Date.now())); } catch { /* stockage refusé */ }
+  if (reg.waiting) reg.waiting.postMessage('activer');  // la dernière installée, pas celle du premier bandeau
+  else location.reload();  // déjà activée depuis un autre onglet
+  setTimeout(async () => {
+    if (navigator.onLine) await reg.unregister().catch(() => {});
+    location.reload();
+  }, 3000);
+}
+
+let bandeauMaj = null;
+async function proposeMaj(reg) {
+  const T = (await textes()).js;
+  if (bandeauMaj) return;  // plusieurs versions publiées de suite : un seul bandeau
+  bandeauMaj = bandeau(T.maj_dispo, T.maj_bouton, (ev) => {
+    ev.currentTarget.disabled = true;
+    ev.currentTarget.textContent = T.maj_encours;
+    metAJour(reg);
+  });
+}
+
+// Moteur en marche dans un autre onglet du site (verrou de navigateur/site/api.js) : un calcul peut être en cours.
+async function autreOngletOccupe() {
+  try { return (await navigator.locks.query()).held.some((v) => v.name === 'chorus-moteur'); } catch { return true; }
+}
+const majRecente = () => {
+  try { return Date.now() - Number(sessionStorage.getItem('chorus-maj') || 0) < 60_000; } catch { return true; }
+};
+
 let enregistrement = null;
 export const enregistre = () => (enregistrement ??= enregistreUneFois());
 async function enregistreUneFois() {
@@ -82,15 +116,10 @@ async function enregistreUneFois() {
   const reg = await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
   // nouvelle version installée pendant qu'une ancienne tient la page : on propose de recharger (pas d'arrêt d'un
   // calcul en cours sans le demander)
-  const propose = (w) => textes().then((T) => bandeau(T.js.maj_dispo, T.js.maj_bouton, () => {
-    window.__chorusRechargeAuChangement = true;
-    w.postMessage('activer');
-  }));
-  if (reg.waiting && navigator.serviceWorker.controller) propose(reg.waiting);
   reg.addEventListener('updatefound', () => {
     const w = reg.installing;
     w?.addEventListener('statechange', () => {
-      if (w.state === 'installed' && navigator.serviceWorker.controller) propose(w);
+      if (w.state === 'installed' && navigator.serviceWorker.controller) proposeMaj(reg);
     });
   });
   let recharge = false;
@@ -99,6 +128,15 @@ async function enregistreUneFois() {
     recharge = true;
     location.reload();
   });
+  if (reg.waiting && navigator.serviceWorker.controller) {
+    // version déjà prête à l'ouverture : rien n'est encore commencé dans cette page (le moteur attend cette fonction),
+    // on y passe tout de suite ; une seule fois par minute, pour ne jamais recharger en boucle
+    if (!majRecente() && !(await autreOngletOccupe())) {
+      metAJour(reg);
+      await new Promise(() => {});  // la page se recharge
+    }
+    proposeMaj(reg);
+  }
   return reg;
 }
 

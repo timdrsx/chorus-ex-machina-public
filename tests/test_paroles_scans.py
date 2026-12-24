@@ -60,6 +60,62 @@ def test_decoupe_numero_de_couplet_et_traits_verticaux():
     assert [t for t, _, _ in syl] == ['Seigneur']
 
 
+def _lexique():
+    from moteur import ocr_paroles
+    mots = {'la': 400, 'foi': 26, 'nous': 448, 'dit': 90, 'ne': 110, 'voient': 8, "qu'un": 11, 'que': 200, 'tu': 200,
+            'es': 46, 'en': 300, 'sa': 96, 'me': 200, 'mais': 40, 'jours': 9, 'grande': 12}
+    mots = {ocr_paroles.forme(m): n for m, n in mots.items()}
+    return ocr_paroles.Lexique(dict(mots, pré=46, sent=30, tou=20, espré=4, gre=14, at=31), mots)
+
+
+def test_mots_colles_par_le_lecteur_separes_sur_leurs_notes():
+    """« la foinous dit » : l'espace oubliée est rendue, chaque mot a sa note."""
+    ls = lettres('mais la foinous dit que tu')
+    notes = [20, 70, 115, 150, 205, 255, 300]  # mais la foi nous dit que tu
+    out = P.decolle(ls, 0, notes, 20, _lexique())
+    assert ''.join(c for c, *_ in out) == 'mais la foi nous dit que tu'
+    # une seule note sous « foinous » : rien ne prouve deux syllabes chantées, le texte reste entier
+    assert P.decolle(ls, 0, [20, 70, 132, 205, 255, 300], 20, _lexique()) == ls
+    # la note libre est loin du mot (mélisme) : entier aussi
+    assert P.decolle(ls, 0, [20, 70, 115, 188, 205, 255, 300], 20, _lexique(), saut=3.0, ecart_max=3.5) == ls
+    # « nous » prendrait la note de « dit »
+    assert P.decolle(ls, 0, [20, 70, 115, 176, 255, 300], 20, _lexique()) == ls
+
+
+def test_mot_colle_separe_malgre_une_syllabe_lointaine():
+    """« mais » tient à près de 3 interlignes de sa note ; recalée après la coupe, la ligne la perdait et la coupe était
+    refusée, alors que « foi » et « nous » ont chacun leur note (lecture dans le navigateur)."""
+    out = P.decolle(lettres('mais la foinous dit que tu'), 0, [-40, 55, 125, 170, 210, 275, 315], 20, _lexique(),
+                    saut=3.0, ecart_max=3.5)
+    assert ''.join(c for c, *_ in out) == 'mais la foi nous dit que tu'
+
+
+def test_coupe_d_un_mot_colle():
+    lex = _lexique()
+    assert P.coupe_connue('foinous', lex) == [3]
+    assert P.coupe_connue("nevoientqu'un", lex) == [2, 8]
+    assert P.coupe_connue('nous', lex) is None  # un mot
+    assert P.coupe_connue('great', lex) is None  # « gre », « at » : des syllabes, pas des mots
+    # une syllabe n'est admise qu'à côté d'un trait d'union ; une syllabe rare du lexique n'empêche pas la coupe
+    assert P.coupe_connue('espré', lex) is None
+    assert P.coupe_connue('espré', lex, continue_=True) == [2]
+    assert P.coupe_connue('tougrande', lex) is None
+    assert P.coupe_connue('tougrande', lex, suite=True) == [3]
+
+
+def test_mot_colle_avant_un_trait_d_union_isole():
+    ls = lettres('que tu espré - sent en la')
+    out = P.decolle(ls, 0, [15, 60, 100, 125, 200, 250, 300], 20, _lexique())
+    assert ''.join(c for c, *_ in out) == 'que tu es pré - sent en la'
+
+
+def test_ligne_d_une_autre_langue_jamais_coupee():
+    """« same » n'est pas « sa me » : les autres mots de la ligne ne sont pas de la langue du lexique."""
+    ls = lettres('light of same star with la')
+    notes = [25, 80, 120, 140, 195, 255, 305]
+    assert P.decolle(ls, 0, notes, 20, _lexique()) == ls
+
+
 # --- placement ------------------------------------------------------------------------------------
 
 def test_placement_ordre_une_syllabe_par_attaque_et_melisme():

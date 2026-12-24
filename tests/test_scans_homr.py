@@ -87,6 +87,28 @@ def test_syllabe_lue_un_peu_loin_de_sa_note_est_posee(tmp_path):
     assert ET.parse(xml).getroot().find('.//note').findtext('lyric/text') == 'lu'
 
 
+def test_mots_colles_separes_sur_le_chemin_du_site(tmp_path):
+    """« mine » lu sans espace sous deux notes serrées : « mi » et « ne » vont chacun à la leur."""
+    from moteur import ocr_paroles
+    _page(tmp_path)
+    f = tmp_path / 'homr' / 'page001.positions.json'
+    pos = json.loads(f.read_text(encoding='utf-8'))
+    next(a for a in pos['parties'][0] if a['x'] == 260)['x'] = 196
+    f.write_text(json.dumps(pos), encoding='utf-8')
+    xml = tmp_path / 'lu.musicxml'
+    xml.write_text(XML, encoding='utf-8')
+
+    def colle(crops):
+        lettres = []
+        for s, x in (('lu', 100), ('mine', 188), ('bel', 380), ('le', 460)):
+            x0 = x - 20 - 4 * len(s)
+            lettres += [(c, x0 + 8 * i, x0 + 8 * i + 7, 95.0) for i, c in enumerate(s)] + [(' ', 0, 0, 95.0)]
+        return [lettres for _ in crops]
+    mots = {s: 50 for s in SYLLABES}
+    assert paroles_homr.pose(xml, tmp_path, [1], lecteurs=[colle], lexique=ocr_paroles.Lexique(mots, mots)) == 5
+    assert [e.text for e in ET.parse(xml).getroot().iter('text')] == SYLLABES
+
+
 def test_chemin_du_site_lit_des_bandes_resserrees(monkeypatch):
     """Les paroles de homr seul sont lues par un PP-OCR à bandes resserrées ; celles d'Audiveris non."""
     demandes = []

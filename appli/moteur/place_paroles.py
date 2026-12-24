@@ -16,6 +16,7 @@ médiane des syllabes d'Audiveris rapportée au bord gauche de la portée (ratta
 Couplets : les lignes d'une portée sont numérotées de haut en bas ; une ligne courte (au plus PARASITE_MAX syllabes
 et moins du quart de la plus fournie) n'est pas une ligne de paroles (nuance, indication).
 """
+import math
 import re
 import xml.etree.ElementTree as ET
 import zipfile
@@ -48,6 +49,13 @@ DYNAMIQUES = {'p', 'pp', 'ppp', 'mp', 'mf', 'f', 'ff', 'fff', 'sf', 'sfz', 'fp',
 TRAITS = set('lI|│![]()1')  # traits verticaux (accolade, barre, bord) lus comme une lettre isolée
 PONCTUATION = ',.;:!?'
 ESPACE = 2.0  # pas entre deux lettres, en pas médians de la ligne, au-delà duquel on coupe le mot
+DECOLLE = True  # mots que le lecteur a collés, coupés quand chacun a sa note (decolle)
+MORCEAU_MIN = 2  # lettres d'un mot décollé : « m », « s » isolés seraient des restes de lecture
+CONNU_MIN = 3  # fréquence minimale, dans le lexique, d'un mot ou d'une syllabe décollés
+MORCEAUX_MAX = 4
+RARE = 10  # une syllabe du lexique (pas un mot) se coupe quand même si ses morceaux sont tous RARE fois plus fréquents
+LIGNE_CONNUE = 0.7  # part de syllabes connues d'une ligne sous laquelle sa langue n'est pas celle du lexique
+PRES_NOTE = 1.5  # interlignes : chaque mot décollé tombe à cette distance au plus de sa note
 NUMERO = re.compile(r'^\(?\d{1,2}[.)]?$')
 
 
@@ -128,6 +136,86 @@ def segmente(lettres, x0=0, tirets=(), fin_ligne=None):
         sy = ('middle' if avant else 'begin') if apres else ('end' if avant else 'single')
         out.append((''.join(c for c, _, _ in m), (min(a for _, a, _ in m) + max(b for _, _, b in m)) / 2, sy))
     return numero, out
+
+
+def coupe_connue(texte, lexique, suite=False, continue_=False):
+    """Rangs où couper un texte inconnu du lexique en mots connus (« foinous » -> [3], « nevoientqu'un » -> [2, 8]) :
+    le moins de morceaux possible, puis les plus fréquents. Le premier morceau peut n'être qu'une syllabe si un trait
+    d'union précède le texte (suite : « tou-joursgrande »), le dernier si un trait d'union le suit (continue_ :
+    « espré-sent »). None si le texte est un mot, une syllabe connue (sauf RARE), ou ne se coupe pas."""
+    forme = ocr_paroles.forme
+    f = forme(texte)
+    if len(f) < 2 * MORCEAU_MIN or f in lexique.mots:
+        return None
+    seuil = max(CONNU_MIN, RARE * lexique.syl.get(f, 0))
+    n = len(texte)
+    meilleur = [None] * n + [(0, 0.0, [])]  # meilleure coupe de texte[i:] : (morceaux, -log des fréquences, rangs)
+    for i in range(n - 1, -1, -1):
+        for j in range(i + 1, n + 1):
+            if meilleur[j] is None or not texte[i].isalpha() or (j < n and not texte[j].isalpha()):
+                continue
+            m = forme(texte[i:j])
+            freq = lexique.mots.get(m, 0)
+            if (i == 0 and suite) or (j == n and continue_):
+                freq = max(freq, lexique.syl.get(m, 0))
+            if len(m) < MORCEAU_MIN or freq < seuil:
+                continue
+            k, cout, rangs = meilleur[j]
+            c = (k + 1, cout - math.log(freq), [j] + rangs if j < n else rangs)
+            if meilleur[i] is None or c < meilleur[i]:
+                meilleur[i] = c
+    if meilleur[0] is None or not 2 <= meilleur[0][0] <= MORCEAUX_MAX:
+        return None
+    return meilleur[0][2]
+
+
+def decolle(lettres, x0, xs_att, interligne, lexique, saut=None, ecart_max=None):
+    """Espaces que le lecteur a oubliées entre des mots serrés (« la foinous dit ») rendues aux lettres lues. Un mot
+    inconnu du lexique est coupé en morceaux connus (coupe_connue) seulement si la ligne ainsi coupée pose chaque
+    morceau de plus sur une note, sans en retirer à une autre syllabe, à PRES_NOTE interlignes au plus : un mot
+    étranger (LIGNE_CONNUE) ou chanté sur une seule note reste entier."""
+    lettres = list(lettres)
+    if not DECOLLE or lexique is None or len(xs_att) < 3 or \
+            connues([x[:1] for x in segmente(lettres, x0)[1]], lexique) < LIGNE_CONNUE:
+        return lettres
+
+    # même décalage de la ligne avant et après la coupe : recalée de nouveau, elle peut perdre une syllabe lointaine qui
+    # tenait de justesse, sans rapport avec le mot coupé
+    dx = []
+    place_recale([x for _, x, _ in segmente(lettres, x0)[1]], xs_att, interligne, decalage=dx, saut=saut,
+                 ecart_max=ecart_max)
+
+    def pose(ls):
+        xs = [x - dx[0] for _, x, _ in segmente(ls, x0)[1]]
+        return xs, place(xs, xs_att, interligne, saut, ecart_max)
+    mots, debut = [], None  # [début, fin[ des suites de lettres et d'apostrophes
+    for i, c in enumerate([x[0] for x in lettres] + [' ']):
+        if c.isalpha() or (c in "'’" and debut is not None):
+            debut = i if debut is None else debut
+        elif debut is not None:
+            mots.append((debut, i))
+            debut = None
+    avant = None
+    for a, b in reversed(mots):  # de droite à gauche : les rangs des mots qui restent ne bougent pas
+        rangs = coupe_connue(''.join(x[0] for x in lettres[a:b]), lexique,
+                             next((x[0] in TIRETS for x in reversed(lettres[:a]) if x[0] != ' '), False),
+                             next((x[0] in TIRETS for x in lettres[b:] if x[0] != ' '), False))
+        if not rangs:
+            continue
+        avant = avant or pose(lettres)
+        essai = list(lettres)
+        for r in reversed(rangs):
+            x = (essai[a + r - 1][2] + essai[a + r][1]) / 2
+            essai.insert(a + r, (' ', x, x, 0.0))
+        apres = pose(essai)
+        xs, choix = apres
+        if len(xs) != len(avant[0]) + len(rangs) or len(choix) < len(avant[1]) + len(rangs):
+            continue
+        g, d = x0 + lettres[a][1] - dx[0], x0 + lettres[b - 1][2] - dx[0]
+        neufs = [i for i, x in enumerate(xs) if g <= x <= d]
+        if all(i in choix and abs(xs[i] - xs_att[choix[i]]) <= PRES_NOTE * interligne for i in neufs):
+            lettres, avant = essai, apres
+    return lettres
 
 
 def traits_union(image, interligne):
@@ -458,7 +546,9 @@ def relit_et_place(root, omr, images, lecteur, lexique=None, cherche_bandes=Fals
         if cle is None:
             continue
         tirets = [b[0] + t for t in traits_union(crops[n_t], g['interligne'])] if traits else ()
-        numero, syl = segmente(lettres, b[0], tirets, FIN_LIGNE * g['interligne'])
+        il = g['interligne']
+        lettres = decolle(lettres, b[0], [x for x, _ in groupes(par.get(cle, []), il, a[si], il / 10)], il, lexique)
+        numero, syl = segmente(lettres, b[0], tirets, FIN_LIGNE * il)
         if journal is not None:
             journal.append({'tache': n_t, 'systeme': si, 'page': g['page'], 'rang': k, 'cle': cle,
                             'ligne': ligne, 'boite': b, 'brut': ''.join(c for c, *_ in lettres),

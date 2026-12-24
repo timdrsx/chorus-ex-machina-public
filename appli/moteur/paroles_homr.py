@@ -317,8 +317,9 @@ def pose(xml, dossier_omr, pages, lecteurs=None, lexique=None, journal=None):
                 v, i, _, n = sy[k]
                 att = attaques(pos, v, i)
                 tirets = [b[0] + t for t in PP.traits_union(crops[n_t], il)]
-                _, syl = PP.segmente(lettres, b[0], tirets, PP.FIN_LIGNE * il)
                 xs_att = [x for x, _, _ in att]
+                lettres = PP.decolle(lettres, b[0], xs_att, il, lexique, saut=SAUT, ecart_max=ECART)
+                _, syl = PP.segmente(lettres, b[0], tirets, PP.FIN_LIGNE * il)
                 sures = confiance_sur(lettres)
                 garde = PP.ressemble_paroles(syl, sures) or (
                     PP.BANDE_ALIGNEE and PP.ressemble_paroles(syl, sures, PP.CONFIANCE_ALIGNEE)

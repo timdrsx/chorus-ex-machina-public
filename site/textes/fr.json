@@ -59,19 +59,22 @@
     "titre": "Cette partition est un scan",
     "texte": "La lecture d'un scan est bien moins juste que celle d'un PDF exporté par un logiciel de musique ou d'un fichier MusicXML : il faudra vérifier environ 1 note sur 10 et 1 syllabe sur 4.",
     "conseil": "Si quelqu'un a cette partition dans un logiciel de gravure (MuseScore, Finale, Sibelius, Dorico…), demande-lui le PDF exporté par le logiciel ou un fichier MusicXML : les pistes seront bien meilleures.",
-    "duree": "Lecture : environ {duree} pour {pages} (à peu près {secondes} s par page sur un ordinateur portable ordinaire). Tu peux laisser la page ouverte pendant ce temps.",
+    "duree": "Lecture : environ {duree} pour {pages} (à peu près {secondes} s par page sur un ordinateur portable ordinaire ; un téléphone peut être plus lent). Garde la page à l'écran pendant ce temps.",
+    "duree_mesuree": "Lecture : environ {duree} pour {pages} (à peu près {secondes} s par page sur cet appareil). Garde la page à l'écran pendant ce temps.",
     "page": "1 page",
     "pages": "{n} pages",
     "telechargement": "La première lecture d'un scan télécharge le lecteur de scans : {taille}, une seule fois. Il reste ensuite dans ce navigateur.",
     "deja": "Le lecteur de scans est déjà dans ce navigateur : rien à télécharger.",
     "continuer": "Lire ce scan quand même",
     "autre": "Choisir un autre fichier",
-    "progression": "Il reste environ {reste} (à peu près {secondes} s par page).",
+    "progression": "Il reste environ {reste}. L'estimation s'ajustera à la vitesse de cet appareil.",
+    "progression_mesuree": "Il reste environ {reste}, d'après la vitesse de cet appareil.",
+    "consigne": "Garde cette page à l'écran : si tu quittes le navigateur, la lecture peut s'arrêter. À ton retour, elle reprendra à la page où elle en était.",
     "rappel_titre": "Partition lue sur un scan : à vérifier",
     "rappel": "Environ 1 note sur 10 et 1 syllabe sur 4 peuvent être fausses. Les mesures les plus douteuses sont surlignées : relis-les et corrige-les dans l'éditeur avant de générer les pistes.",
     "rappel_atelier": "Environ 1 note sur 10 et 1 syllabe sur 4 peuvent être fausses : relis les mesures douteuses (bouton « Suivante ▶ ») et corrige-les avant de générer les pistes.",
     "rappel_doutes": "Relire les mesures douteuses",
     "rappel_editeur": "Ouvrir l'éditeur",
-    "lecture": "Le scan est lu dans ce navigateur : compte environ {secondes} secondes par page."
+    "lecture": "Le scan est lu dans ce navigateur, page par page."
   }
 }

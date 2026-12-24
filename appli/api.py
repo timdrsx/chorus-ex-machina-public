@@ -219,6 +219,7 @@ def _reprend_lecture(P):
     kw = dict(P.etat.get('lecture_demandee') or {})
     if kw.get('corrige'):
         kw['corrige'] = P.dir / kw['corrige']
+    P.etat['progres'] = 'Reprise de la lecture…'  # pas l'étape d'avant la coupure : tout semblerait recommencer
     try:
         lance_lecture(P, **kw)
     except Erreur:

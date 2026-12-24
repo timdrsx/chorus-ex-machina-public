@@ -164,6 +164,15 @@ def _progres_site(progres):
     return p
 
 
+def _garde_page():
+    """Attend l'écriture dans l'OPFS de la page de scan qui vient d'être lue : homr occupe ensuite le Worker, et le
+    minuteur de travail_site.mjs ne passerait qu'après (page perdue si l'onglet se ferme pendant la suivante)."""
+    try:
+        _attend(_js().synchronise())
+    except Exception as e:  # noqa: BLE001 - stockage plein ou refusé : la lecture continue sans cette garde
+        print('page lue non gardée :', e)
+
+
 def _installe_scans(progres=None):
     """Premier scan : le Worker prépare homr (paquets Python, trois modèles téléchargés ou lus du cache, sessions
     d'onnxruntime-web en WASM ; progression dans la page), puis homr_lecteur est branché sur lecture : lecture.omr
@@ -217,6 +226,8 @@ def installe():
     if _OMR[0] is None:
         _OMR[0] = lecture.omr
     lecture.omr = _omr_site
+    lecture.REPREND_PAGES = True  # une lecture coupée reprend à la première page pas encore lue
+    lecture.PAGE_GARDEE = _garde_page
     lecture.exporter_musescore = _musescore_site
     lecture.MUSESCORE = []
 

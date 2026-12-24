@@ -16,7 +16,8 @@
     conseilFormats: 'Le plus fiable : le fichier MusicXML (dans MuseScore, Finale, Sibelius… : Fichier > Exporter). '
       + 'Un PDF exporté par un logiciel de musique est lu exactement.',
     calculLocal: 'Tout se calcule dans ce navigateur : ta partition ne quitte pas ton appareil.',
-    // lecture d'un scan dans la page (homr en WASM, chantier 07h) : ~42 s par page sur un portable ordinaire
+    // lecture d'un scan dans la page (homr en WASM, chantier 07h) : ~42 s par page sur un portable ordinaire ;
+    // valeur de départ, remplacée par la vitesse mesurée sur l'appareil (appli/web/attente.js)
     secondesParPage: 45,
     // textes du site à traduire (site/textes/<langue>.json) : alerte des scans
     textes: fetch(`/site/textes/${document.documentElement.lang || 'fr'}.json`).then((r) => r.json()).catch(() => null),

@@ -219,6 +219,74 @@ def pdf_musescore(chemin):
     return any('Leland' in f[3] for f in doc[0].get_fonts())
 
 
+# Reprise d'un scan lu par homr seul (site) : une lecture coupée (page fermée, téléphone qui gèle le navigateur) repart
+# de la première page pas encore lue. Faux hors du site : un banc relancé dans le même dossier relit tout.
+REPREND_PAGES = False
+PAGE_GARDEE = None  # site : attend que la page lue soit écrite dans le stockage du navigateur (site_web), avant la suivante
+VERSION_PAGES = 1  # à changer quand les fichiers d'une page (homr/pageNNN.*) changent de forme
+
+
+class _Pages:
+    """Journal des pages d'un scan déjà préparées et lues (omr/pages_lues.json), effacé à la fin de la lecture. Une page
+    n'est reprise que si ses fichiers ont la taille notée : une écriture coupée la fait relire."""
+
+    def __init__(self, out, source=None):
+        self.out, self.f = out, out / 'pages_lues.json'
+        self.actif = source is not None
+        self.etat = {'source': self._empreinte(source) if self.actif else None, 'pretes': {}, 'lues': {}}
+        if self.actif:
+            try:
+                e = json.loads(self.f.read_text(encoding='utf-8'))
+                if e['source'] == self.etat['source'] and isinstance(e['pretes'], dict) and isinstance(e['lues'], dict):
+                    self.etat = e
+            except (OSError, ValueError, KeyError, TypeError):
+                pass
+
+    @staticmethod
+    def _empreinte(source):
+        import hashlib
+        return f'{VERSION_PAGES}:{hashlib.sha256(Path(source).read_bytes()).hexdigest()}'
+
+    @property
+    def entamee(self):
+        return bool(self.etat['pretes'])
+
+    def _tailles(self, fichiers):
+        return {f.relative_to(self.out).as_posix(): f.stat().st_size for f in fichiers}
+
+    def _entiers(self, tailles):
+        return bool(tailles) and all((self.out / n).is_file() and (self.out / n).stat().st_size == t
+                                     for n, t in tailles.items())
+
+    def _ecrit(self):
+        if self.actif:
+            self.f.write_text(json.dumps(self.etat), encoding='utf-8')
+
+    def prete(self, pg):
+        return self._entiers(self.etat['pretes'].get(str(pg)))
+
+    def note_prete(self, pg, fichiers):
+        self.etat['pretes'][str(pg)] = self._tailles(fichiers)
+        self._ecrit()
+
+    def lue(self, pg):
+        """(MusicXML de homr avec ses paroles, noms des pupitres) d'une page déjà lue, ou None."""
+        e = self.etat['lues'].get(str(pg))
+        if not e or not self._entiers(e['fichiers']):
+            return None
+        return self.out / 'homr' / f'page{pg:03d}.musicxml', {(v, n): nom for v, n, nom in e['noms']}
+
+    def note_lue(self, pg, noms):
+        self.etat['lues'][str(pg)] = {'fichiers': self._tailles(sorted((self.out / 'homr').glob(f'page{pg:03d}.*'))),
+                                      'noms': [[v, n, nom] for (v, n), nom in noms.items()]}
+        self._ecrit()
+        if self.actif and PAGE_GARDEE:
+            PAGE_GARDEE()
+
+    def finie(self):
+        self.f.unlink(missing_ok=True)
+
+
 def omr(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True):
     """Reconnaissance optique (Audiveris) d'un scan : renvoie (MusicXML lu, pages illisibles).
 
@@ -236,34 +304,42 @@ def omr(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True):
     import pymupdf
     from . import nettoyage
     out = travail / 'omr'
-    shutil.rmtree(out, ignore_errors=True)
-    out.mkdir(parents=True)
+    journal = _Pages(out, chemin if sans_audiveris and REPREND_PAGES else None)
+    if not journal.entamee:
+        shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True, exist_ok=True)
     if chemin.suffix.lower() == '.pdf':
         doc = pymupdf.open(str(chemin))
-        images, total = (nettoyage.rend_page(pg) for pg in doc), len(doc)
+        images, total = ((lambda pg=pg: nettoyage.rend_page(pg)) for pg in doc), len(doc)
         from .garde import PAGES_SCAN_MAX  # garde d'entrée (B6) : un long PDF numérique mal lu ne part pas en OMR
         if total > PAGES_SCAN_MAX:
             raise ErreurLecture(f"Ce PDF n'a pas pu être lu exactement, et la reconnaissance optique de ses {total} "
                                 f'pages prendrait trop longtemps ({PAGES_SCAN_MAX} pages au plus). Garde seulement '
                                 'les pages du chant voulu, ou dépose le fichier MusicXML.')
     else:
-        images, total = iter([cv2.imdecode(np.fromfile(str(chemin), np.uint8), cv2.IMREAD_GRAYSCALE)]), 1
+        images, total = iter([lambda: cv2.imdecode(np.fromfile(str(chemin), np.uint8), cv2.IMREAD_GRAYSCALE)]), 1
     livre = pymupdf.open()
-    (out / 'homr').mkdir()
-    for i, gris in enumerate(images):
+    (out / 'homr').mkdir(exist_ok=True)
+    for i, image in enumerate(images):
+        if journal.prete(i + 1):
+            continue
         if progres:
             progres(f'Préparation des pages : {i + 1} sur {total}')
+        gris = image()
         # homr lit mieux l'image d'origine que la page binarisée
         cv2.imencode('.png', gris)[1].tofile(str(out / 'homr' / f'page{i + 1:03d}.png'))
         bw, _ = nettoyage.nettoie(gris)
         f = out / f'page{i + 1:03d}.png'
         cv2.imencode('.png', bw)[1].tofile(str(f))
+        if sans_audiveris:  # le PDF nettoyé ne sert qu'à Audiveris
+            journal.note_prete(i + 1, [out / 'homr' / f.name, f])
+            continue
         h, w = bw.shape
         pg = livre.new_page(width=w * 72 / 300, height=h * 72 / 300)
         pg.insert_image(pg.rect, filename=str(f))
-    livre.save(str(out / 'partition.pdf'))
     if sans_audiveris:
-        return _homr_seul(out, total, progres)
+        return _homr_seul(out, total, progres, journal)
+    livre.save(str(out / 'partition.pdf'))
     exclues = []
     for essai in range(3):
         pages = [i for i in range(1, total + 1) if i not in exclues]
@@ -351,40 +427,51 @@ def omr(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True):
     return lu, exclues
 
 
-def _homr_seul(out, total, progres=None):
+def _homr_seul(out, total, progres=None, journal=None):
     """Lecture d'un scan sans Audiveris (site dans le navigateur, ou Audiveris absent ou en échec) : homr lit chaque
     page (out/homr/pageNNN.png), les pages sont mises bout à bout, puis l'arbitre passe sur chaque page avec les
     seuls lecteurs homr (_seconde_lecture, trame homr) : octaves des ténors (arbitre.descend_octaves) et, si homr 465
     est installé, portées et durées prises au meilleur des deux homr. Paroles lues sur l'image et posées à la place
     des notes donnée par homr (paroles_homr).
+    journal (_Pages) : pages déjà lues avant une coupure, reprises telles quelles.
     Renvoie (MusicXML, pages illisibles)."""
+    journal = journal or _Pages(out)
     lus, noms = [], {}
     for pg in range(1, total + 1):
+        deja = journal.lue(pg)
+        if deja is not None and _lit_omr(deja[0]) is not None:
+            lus.append((pg, deja[0]))
+            noms[pg] = deja[1]
+            continue
         if progres:
-            progres(f'Reconnaissance optique (homr) : page {pg} sur {total}')
+            progres(f'Lecture du scan : page {pg} sur {total}')
         x = _homr(out / 'homr' / f'page{pg:03d}.png')
         if x is not None and _lit_omr(x) is not None:
             lus.append((pg, x))
-            _paroles_page(x, out, pg, progres)
+            _paroles_page(x, out, pg, progres, total)
             noms[pg] = _noms_page(out, pg)
+            journal.note_lue(pg, noms[pg])
     if not lus:
         raise ErreurLecture("La reconnaissance optique n'a rien produit : le scan est peut-être trop pâle, "
                             "trop petit ou de travers. Essaie un scan à 300 points par pouce, bien droit.")
+    if progres:
+        progres('Dernière étape : assemblage des pages')
     lu = regroupe_parties(_assemble(lus, out / 'homr_seul.musicxml', noms=noms), out / 'lu.musicxml')
     try:
         lu = _seconde_lecture(lu, [pg for pg, _ in lus], out, progres, trame='homr')
     except Exception:  # noqa: BLE001 - au pire on garde la lecture brute de homr
         traceback.print_exc()
         (out / 'seconde_lecture_erreur.txt').write_text(traceback.format_exc(), encoding='utf-8')
+    journal.finie()
     return lu, [pg for pg in range(1, total + 1) if pg not in dict(lus)]
 
 
-def _paroles_page(x, out, pg, progres=None):
+def _paroles_page(x, out, pg, progres=None, total=None):
     """Paroles d'une page posées dans le MusicXML de homr de cette page (paroles_homr), avant l'assemblage : ses
     parties sont exactement les voix que homr a lues sur la page (le nombre de portées change d'une page à l'autre ;
     les pages mises bout à bout, elles sont regroupées). L'arbitre garde les paroles de la trame."""
     if progres:
-        progres(f'Lecture des paroles : page {pg}')
+        progres(f'Lecture des paroles : page {pg}' + (f' sur {total}' if total else ''))
     try:
         from . import paroles_homr
         if not hasattr(_paroles_page, 'lecteurs'):
@@ -690,7 +777,7 @@ def _seconde_lecture(lu, pages, out, progres, trame='audiveris'):
     bornes = list(zip(debuts, debuts[1:] + [len(A['mesures'])]))
     journal, travaux = [], []
     for k, (pg, (s, e)) in enumerate(zip(pages, bornes)):
-        if progres:
+        if progres and (trame != 'homr' or HOMR2):  # homr seul : rien n'est relu, l'étape est l'assemblage
             progres(f'Seconde lecture (homr) : page {k + 1} sur {len(pages)}')
         png = out / 'homr' / f'page{pg:03d}.png'
         fichiers = {'homr': _homr(png)} if trame != 'homr' else {}

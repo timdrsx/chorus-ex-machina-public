@@ -124,7 +124,7 @@ async function route() {
   if (vueMontree !== location.hash) { vueMontree = location.hash; scrollTo(0, 0); }
   // identifiant de projet : lettres accentuées comprises (« …-Église »), parfois encodées par le navigateur
   const m = location.hash.match(/^#\/p\/([^/]+)\/(\d)/);
-  if (!m) { etat.id = null; etat.etape = 1; majNav(); return sitePret ? vueAccueil() : vuePreparation(); }
+  if (!m) { ecran?.garde(false); etat.id = null; etat.etape = 1; majNav(); return sitePret ? vueAccueil() : vuePreparation(); }
   try { etat.id = decodeURIComponent(m[1]); } catch { etat.id = m[1]; }
   etat.etape = +m[2];
   majNav();
@@ -138,6 +138,7 @@ async function route() {
     if (reessai) sondage = setTimeout(route, 3000);
     return;
   }
+  if (etat.P.statut !== 'lecture') ecran?.garde(false);
   if (etat.P.statut !== 'pret') return vueLecture();
   ({ 1: vueAccueil, 2: vueVerif, 3: vueReglages, 4: vuePistes }[etat.etape] || vueVerif)();
 }
@@ -202,6 +203,12 @@ const duree = s => s < 90 ? `${Math.max(10, Math.round(s / 10) * 10)} s` : `${Ma
 async function textesScans() { return (await SITE?.textes)?.scans || null; }
 let TS = null;  // les mêmes, une fois chargés (vues qui ne les attendent pas)
 textesScans().then(t => { TS = t; }).catch(() => {});
+// attente.js : vitesse de lecture mesurée sur cet appareil, écran gardé allumé pendant la lecture
+let stockVitesse = null;
+try { stockVitesse = localStorage; } catch { /* stockage refusé */ }
+const suiviScan = SITE && new SuiviScan(SITE.secondesParPage || 45, stockVitesse);
+const ecran = SITE && new EcranAllume();
+if (SITE) document.addEventListener('visibilitychange', () => suiviScan.coupe(performance.now() / 1000));
 
 // Vrai si le fichier doit être lu : ce n'est pas un scan, ou la personne a choisi de le lire quand même.
 async function alerteScan(f) {
@@ -210,14 +217,14 @@ async function alerteScan(f) {
   $('.carte p', vue()).textContent = T.examen;
   const x = await api.fichier('/api/examen', f);  // refus clair (fichier abîmé…) : levé comme pour l'envoi
   if (!x.scan) return true;
-  const sp = SITE.secondesParPage || 45;
+  const sp = Math.round(suiviScan.parPage);
   let reste = null;
   try { reste = (await SITE.scans?.())?.reste; } catch { reste = null; }
   vue().innerHTML = `<div class="carte alerte-scan" role="alertdialog" aria-labelledby="as-titre">
     <h2 id="as-titre">⚠ ${esc(T.titre)}</h2>
     <p><b>${esc(T.texte)}</b></p>
     <p>${esc(T.conseil)}</p>
-    <p class="doux">${esc(remplit(T.duree, { duree: duree(x.pages * sp), pages: x.pages > 1 ? remplit(T.pages, { n: x.pages }) : T.page, secondes: sp }))}</p>
+    <p class="doux">${esc(remplit(suiviScan.mesuree ? T.duree_mesuree : T.duree, { duree: duree(x.pages * sp), pages: x.pages > 1 ? remplit(T.pages, { n: x.pages }) : T.page, secondes: sp }))}</p>
     ${reste == null ? '' : `<p class="doux">${esc(reste > 0 ? remplit(T.telechargement, { taille: mo(reste) }) : T.deja)}</p>`}
     <div class="actions"><button class="principal" id="as-lire">${esc(T.continuer)}</button><a class="bouton" href="#/" id="as-autre">${esc(T.autre)}</a></div></div>`;
   return new Promise(ok => {
@@ -246,12 +253,14 @@ function vueLecture() {
   const scan = SCAN(P) && !/numérique/.test(P.progres || '');
   const t = P.lecture_depuis || 0;
   // site : lecture d'un scan dans la page, page par page : temps restant estimé
-  const pg = SITE && (P.progres || '').match(/page (\d+) sur (\d+)/);
-  const sp = SITE?.secondesParPage || 45;
+  const pg = SITE && suiviScan.suit(P.id, P.progres, performance.now() / 1000);
+  const enScan = SITE && TS && scan;
+  if (SITE) ecran.garde(true);
   const depuis = t >= 60 ? `${Math.floor(t / 60)} min ${t % 60} s` : `${t} s`;
   vue().innerHTML = `<div class="carte"><div class="spinner"></div><p style="text-align:center">${esc(P.progres || 'Lecture de la partition…')}</p>
-    <p class="doux petit" style="text-align:center">${pg && TS ? esc(remplit(TS.progression, { reste: duree((+pg[2] - +pg[1] + 1) * sp), secondes: sp })) : scan ? (SITE && TS ? esc(remplit(TS.lecture, { secondes: sp })) : 'Un scan demande une reconnaissance optique : compte environ 20 à 40 secondes par page.') : 'Notes, rythmes, voix, paroles, reprises.'}
-    ${t >= 10 ? `<br>En cours depuis ${depuis}. Tu peux laisser cette page ouverte.` : ''}</p></div>`;
+    <p class="doux petit" style="text-align:center">${pg && TS ? esc(remplit(suiviScan.mesuree ? TS.progression_mesuree : TS.progression, { reste: duree(pg.reste) })) : scan ? (enScan ? esc(TS.lecture) : 'Un scan demande une reconnaissance optique : compte environ 20 à 40 secondes par page.') : 'Notes, rythmes, voix, paroles, reprises.'}
+    ${t >= 10 ? `<br>En cours depuis ${depuis}. ${enScan ? '' : 'Tu peux laisser cette page ouverte.'}` : ''}</p>
+    ${enScan ? `<p style="text-align:center">${esc(TS.consigne)}</p>` : ''}</div>`;
   sondage = setTimeout(route, 1500);
 }
 

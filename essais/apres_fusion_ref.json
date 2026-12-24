@@ -5,7 +5,7 @@
     "controle.voix": 0.8463722627737227
    },
    "fichiers": {},
-   "secondes": 249
+   "secondes": 58
   },
   "arbitre_reglage": {
    "chiffres": {
@@ -42,18 +42,18 @@
     "e04caac53d69": 0.8355,
     "e5542007438e": 0.893
    },
-   "secondes": 212
+   "secondes": 25
   },
   "attaques": {
    "chiffres": {
-    "controle.attaques": 0.9053822526124068,
-    "controle.en_trop": 730,
+    "controle.attaques": 0.9016751519132863,
+    "controle.en_trop": 685,
     "controle.erreurs": 0,
-    "controle.repetees": 0.9553158705701078,
-    "reglage.attaques": 0.9163469195685224,
-    "reglage.en_trop": 341,
+    "controle.repetees": 0.9663366336633663,
+    "reglage.attaques": 0.9216354664959132,
+    "reglage.en_trop": 268,
     "reglage.erreurs": 0,
-    "reglage.repetees": 0.814404432132964
+    "reglage.repetees": 0.8036363636363636
    },
    "fichiers": {
     "0107da19a527": 1.0,
@@ -66,7 +66,7 @@
     "05c7ac718cf2": 1.0,
     "07d593796c8e": 1.0,
     "0846861cefc9": 0.9967,
-    "0dfabde57a5c": 0.9037,
+    "0dfabde57a5c": 0.9518,
     "0e33bccde6dc": 0.9904,
     "0e6191d2e283": 0.994,
     "105776317c8a": 1.0,
@@ -98,7 +98,7 @@
     "58c24f6896b1": 1.0,
     "5981d220f202": 1.0,
     "59848a2963d0": 1.0,
-    "5b3338a2ab5e": 0.3638,
+    "5b3338a2ab5e": 0.3711,
     "5dee2f085bfa": 1.0,
     "5fc7ecdbb22c": 1.0,
     "5fd367dba4e4": 1.0,
@@ -128,7 +128,7 @@
     "83715816cd42": 1.0,
     "8a7672ad6655": 1.0,
     "8b0a90496ad9": 1.0,
-    "8c49fb61b3bd": 0.9964,
+    "8c49fb61b3bd": 1.0,
     "8d480b0c8d8b": 1.0,
     "8d5d6ed01a3a": 1.0,
     "8db926025bee": 1.0,
@@ -139,6 +139,7 @@
     "98facb9c54fe": 0.9315,
     "9ad80253b573": 1.0,
     "9dbd5604caaa": 0.9467,
+    "a4373d5349a0": 0.0,
     "a49eed20916f": 1.0,
     "a73abe3a061c": 1.0,
     "a7466c626eda": 1.0,
@@ -148,7 +149,7 @@
     "af681f562534": 1.0,
     "af7edff199ca": 1.0,
     "b0ed83cc1b74": 1.0,
-    "b6e006ebecd6": 0.0656,
+    "b6e006ebecd6": 0.0587,
     "be3c547c7b13": 1.0,
     "be3dfd81f35e": 0.9467,
     "c4839fc49bf1": 1.0,
@@ -188,18 +189,18 @@
     "fea7c670f3a7": 1.0,
     "ffd54a716635": 1.0
    },
-   "secondes": 60
+   "secondes": 71
   },
   "attaques_rapide": {
    "chiffres": {
-    "controle.attaques": 0.9014529205576218,
-    "controle.en_trop": 580,
+    "controle.attaques": 0.8984619686800895,
+    "controle.en_trop": 570,
     "controle.erreurs": 0,
-    "controle.repetees": 0.9744597249508841,
-    "reglage.attaques": 0.9288912207065407,
+    "controle.repetees": 0.9753363228699552,
+    "reglage.attaques": 0.9277367553229622,
     "reglage.en_trop": 162,
     "reglage.erreurs": 0,
-    "reglage.repetees": 0.981651376146789
+    "reglage.repetees": 0.9753086419753086
    },
    "fichiers": {
     "0107da19a527": 1.0,
@@ -208,7 +209,7 @@
     "0536544c83b5": 0.156,
     "0545a98c7322": 1.0,
     "07d593796c8e": 1.0,
-    "0dfabde57a5c": 0.9037,
+    "0dfabde57a5c": 0.9518,
     "0e33bccde6dc": 0.9904,
     "105776317c8a": 1.0,
     "13e522c06e8c": 1.0,
@@ -268,7 +269,7 @@
     "fe086f19f16b": 1.0,
     "fea7c670f3a7": 1.0
    },
-   "secondes": 43
+   "secondes": 33
   },
   "doute": {
    "chiffres": {
@@ -286,21 +287,21 @@
     "vrais.relues": 0.3119266055045872
    },
    "fichiers": {},
-   "secondes": 29
+   "secondes": 25
   },
   "etiquettes_controle": {
    "chiffres": {
-    "controle.arbitre": 0.9201767711642038,
-    "controle.audiveris": 0.8069327440961194,
+    "controle.arbitre": 0.9222483082447176,
+    "controle.audiveris": 0.8085899737605303,
     "controle.noms": 0.7843137254901961
    },
    "fichiers": {},
-   "secondes": 73
+   "secondes": 68
   },
   "etiquettes_reglage": {
    "chiffres": {
-    "reglage.arbitre": 0.9270713303349069,
-    "reglage.audiveris": 0.8118425454410289,
+    "reglage.arbitre": 0.9246924134854849,
+    "reglage.audiveris": 0.8134780507750065,
     "reglage.noms": 0.8227848101265823
    },
    "fichiers": {
@@ -324,7 +325,7 @@
     "220a8c395510": 0.9875,
     "257f137357de": 0.6459,
     "2b0464c59fe1": 1.0,
-    "2b1d4504d9b6": 0.9522,
+    "2b1d4504d9b6": 0.6972,
     "2c3809996116": 0.9463,
     "2cebc5c90964": 1.0,
     "2e55c2748498": 0.9845,
@@ -440,25 +441,25 @@
     "fccf831418b8": 0.6077,
     "ff437eba1921": 1.0
    },
-   "secondes": 108
+   "secondes": 95
   },
   "greffe_controle": {
    "chiffres": {
     "controle.debordent": 6,
-    "controle.syllabes": 0.5956130888169723,
-    "controle.utile": 0.9576715923215026
+    "controle.syllabes": 0.5964041711614527,
+    "controle.utile": 0.9594669244579478
    },
    "fichiers": {},
-   "secondes": 63
+   "secondes": 58
   },
   "greffe_reglage": {
    "chiffres": {
     "reglage.debordent": 35,
-    "reglage.syllabes": 0.514453980680145,
-    "reglage.utile": 0.9199588023247259
+    "reglage.syllabes": 0.5143821596581319,
+    "reglage.utile": 0.9176046494519238
    },
    "fichiers": {},
-   "secondes": 103
+   "secondes": 85
   },
   "langue": {
    "chiffres": {
@@ -470,34 +471,34 @@
     "reglage.pieces": 0.9765999999999999
    },
    "fichiers": {},
-   "secondes": 194
+   "secondes": 166
   },
   "navigateur": {
    "chiffres": {
     "controle": 1.0,
     "identique": 1.0,
-    "onde": 0.000339
+    "onde": 0.000521
    },
    "fichiers": {},
-   "secondes": 238
+   "secondes": 144
   },
   "paroles_controle": {
    "chiffres": {
-    "controle.juste": 0.698,
+    "controle.juste": 0.71,
     "controle.sautees": 0,
     "controle.traits": 0.955
    },
    "fichiers": {},
-   "secondes": 58
+   "secondes": 56
   },
   "paroles_reglage": {
    "chiffres": {
-    "reglage.juste": 0.731,
+    "reglage.juste": 0.735,
     "reglage.sautees": 0,
     "reglage.traits": 0.96
    },
    "fichiers": {},
-   "secondes": 237
+   "secondes": 103
   },
   "parties": {
    "chiffres": {
@@ -511,7 +512,7 @@
     "86050406a3b5": 4,
     "b14b8841a7c8": 7
    },
-   "secondes": 88
+   "secondes": 93
   },
   "parties_rapide": {
    "chiffres": {
@@ -616,7 +617,7 @@
     "47c0553f90d5": 0.9833,
     "48b50baf0d7d": 0.9831,
     "48e3219c2069": 1.0,
-    "490f2da25f1b": 0.958,
+    "490f2da25f1b": 0.952,
     "494c933fd6b3": 1.0,
     "497e506b75c5": 1.0,
     "4ad5f2ef066e": 1.0,
@@ -787,7 +788,7 @@
     "fe028c1d3ee2": 1.0,
     "ff04b152dea3": 0.9706
    },
-   "secondes": 159
+   "secondes": 172
   },
   "prononciation": {
    "chiffres": {
@@ -799,7 +800,7 @@
     "reglage.erreurs": 0
    },
    "fichiers": {},
-   "secondes": 102
+   "secondes": 84
   },
   "tempo_pdf": {
    "chiffres": {
@@ -814,15 +815,15 @@
     "reglage.justes": 1.0
    },
    "fichiers": {},
-   "secondes": 21
+   "secondes": 19
   },
   "tests": {
    "chiffres": {
     "echecs": 0,
-    "reussis": 739
+    "reussis": 791
    },
    "fichiers": {},
-   "secondes": 180
+   "secondes": 165
   },
   "vrais_scans": {
    "chiffres": {
@@ -838,9 +839,9 @@
     "49b916e84a62": 0.978,
     "f55af849bcb8": 0.7657
    },
-   "secondes": 81
+   "secondes": 65
   }
  },
- "date": "2026-12-24 03:49",
- "revision": "7e785d0"
+ "date": "2026-12-24 18:26",
+ "revision": "e81e67f"
 }

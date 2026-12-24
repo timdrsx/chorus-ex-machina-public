@@ -15,7 +15,7 @@
     formatsCorrige: '.musicxml,.xml,.mxl',
     conseilFormats: 'Le plus fiable : le fichier MusicXML (dans MuseScore, Finale, Sibelius… : Fichier > Exporter). '
       + 'Un PDF exporté par un logiciel de musique est lu exactement.',
-    calculLocal: 'Tout se calcule dans ce navigateur : ta partition ne quitte pas ton ordinateur.',
+    calculLocal: 'Tout se calcule dans ce navigateur : ta partition ne quitte pas ton appareil.',
     // lecture d'un scan dans la page (homr en WASM, chantier 07h) : ~42 s par page sur un portable ordinaire
     secondesParPage: 45,
     // textes du site à traduire (site/textes/<langue>.json) : alerte des scans

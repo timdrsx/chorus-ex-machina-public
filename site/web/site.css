@@ -26,6 +26,22 @@
 .bandeau-site { position: fixed; left: 50%; transform: translateX(-50%); bottom: 1rem; z-index: 50; background: var(--carte);
   border: 1px solid var(--ligne); border-radius: var(--rayon); box-shadow: var(--ombre); padding: .6rem 1rem;
   display: flex; gap: .8rem; align-items: center; max-width: 92vw; }
-.prep-site { max-width: 820px; margin: 1.5rem auto; }
+.prep-site { padding: 1.4rem; }
+.prep-site h2 { font-size: 1.25rem; }
+.prep-site details { margin-top: 1rem; }
+.prep-site .prep-conseil:empty { display: none; }
 .prep-site .barre-prog { height: .6rem; background: var(--ligne); border-radius: 99px; overflow: hidden; margin: .8rem 0; }
 .prep-site .barre-prog > div { height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+@media (max-width: 720px) {
+  .texte-site { padding-top: 0; }
+  .une { padding-top: .5rem; }
+  .une h1 { font-size: 2.1rem; }
+  .grand-bouton { width: 100%; }
+  .site .barre { flex-direction: row; align-items: center; top: 0; }
+  .site .barre .logo { font-size: 1.25rem; gap: .4rem; }
+  .site .barre .logo-symbole { height: 1.3rem; }
+  .page-accueil .nav-site { display: none; }  /* le même bouton est juste dessous, en grand */
+  .nav-site .bouton { min-height: 2.2rem; padding: .2rem .7rem; font-size: .9rem; }
+  .prep-site .actions button { width: 100%; }
+  .pied-site a { padding: .3rem 0; }
+}

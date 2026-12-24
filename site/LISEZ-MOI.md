@@ -13,6 +13,7 @@ onnxruntime-web). Hébergement prévu : Cloudflare Pages (`*.pages.dev`). **Rien
 | `web/site.mjs` | module de chaque page : service worker, compteur, case « Ne pas me compter », premier chargement (`pret()`) |
 | `web/sw.js` | service worker : site hors ligne, gros fichiers recollés, listes de dossiers |
 | `web/entree-web.js` | entrée de `/chanter/` (interface complète, défaut) : pose `window.CHORUS_AVANT_MOTEUR`, qui appelle `pret()` |
+| | la carte d'installation de `pret()` va dans `#preparation` ; tant que `CHORUS_SITE.pret` n'est pas tenu, `app.js` montre `vuePreparation()` et le champ de dépôt n'existe pas |
 | `web/entree-prototype.mjs` | entrée de `/chanter/` avec `--appli prototype` : `pret()` puis le prototype `navigateur/index.mjs` |
 | `web/site.css`, `web/icone-*.png` | habillage (palette d'`appli/web/style.css`) et icônes de l'appli installable (`outils/icones.py`) |
 | `functions/compte.js`, `d1/schema.sql` | compteur (Pages Function + base D1) : des totaux par jour, rien d'autre |
@@ -21,6 +22,7 @@ onnxruntime-web). Hébergement prévu : Cloudflare Pages (`*.pages.dev`). **Rien
 | `essais/compteur_essai.mjs` | essai du compteur (~1 s) |
 | `essais/hors_ligne.mjs` | banc complet dans Chrome, en une commande |
 | `essais/lecture_fluide.mjs` | gel du moteur pendant la lecture de PDF numériques (délai des réponses ; chantier 07b, rapport interne) |
+| `essais/captures_mobile.mjs` | captures de chaque écran à la taille d'un téléphone (ou d'un ordinateur : `--largeur 1280 --hauteur 800`) ; échoue si un fichier peut être déposé avant que le site soit prêt, si un écran déborde ou si la page fait une erreur |
 | `essais/duree_chant.mjs`, `essais/etalonne_duree.mjs` | durée réelle de la génération contre la durée annoncée (WebGPU ou `--sans-webgpu`), et étalonnage des coefficients de `navigateur/site/api.js` (chantier 07b) |
 
 ## Installer (une fois)
@@ -43,6 +45,7 @@ lui-même, sans Google Fonts ni jsDelivr.
 | Essayer à la main | `node site/essais/serveur_site.mjs` puis http://127.0.0.1:8655/ |
 | Essai du compteur | `node site/essais/compteur_essai.mjs` |
 | Gel pendant la lecture (~2 min) | `node site/essais/lecture_fluide.mjs [--sans-assembler] [pdf…]` (code 0 : tout gel sous 2 s) |
+| Écrans du téléphone (~45 s, site déjà assemblé) | `node site/essais/captures_mobile.mjs --sortie <dossier> [--largeur 1280 --hauteur 800] [--sombre]` |
 | **Banc complet** (~5 à 10 min) | `node site/essais/hors_ligne.mjs --dossier site/dist-web --sortie livraisons/07-beta/hors_ligne_web.json` (interface complète par défaut : un PDF du réglage lu, gravé et chanté en ligne puis hors ligne) |
 | Banc complet du prototype | `node site/essais/hors_ligne.mjs --appli prototype --captures livraisons/07c/captures --sortie livraisons/07c/hors_ligne.json` (un MusicXML chanté) |
 | Durée de la génération | `node site/essais/duree_chant.mjs [--sans-webgpu] <partition…>` puis `node site/essais/etalonne_duree.mjs livraisons/07b/duree_*.json` |

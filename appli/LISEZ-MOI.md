@@ -47,11 +47,11 @@ un PC x64. Options : `--port N`, `--sans-navigateur`,
      au milieu d'une page) est coupée aux titres de pièce trouvés en tête de système (`moteur/parties.py`) ; chaque
      partie devient un projet à part, rangé sous la partition entière, avec ses pupitres, ses réglages et ses pistes.
      Le découpage se change à la main dans la partition entière (nom et première mesure de chaque partie) ;
-   - **correction côte à côte** : l'original à gauche, la partition lue à droite, à la même mise en page et défilement lié.
+   - **corriger la lecture** (onglet), côte à côte : l'original à gauche, la partition lue à droite, à la même mise en page et défilement lié.
      Clic sur une note → palette : hauteur, altération, durée, point, note ↔ silence, ajout, suppression, liaison,
      point d'orgue, paroles, chiffrage, armure ; annulation. Raccourcis de MuseScore (↑ ↓, Ctrl+↑ ↓, 2 à 7, `.`, 0,
      Suppr, N, +, L, Ctrl+Z, ← →, Espace pour écouter d'ici). Une version corrigée envoyée sert de point de départ à
-     l'édition. **Éditeur de notes** (bouton « ⤢ Éditeur de notes », ouvert par défaut, retenu dans le navigateur ; « ⤡ Quitter l'éditeur » pour revenir à la page) : l'éditeur
+     l'édition. **Éditeur de notes** (bouton « ⤢ Éditeur de notes », ouvert par défaut sauf sur un écran de téléphone, retenu dans le navigateur ; « ⤡ Quitter l'éditeur » pour revenir à la page) : l'éditeur
      occupe la fenêtre, barre d'outils, mesure en grand, partition et palette tiennent sans défilement de la page, la
      palette passe à droite au-delà de 1100 px de large. **Vue « Relecture »** (défaut, bouton de la barre) : dès
      qu'une mesure est choisie (D, « Suivante », clic), seuls la mesure du scan et la même mesure lue, sans les voisines,

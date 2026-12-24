@@ -64,6 +64,8 @@ const etat = { id: null, P: null, etape: 1 };
 const SITE = window.CHORUS_SITE || null;
 const FORMATS = SITE?.formats || '.pdf,.mscz,.mscx,.musicxml,.xml,.mxl,.png,.jpg,.jpeg,.tif,.tiff';
 const FORMATS_CORRIGE = SITE?.formatsCorrige || '.musicxml,.xml,.mxl,.mscz';
+// téléphone : l'éditeur ne s'ouvre pas de lui-même en plein écran, les réglages secondaires sont repliés
+const petitEcran = () => matchMedia('(max-width: 720px)').matches;
 const mo = n => `${(n / 1e6).toLocaleString('fr', { maximumFractionDigits: n < 1e7 ? 1 : 0 })} Mo`;
 
 // --- navigation ---------------------------------------------------------------------
@@ -78,29 +80,54 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('DOMContentLoaded', route);
 
+// --- site : premier chargement et démarrage du moteur ---------------------------------
+// Rien ne peut être déposé ni ouvert avant que le moteur de la page soit prêt : le champ de dépôt n'existe pas encore.
+// #preparation reçoit la carte d'installation de site/web/site.mjs (pret()) ; le même élément est remis à chaque vue.
+const PREPARATION = $('#preparation');
+let sitePret = !SITE, sitePanne = null;
+// sans service worker (navigation privée de certains navigateurs), api.js s'arrête avant de poser « pret »
+if (SITE) (SITE.pret || Promise.reject(new Error('Ce navigateur ne permet pas au site de fonctionner. Ouvre-le dans Chrome ou Edge, hors navigation privée.')))
+  .then(() => { sitePret = true; }, e => { sitePanne = e; }).then(() => route());
+
+function vuePreparation() {
+  document.body.classList.add('en-preparation');
+  vue().innerHTML = `${enTeteAccueil()}<div id="place-preparation"></div>${sitePanne
+    ? `<div class="carte" role="alert"><h2>Le site n'a pas pu démarrer</h2>${blocErreur(sitePanne.message)}<div class="actions"><button class="principal" id="recharge">Réessayer</button></div></div>`
+    : `<div class="depot attente" role="status"><div class="spinner"></div><div class="grand">Le site se prépare…</div>
+      <div class="doux">Encore quelques secondes, et tu pourras ${etat.id ? 'retrouver ta partition' : 'choisir ta partition'}.</div></div>`}`;
+  if (!sitePanne) $('#place-preparation').replaceWith(PREPARATION);
+  else $('#recharge').onclick = () => location.reload();
+}
+
 function va(etape, id = etat.id) { location.hash = `#/p/${id}/${etape}`; }
 
 function majNav() {
   const nav = $('#etapes');
-  nav.hidden = !etat.id;
+  nav.hidden = !etat.id || !sitePret;
   $$('a', nav).forEach(a => {
-    a.classList.toggle('actif', +a.dataset.etape === etat.etape);
+    const n = +a.dataset.etape;
+    a.classList.toggle('actif', n === etat.etape);
+    a.classList.toggle('faite', n < etat.etape);
+    if (n === etat.etape) a.setAttribute('aria-current', 'step'); else a.removeAttribute('aria-current');
     a.href = +a.dataset.etape === 1 ? '#/' : `#/p/${etat.id}/${a.dataset.etape}`;
   });
 }
 
 let sondage = null;
+let vueMontree = null;  // partition et étape affichées : on repart du haut de la page quand elles changent
 function arreteTout() { arreteLecture(); clearTimeout(sondage); sondage = null; }
 
 async function route() {
   arreteTout();
-  document.body.classList.remove('atelier-ouvert');
+  document.body.classList.remove('atelier-ouvert', 'en-preparation');
+  if (vueMontree !== location.hash) { vueMontree = location.hash; scrollTo(0, 0); }
   // identifiant de projet : lettres accentuées comprises (« …-Église »), parfois encodées par le navigateur
   const m = location.hash.match(/^#\/p\/([^/]+)\/(\d)/);
-  if (!m) { etat.id = null; etat.etape = 1; majNav(); return vueAccueil(); }
+  if (!m) { etat.id = null; etat.etape = 1; majNav(); return sitePret ? vueAccueil() : vuePreparation(); }
   try { etat.id = decodeURIComponent(m[1]); } catch { etat.id = m[1]; }
   etat.etape = +m[2];
   majNav();
+  if (!sitePret) return vuePreparation();
   const enLecture = etat.P?.id === etat.id && etat.P?.statut === 'lecture';
   try { etat.P = await api.get(`/api/projets/${etat.id}`); }
   catch (e) {
@@ -116,20 +143,23 @@ async function route() {
 
 // --- étape 1 : dépôt ------------------------------------------------------------------
 
+const enTeteAccueil = () => `
+    <h1 class="titre-accueil">Pistes de répétition chantées</h1>
+    <p class="doux">Donne la partition de ton chœur : chaque pupitre est chanté par une voix de synthèse, avec les paroles.</p>`;
+
 async function vueAccueil() {
-  vue().innerHTML = `
-    <h1>Pistes de répétition chantées</h1>
-    <p class="doux">Dépose une partition chorale : Chorus ex machina en lit les notes, les rythmes et les paroles, sépare les pupitres
-    et leurs divisions, puis fait chanter chaque ligne par une voix de synthèse.</p>
+  const tactile = matchMedia('(pointer: coarse)').matches;
+  vue().innerHTML = `${enTeteAccueil()}
     <label class="depot" id="depot">
       <input type="file" id="fichier" accept="${FORMATS}" hidden>
-      <div class="grand">Dépose ta partition ici</div>
-      <div class="doux">ou clique pour choisir un fichier</div>
+      <svg class="depot-icone" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M28 5H13a4 4 0 0 0-4 4v30a4 4 0 0 0 4 4h22a4 4 0 0 0 4-4V16z"/><path d="M28 5v11h11"/><path d="M21 34V23l9-2v11"/><ellipse cx="18.5" cy="34" rx="2.6" ry="2" fill="currentColor"/><ellipse cx="27.5" cy="32" rx="2.6" ry="2" fill="currentColor"/></svg>
+      <div class="grand">${tactile ? 'Ta partition' : 'Dépose ta partition ici'}</div>
+      <span class="bouton principal depot-bouton">Choisir un fichier</span>
       <p class="petit doux">${esc(SITE?.conseilFormats || 'Le plus fiable : le fichier MuseScore (.mscz) ou MusicXML. Un PDF exporté par un logiciel de musique est lu exactement ; un scan ou une photo passe par la reconnaissance optique.')}</p>
       ${SITE ? `<p class="petit doux">${esc(SITE.calculLocal)}</p>` : ''}
     </label>
     <div class="actions"><label class="bouton mini" title="Un projet enregistré (fichier .chorus) : partition, corrections et réglages, sans les pistes">Ouvrir un projet enregistré<input type="file" id="ouvrir" accept=".chorus,.zip" hidden></label><span class="petit doux" id="place"></span></div>
-    <div class="carte" style="margin-top:1.2rem"><h2>Partitions récentes</h2><div class="liste-projets" id="liste"><div class="spinner"></div></div></div>`;
+    <div class="carte" id="recentes" style="margin-top:1.2rem"><h2>Partitions récentes</h2><div class="liste-projets" id="liste"><div class="spinner"></div></div></div>`;
   const depot = $('#depot'), input = $('#fichier');
   input.onchange = () => input.files[0] && envoie(input.files[0]);
   depot.ondragover = e => { e.preventDefault(); depot.classList.add('survol'); };
@@ -142,6 +172,7 @@ async function vueAccueil() {
   let liste;
   try { liste = await api.get('/api/projets'); } catch (e) { if (boite.isConnected) boite.innerHTML = blocErreur(e.message); return; }
   if (!boite.isConnected) return;
+  $('#recentes').hidden = !liste.length;
   // les parties (Kyrie, Gloria… d'une messe) viennent juste sous leur partition, dans l'ordre
   const ids = new Set(liste.map(p => p.id));
   const enfants = {};
@@ -150,8 +181,7 @@ async function vueAccueil() {
   const ordre = liste.filter(p => !p.parent || !ids.has(p.parent)).flatMap(p => [p, ...(enfants[p.id] || [])]);
   boite.innerHTML = ordre.length ? ordre.map(p => `
     <a href="#/p/${p.id}/${p.statut === 'pret' ? 2 : 1}" class="${p.parent && ids.has(p.parent) ? 'partie' : ''}"><span>${esc(p.titre)} ${p.parent ? '' : `<span class="petit doux">${esc(p.fichier)}</span>`}</span>
-    <span class="petit doux">${p.parent ? '' : esc(p.cree)} ${p.statut === 'erreur' ? '<span class="pastille attention">illisible</span>' : ''}</span></a>`).join('')
-    : '<p class="doux">Aucune pour l\'instant.</p>';
+    <span class="petit doux">${p.parent ? '' : esc(p.cree)} ${p.statut === 'erreur' ? '<span class="pastille attention">illisible</span>' : ''}</span></a>`).join('') : '';
 }
 
 async function envoie(f, adresse = '/api/projets') {
@@ -212,7 +242,7 @@ function vueLecture() {
       <div class="actions"><a class="bouton" href="#/">Déposer un autre fichier</a></div></div>`;
     return;
   }
-  const scan = P.ext === '.pdf' || ['.png', '.jpg', '.jpeg', '.tif', '.tiff'].includes(P.ext);
+  const scan = SCAN(P) && !/numérique/.test(P.progres || '');
   const t = P.lecture_depuis || 0;
   // site : lecture d'un scan dans la page, page par page : temps restant estimé
   const pg = SITE && (P.progres || '').match(/page (\d+) sur (\d+)/);
@@ -267,10 +297,10 @@ async function vueVerif() {
       <div class="actions"><button id="appliquer" disabled>Appliquer les changements</button><span class="doux petit" id="struct-msg"></span></div>
     </div>
     <div class="carte">
-      <div class="onglets"><button data-o="correction">Correction : original et lecture côte à côte</button><button data-o="lignes">Pistes séparées</button></div>
+      <div class="onglets"><button data-o="correction">Corriger la lecture</button><button data-o="lignes">Écouter chaque voix</button></div>
       <div id="onglet"></div>
     </div>
-    <div class="actions"><span class="espace"></span><button class="principal" id="vers3">Réglages des voix →</button></div>`;
+    <div class="actions suite"><span class="espace"></span><button class="principal" id="vers3">Réglages des voix →</button></div>`;
 
   $('#titre').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/reglages`, { titre: e.target.value }); toast('Titre enregistré'); };
   if ($('#enchainer')) $('#enchainer').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/enchainer`, e.target.value === 'passage' ? { forme: 'passage' } : { n: +e.target.value }); route(); };
@@ -286,7 +316,9 @@ async function vueVerif() {
   let enCours = null;
   const ouvre = o => { ong.forEach(x => x.classList.toggle('actif', x.dataset.o === o)); document.body.classList.remove('atelier-ouvert'); if (o === 'correction') enCours = vueCorrection(); else vueLignes(); };
   ong.forEach(b => b.onclick = async () => { if (b.dataset.o === 'lignes') await relireSiBesoin(); ouvre(b.dataset.o); });
-  ouvre(SCAN(P) || P.edition ? 'correction' : 'lignes');
+  // sur un téléphone, un PDF lu exactement s'ouvre sur l'écoute ; l'éditeur reste à un geste (et s'ouvre pour un scan)
+  const optique = /optique/i.test(P.source || '');
+  ouvre((petitEcran() ? optique : SCAN(P)) || P.edition ? 'correction' : 'lignes');
   rappelScan(P).then(() => {
     const editeur = async doutes => {
       ong.forEach(x => x.classList.toggle('actif', x.dataset.o === 'correction'));
@@ -364,24 +396,25 @@ function dessineStructure(P) {
           <label class="case"><input type="checkbox" class="s-chante" ${s.chante ? 'checked' : ''}><b>${esc(p.nom)}</b></label>
           <span class="petit doux">${p.notes} notes · ${p.paroles ? `${p.paroles} syllabes` : 'sans paroles'}</span>
           <span class="espace"></span>
-          <label class="petit">Pupitres sur cette portée
+          ${s.chante ? `<label class="petit">Pupitres sur cette portée
             <select class="s-npup"><option value="1" ${s.pupitres.length === 1 ? 'selected' : ''}>1</option><option value="2" ${s.pupitres.length === 2 ? 'selected' : ''}>2 (partition serrée)</option></select></label>
           <label class="petit">Paroles
             <select class="s-paroles"><option value="">les siennes</option>
-            ${P.portees.map((q, j) => j === s.index ? '' : `<option value="${j}" ${s.paroles_de === j ? 'selected' : ''}>celles de « ${esc(q.nom)} » quand elle n'en a pas</option>`).join('')}</select></label>
+            ${P.portees.map((q, j) => j === s.index ? '' : `<option value="${j}" ${s.paroles_de === j ? 'selected' : ''}>celles de « ${esc(q.nom)} » quand elle n'en a pas</option>`).join('')}</select></label>` : '<span class="petit doux">non chantée</span>'}
         </div>
         ${s.chante ? `<div class="ps-pupitres">${s.pupitres.map((pu, k) => `
           <div class="ps-pupitre" data-k="${k}">
             <div class="ligne-champs"><label class="champ"><span>${s.pupitres.length === 2 ? (k === 0 ? 'Pupitre du haut' : 'Pupitre du bas') : 'Pupitre'}</span><input type="text" class="s-nom" value="${esc(pu.nom)}" size="12"></label>
             <label class="champ"><span>Divisions</span><select class="s-div">${[1, 2, 3, 4].map(n => `<option ${n === pu.divisions ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
             ${dm[k] > 1 ? `<span class="petit doux">jusqu'à ${dm[k]} notes ensemble</span>` : ''}</div>
-            <div class="ligne-champs">${pu.lignes.map((l, j) => `<input type="text" class="s-ligne" data-j="${j}" value="${esc(l)}">`).join('')}</div>
+            <div class="ligne-champs" ${pu.lignes.length === 1 && pu.lignes[0] === pu.nom ? 'hidden' : ''}>${pu.lignes.map((l, j) => `<input type="text" class="s-ligne" data-j="${j}" value="${esc(l)}">`).join('')}</div>
           </div>`).join('')}</div>` : ''}
       </div>`;
     }).join('');
     $$('.portee-struct', el).forEach(box => {
       const s = st[+box.dataset.i];
       $('.s-chante', box).onchange = e => { s.chante = e.target.checked; rend(); sale(); };
+      if (!s.chante) return;
       $('.s-paroles', box).onchange = e => { s.paroles_de = e.target.value === '' ? null : +e.target.value; sale(); };
       $('.s-npup', box).onchange = e => {
         s.pupitres = +e.target.value === 2
@@ -580,7 +613,7 @@ const ed = { index: null, infos: {}, sel: null, mesure: null, modifie: false, li
 async function vueCorrection() {
   const P = etat.P;
   const pages = SCAN(P) ? (P.nb_pages || 0) : 0;
-  const plein = preference('atelier', '1') === '1';
+  const plein = preference('atelier', petitEcran() ? '0' : '1') === '1';
   // projet lu d'un scan (site) : l'éditeur plein écran couvre le rappel de la page, il porte donc le sien
   const TR = SITE && SCAN(P) && /optique/i.test(P.source || '') ? await textesScans().catch(() => null) : null;
   $('#onglet').innerHTML = `
@@ -2121,6 +2154,7 @@ function vueReglages() {
   const noms = Object.keys(P.lignes);
   const opt = (obj, v) => Object.entries(obj).map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(t)}</option>`).join('');
   const lent = (r.vitesses || [1]).find(v => v !== 1);
+  const pli = petitEcran() ? '' : 'open';
   vue().innerHTML = `
     <h1>Réglages — ${esc(P.titre)}</h1>
     <div class="carte">
@@ -2129,12 +2163,12 @@ function vueReglages() {
       (par exemple sopranos notées en clé de sol 8) ou pour rester dans la tessiture de la voix.</p>
       <div class="ligne-champs petit" style="margin-bottom:.5rem">Extrait à écouter : mesures
         <input type="number" id="ap-m1" value="1" min="1" max="${P.mesures}"> à <input type="number" id="ap-m2" value="${Math.min(8, P.mesures)}" min="1" max="${P.mesures}"></div>
-      <table><thead><tr><th>Piste</th><th>Tessiture chantée</th><th>Voix</th><th>Timbre</th><th>Octave</th><th>Clair / sombre</th><th>Volume</th><th></th></tr></thead>
+      <table class="table-voix"><thead><tr><th>Piste</th><th>Tessiture chantée</th><th>Voix</th><th>Timbre</th><th>Octave</th><th>Clair / sombre</th><th>Volume</th><th></th></tr></thead>
       <tbody id="voix"></tbody></table>
     </div>
     <div class="grille">
-      <div class="carte">
-        <h2>Prononciation</h2>
+      <details class="carte pli" ${pli}>
+        <summary><h2>Prononciation</h2></summary>
         <div class="champ"><span>Langues des paroles</span><div>${Object.entries(LANGUES).map(([k, t]) => `<label class="case"><input type="checkbox" class="r-langue" value="${k}" ${r.langues.includes(k) ? 'checked' : ''}>${t}</label>`).join('')}</div>
           <span class="petit">Plusieurs langues : chaque phrase est attribuée automatiquement.</span></div>
         <div class="ligne-champs">
@@ -2146,9 +2180,9 @@ function vueReglages() {
         </div>
         <button id="voir-pron">Voir la transcription mot par mot</button>
         <div id="pron"></div>
-      </div>
-      <div class="carte">
-        <h2>Tempo</h2>
+      </details>
+      <details class="carte pli" ${pli}>
+        <summary><h2>Tempo</h2></summary>
         ${r.tempo_lu ? '<p class="doux petit">Tempos lus dans la partition (ceux que joue le logiciel d\'édition).</p>' : '<p class="alerte petit">Aucun tempo lu dans la partition : vérifie celui-ci.</p>'}
         <table><thead><tr><th>Mesure</th><th>Pulsation</th><th>Progressif</th><th></th></tr></thead><tbody id="tempos"></tbody></table>
         <p class="doux petit">Progressif : la pulsation glisse jusqu'au changement suivant (ritardando, accelerando), vers la valeur indiquée ou, à défaut, vers celle du changement suivant.</p>
@@ -2159,16 +2193,16 @@ function vueReglages() {
         ${P.points_orgue ? `<h3>Points d'orgue</h3><div class="ligne-champs">
           <label class="champ"><span>Allongement</span><span><input type="number" id="r-po" value="${r.points_orgue}" min="1" max="4" step="0.1"> ×</span></label>
           <label class="champ"><span>Respiration après</span><span><input type="number" id="r-pause" value="${r.pause_po}" min="0" max="2" step="0.05"> s</span></label></div>` : ''}
-      </div>
-      <div class="carte">
-        <h2>Chant</h2>
+      </details>
+      <details class="carte pli" ${pli}>
+        <summary><h2>Chant</h2></summary>
         <label class="champ"><span>Qualité du rendu</span><select id="r-qualite">${opt({ 4: 'Rapide (brouillon)', 20: 'Standard', 40: 'Maximale (plus lent)' }, String(r.qualite))}</select></label>
         <label class="champ"><span>Vibrato sur les notes longues</span><input type="range" id="r-vibrato" min="0" max="2" step="0.1" value="${r.vibrato}"></label>
         <label class="case"><input type="checkbox" id="r-resp" ${r.respirations ? 'checked' : ''}>Respirations audibles avant les phrases</label>
         ${noms.length > 1 ? `<label class="champ"><span>Voix chantées</span><select id="r-seulement"><option value="">Toutes les lignes</option>${noms.map(n => `<option value="${esc(n)}" ${n === r.seulement ? 'selected' : ''}>Seulement « ${esc(n)} » (les autres au piano)</option>`).join('')}</select></label>` : ''}
-      </div>
-      <div class="carte">
-        <h2>Mixage</h2>
+      </details>
+      <details class="carte pli" ${pli}>
+        <summary><h2>Mixage</h2></summary>
         <div class="ligne-champs">
           <label class="champ"><span>Métronome</span><select id="r-metro">${opt({ decompte: 'Décompte au début', continu: 'Pendant toute la pièce', aucun: 'Aucun' }, r.metronome)}</select></label>
           <label class="champ"><span>Temps de décompte</span><input type="number" id="r-decompte" value="${r.decompte ?? ''}" placeholder="1 mesure" min="1" max="16"></label>
@@ -2181,10 +2215,10 @@ function vueReglages() {
         </div>
         <div class="champ"><span>Fichiers à produire</span><div>
           ${[['avec_choeur', 'Ta ligne + le chœur'], ['seule', 'Ta ligne seule'], ['tutti', 'Tout le chœur']].map(([k, t]) => `<label class="case"><input type="checkbox" class="r-sortie" value="${k}" ${r.sorties.includes(k) ? 'checked' : ''}>${t}</label>`).join('')}</div></div>
-      </div>
+      </details>
     </div>
     ${window.CHORUS_SITE?.estimeGeneration ? '<div id="seule-voix" class="alerte" role="status" hidden></div>' : ''}
-    <div class="actions"><button data-va="2">← Vérification</button><span class="espace"></span>
+    <div class="actions suite"><button data-va="2">← Vérification</button><span class="espace"></span>
       <span class="doux petit" id="pistes-chantees"></span>
       <button class="principal" id="lancer">Générer les pistes →</button></div>
     ${window.CHORUS_SITE?.estimeGeneration ? '<p class="doux petit" id="estimation" role="status" style="text-align:right"></p>' : ''}`;
@@ -2200,13 +2234,13 @@ function vueReglages() {
       const hors = lo < c[0] - 2 || hi > c[1] + 2;
       return `<tr data-n="${esc(n)}">
         <td class="colonne-nom">${esc(n)}</td>
-        <td class="${hors ? 'hors' : ''}" title="${hors ? 'En dehors de la tessiture confortable de cette voix' : ''}">${nomNote(lo)} – ${nomNote(hi)}</td>
-        <td><select class="v-banque">${Object.entries(B).map(([k, x]) => `<option value="${k}" ${k === v.banque ? 'selected' : ''}>${esc(x.nom.replace(/ v\d+$/, ''))}</option>`).join('')}</select></td>
-        <td><select class="v-style">${(b ? b.styles : []).map(s => `<option ${s === v.style ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></td>
-        <td><select class="v-oct">${[-2, -1, 0, 1, 2].map(k => `<option value="${12 * k}" ${12 * k === v.transpose ? 'selected' : ''}>${k > 0 ? '+' + k : k}</option>`).join('')}</select></td>
-        <td><input type="range" class="v-gender" min="-0.6" max="0.6" step="0.1" value="${v.gender}" title="Timbre plus sombre ← → plus clair"></td>
-        <td><input type="number" class="v-vol" value="${v.volume}" min="-12" max="12" step="1" style="width:4.2rem"> dB</td>
-        <td><button class="mini v-ecoute">▶ Extrait</button></td></tr>`;
+        <td data-l="Tessiture" class="${hors ? 'hors' : ''}" title="${hors ? 'En dehors de la tessiture confortable de cette voix' : ''}">${nomNote(lo)} – ${nomNote(hi)}</td>
+        <td data-l="Voix"><select class="v-banque" aria-label="Voix">${Object.entries(B).map(([k, x]) => `<option value="${k}" ${k === v.banque ? 'selected' : ''}>${esc(x.nom.replace(/ v\d+$/, ''))}</option>`).join('')}</select></td>
+        <td data-l="Timbre"><select class="v-style" aria-label="Timbre">${(b ? b.styles : []).map(s => `<option ${s === v.style ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></td>
+        <td data-l="Octave"><select class="v-oct" aria-label="Octave">${[-2, -1, 0, 1, 2].map(k => `<option value="${12 * k}" ${12 * k === v.transpose ? 'selected' : ''}>${k > 0 ? '+' + k : k}</option>`).join('')}</select></td>
+        <td data-l="Sombre / clair"><input type="range" class="v-gender" aria-label="Timbre plus sombre ou plus clair" min="-0.6" max="0.6" step="0.1" value="${v.gender}" title="Timbre plus sombre ← → plus clair"></td>
+        <td data-l="Volume"><input type="number" class="v-vol" aria-label="Volume en décibels" value="${v.volume}" min="-12" max="12" step="1" style="width:4.2rem"> dB</td>
+        <td class="cv-ecoute"><button class="mini v-ecoute">▶ Extrait</button></td></tr>`;
     }).join('');
     $$('tr', corps).forEach(tr => {
       const n = tr.dataset.n, v = r.voix[n];

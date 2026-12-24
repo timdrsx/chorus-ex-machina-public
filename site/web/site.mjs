@@ -177,13 +177,20 @@ export async function pret(hote = document.querySelector('main'), { auto = new U
 
   const carte = document.createElement('section');
   carte.className = 'carte prep-site';
-  carte.innerHTML = '<h2></h2><p class="prep-texte"></p><p class="doux petit prep-place"></p>'
-    + '<div class="barre-prog"><div></div></div><p class="prep-etat doux"></p><div class="actions"><button class="principal"></button></div>';
-  carte.querySelector('h2').textContent = J.prep_titre;
-  carte.querySelector('.prep-texte').textContent = remplit(J.prep_texte, { taille: t(total) })
-    + (octets < total ? ' ' + remplit(J.prep_reste, { reste: t(octets), taille: t(total) }) : '');
+  carte.innerHTML = '<h2></h2><p class="prep-texte"></p><p class="prep-conseil doux petit"></p>'
+    + '<div class="barre-prog" role="progressbar" aria-valuemin="0" aria-valuemax="100" hidden><div></div></div>'
+    + '<p class="prep-etat doux" role="status" hidden></p><div class="actions"><button class="principal"></button></div>'
+    + '<details class="doux petit"><summary></summary><p class="prep-place"></p></details>';
+  // une partie déjà là (installation interrompue, ou nouvelle version du site) : on le dit au lieu de tout réannoncer ;
+  // la page elle-même en charge déjà un peu (graveur de partition), d'où les 90 %
+  const entame = octets < 0.9 * (await manifeste()).taille_lourds;
+  carte.querySelector('h2').textContent = entame ? J.prep_titre_reste : J.prep_titre;
+  carte.querySelector('.prep-texte').textContent = remplit(entame ? J.prep_reste : J.prep_texte, { reste: t(octets), taille: t(total) });
+  const mobile = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
+  carte.querySelector('.prep-conseil').textContent = mobile ? J.prep_mobile : '';
+  carte.querySelector('summary').textContent = J.prep_details;
   const bouton = carte.querySelector('button');
-  bouton.textContent = remplit(J.prep_bouton, { reste: t(octets) });
+  bouton.textContent = remplit(entame ? J.prep_bouton_reste : J.prep_bouton, { reste: t(octets) });
   const etat = carte.querySelector('.prep-etat');
   const barre = carte.querySelector('.barre-prog > div');
   hote.prepend(carte);
@@ -192,6 +199,10 @@ export async function pret(hote = document.querySelector('main'), { auto = new U
 
   if (!auto) await new Promise((ok) => { bouton.onclick = ok; });
   bouton.disabled = true;
+  bouton.parentElement.hidden = true;
+  carte.querySelector('h2').textContent = J.prep_titre_encours;
+  carte.querySelector('.prep-texte').textContent = J.prep_attends;
+  etat.hidden = barre.parentElement.hidden = false;
   // stockage persistant : demandé au moment où la personne choisit de télécharger
   const persiste = await navigator.storage?.persist?.().catch(() => false);
   carte.querySelector('.prep-place').textContent += ' ' + (persiste ? J.prep_persiste_oui : J.prep_persiste_non);
@@ -202,15 +213,17 @@ export async function pret(hote = document.querySelector('main'), { auto = new U
     fait += n;
     const pc = Math.min(100, Math.floor((100 * fait) / Math.max(1, aFaire)));
     barre.style.width = pc + '%';
+    barre.parentElement.setAttribute('aria-valuenow', pc);
     etat.textContent = remplit(J.prep_encours, { fait: t(fait), reste: t(aFaire), pc });
   };
+  avance(0);
   for (let essai = 0; ; essai++) {
     try {
       await telecharge(manquants, avance);
       ({ manquants } = await reste());
       if (!manquants.length) break;
     } catch (e) {
-      if (essai >= 30) { etat.textContent = remplit(J.prep_erreur, { erreur: e.message ?? e }); throw e; }
+      if (essai >= 30) { carte.remove(); throw new Error(remplit(J.prep_erreur, { erreur: e.message ?? e })); }
       const s = Math.min(30, 2 ** Math.min(essai, 5));
       etat.textContent = remplit(J.prep_coupe, { s });
       await new Promise((ok) => setTimeout(ok, s * 1000));

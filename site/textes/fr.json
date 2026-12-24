@@ -19,7 +19,7 @@
     "mentions-legales": "Mentions légales",
     "vie-privee": "Vie privée",
     "contact": "Contact",
-    "pied": "Tout le calcul se fait dans votre navigateur. Vos partitions ne quittent pas votre ordinateur."
+    "pied": "Tout le calcul se fait dans votre navigateur. Vos partitions ne quittent pas votre appareil."
   },
   "js": {
     "maj_dispo": "Une nouvelle version du site est prête.",
@@ -27,19 +27,25 @@
     "hors_ligne": "Hors ligne : le site fonctionne avec les fichiers déjà téléchargés.",
     "non_pris_en_charge": "Ce navigateur n'est pas garanti : le site est fait pour Chrome ou Edge sur ordinateur. Vous pouvez essayer quand même.",
     "sans_sw": "Ce navigateur ne permet pas de garder le site hors ligne (service worker indisponible, ou navigation privée).",
-    "prep_titre": "Premier chargement",
-    "prep_texte": "Pour chanter dans votre navigateur, le site télécharge une seule fois Python, le moteur et les voix : {taille} en tout. Ils restent ensuite sur cet ordinateur, et le site marche même sans connexion.",
-    "prep_reste": "Il reste {reste} à télécharger (sur {taille}).",
-    "prep_bouton": "Télécharger ({reste})",
-    "prep_encours": "Téléchargement : {fait} sur {reste} ({pc} %)",
+    "prep_titre": "Une seule installation, puis c'est prêt",
+    "prep_texte": "La première fois, ce navigateur doit recevoir les voix et le lecteur de partitions : {reste}. Ensuite, le site s'ouvre en quelques secondes, même sans connexion.",
+    "prep_reste": "Il reste {reste} à télécharger (sur {taille}) : ce qui est déjà là est gardé.",
+    "prep_bouton": "Installer ({reste})",
+    "prep_encours": "{fait} sur {reste} ({pc} %)",
     "prep_coupe": "Connexion coupée : nouvel essai dans {s} s. Ce qui est déjà téléchargé est gardé.",
     "prep_fini": "Tout est téléchargé.",
-    "prep_place": "Place libre dans le navigateur : {libre}. Il en faut environ {taille}.",
+    "prep_place": "Ils restent dans ce navigateur et rien n'est installé ailleurs. Place libre : {libre} ; il en faut environ {taille}.",
     "prep_persiste_oui": "Le navigateur gardera ces fichiers (stockage persistant accordé).",
-    "prep_persiste_non": "Le navigateur pourra effacer ces fichiers s'il manque de place : installer le site (icône dans la barre d'adresse) aide à les garder.",
+    "prep_persiste_non": "Le navigateur pourra les effacer s'il manque de place : ajouter le site à l'écran d'accueil (ou l'installer depuis la barre d'adresse) aide à les garder.",
     "prep_erreur": "Le téléchargement a échoué : {erreur}",
     "compte_coche": "Ne pas me compter (ce choix est gardé dans ce navigateur).",
-    "compte_gpc": "Votre navigateur demande à ne pas être suivi (Global Privacy Control) : vous n'êtes pas compté."
+    "compte_gpc": "Votre navigateur demande à ne pas être suivi (Global Privacy Control) : vous n'êtes pas compté.",
+    "prep_titre_reste": "Installation à compléter",
+    "prep_bouton_reste": "Continuer ({reste})",
+    "prep_titre_encours": "Installation en cours",
+    "prep_attends": "Garde cette page ouverte. Tu pourras choisir ta partition dès que c'est fini.",
+    "prep_mobile": "Sur un téléphone, installe de préférence en Wi-Fi. Le chant y est plus lent que sur un ordinateur, et la mémoire de certains téléphones ne suffit pas.",
+    "prep_details": "Où vont ces fichiers ?"
   },
   "octets": {
     "o": "o",

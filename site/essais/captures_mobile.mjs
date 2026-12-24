@@ -1,0 +1,110 @@
+// Captures de l'interface du site à la taille d'un téléphone (et d'un ordinateur), écran par écran (~1 min 30) :
+//   node site/essais/captures_mobile.mjs [--dossier site/dist] [--sortie <dossier>] [--pdf <partition.pdf>] [--port 8658]
+//                                        [--largeur 390] [--hauteur 844] [--sombre]
+// Le site doit être assemblé (site/assemble.mjs). Aucun chant : dépôt, lecture, vérification, réglages, pistes vides.
+// Contrôles : tant que le site n'est pas prêt, aucun champ de dépôt n'existe ; aucun écran ne déborde en largeur ;
+// aucune erreur dans la page. Code de sortie : 0 tout juste, 1 un contrôle manqué.
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { createRequire } from 'node:module';
+import { demarre } from './serveur_site.mjs';
+
+const puppeteer = createRequire(path.resolve('navigateur/package.json'))('puppeteer-core');
+const arg = (nom, d = null) => (process.argv.includes(nom) ? process.argv[process.argv.indexOf(nom) + 1] : d);
+const DOSSIER = arg('--dossier', 'site/dist');
+const SORTIE = path.resolve(arg('--sortie', 'site/captures'));
+const PDF = path.resolve(arg('--pdf', 'base/un chant en espagnol/un chant en espagnol.pdf'));
+const width = Number(arg('--largeur', 390));
+const height = Number(arg('--hauteur', 844));
+const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
+fs.mkdirSync(SORTIE, { recursive: true });
+const profil = fs.mkdtempSync(path.join(os.tmpdir(), 'chrome-04-captures-'));
+const serveur = await demarre({ dossier: DOSSIER, port: Number(arg('--port', 8658)), base: path.join(profil, 'compteur.sqlite') });
+const navigateur = await puppeteer.launch({ executablePath: CHROME, headless: 'new', userDataDir: profil, protocolTimeout: 600_000,
+  args: ['--no-first-run', '--no-default-browser-check', '--enable-unsafe-webgpu'] });
+const manques = [];
+const t0 = Date.now();
+const dit = (s) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(3)} s] ${s}`);
+const manque = (s) => { manques.push(s); dit('MANQUÉ : ' + s); };
+try {
+  const page = await navigateur.newPage();
+  const mobile = width < 768;
+  await page.setViewport({ width, height, deviceScaleFactor: mobile ? 2 : 1, isMobile: mobile, hasTouch: mobile });
+  if (mobile) await page.setUserAgent('Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36',
+    { platform: 'Android', platformVersion: '14', architecture: '', model: 'Pixel 8', mobile: true });
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: process.argv.includes('--sombre') ? 'dark' : 'light' }]);
+  page.on('pageerror', (e) => manque('erreur dans la page : ' + e.message));
+  let k = 0;
+  const capture = async (nom, fullPage = false) => {
+    const f = `${String(++k).padStart(2, '0')}-${nom}.png`;
+    await page.screenshot({ path: path.join(SORTIE, f), fullPage });
+    const large = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+    if (large > 0) manque(`${nom} déborde de ${large} px en largeur`);
+    // un élément plus large que sa carte, même quand la page, elle, ne défile pas
+    const sortis = await page.evaluate(() => [...document.querySelectorAll('.carte select, .carte input, .carte button')].filter((e) => {
+      const r = e.getBoundingClientRect(), c = e.closest('.carte').getBoundingClientRect();
+      return r.width && r.right > c.right + 1 && !e.closest('table, .volet, .atelier.plein');
+    }).map((e) => e.id || e.className || e.tagName));
+    if (sortis.length) manque(`${nom} : hors de sa carte : ${sortis.join(', ')}`);
+    dit(f);
+  };
+  const sansDepot = async (quand) => { if (await page.$('#fichier')) manque(`dépôt possible ${quand}`); };
+
+  await page.goto(serveur.url + '/', { waitUntil: 'networkidle0' });
+  await capture('accueil', true);
+  await page.goto(serveur.url + '/chanter/', { waitUntil: 'domcontentloaded' });
+  await page.waitForSelector('.prep-site button:not([disabled])', { timeout: 60_000 });
+  await sansDepot('avant le téléchargement');
+  await capture('premier-chargement', true);
+  await page.click('.prep-site button');
+  await page.waitForFunction(() => parseFloat(document.querySelector('.prep-site .barre-prog > div')?.style.width) > 15, { timeout: 120_000, polling: 50 });
+  await sansDepot('pendant le téléchargement');
+  await capture('telechargement');
+  await page.waitForFunction(() => !document.querySelector('.prep-site'), { timeout: 300_000, polling: 100 });
+  await sansDepot('pendant le démarrage du moteur');
+  await capture('demarrage');
+  await page.waitForFunction(() => window.CHORUS_SITE?.stats, { timeout: 300_000, polling: 200 });
+  await page.waitForSelector('#fichier', { timeout: 60_000 });
+  await new Promise((ok) => setTimeout(ok, 800));
+  await capture('pret', true);
+  await (await page.$('#fichier')).uploadFile(PDF);
+  await page.waitForFunction(() => /^#\/p\/[^/]+\/2/.test(location.hash), { timeout: 120_000, polling: 100 });
+  await new Promise((ok) => setTimeout(ok, 1200));
+  await capture('lecture');
+  await page.waitForSelector('#structure', { timeout: 300_000 });
+  await page.waitForSelector('#onglet g.note', { timeout: 60_000 });
+  await capture('verification-haut');
+  await capture('verification', true);
+  await page.evaluate(() => scrollTo(0, 500));
+  await new Promise((ok) => setTimeout(ok, 300));
+  await capture('verification-defilee');
+  await page.evaluate(() => { document.querySelector('.onglets [data-o=correction]').click(); });
+  await page.waitForSelector('#v-lu g.note', { timeout: 60_000 });
+  await page.evaluate(() => document.querySelector('#onglet').scrollIntoView());
+  await new Promise((ok) => setTimeout(ok, 1500));
+  await capture('correction');
+  await page.evaluate(() => { location.hash = location.hash.replace(/\d$/, '3'); });
+  await page.waitForSelector('#lancer', { timeout: 60_000 });
+  await new Promise((ok) => setTimeout(ok, 1500));
+  await capture('reglages-haut');
+  await capture('reglages', true);
+  await page.evaluate(() => { location.hash = location.hash.replace(/\d$/, '4'); });
+  await page.waitForSelector('#gen', { timeout: 60_000 });
+  await capture('pistes');
+  await page.goto(serveur.url + '/chanter/?retour', { waitUntil: 'domcontentloaded' });
+  await new Promise((ok) => setTimeout(ok, 700));
+  await capture('retour-demarrage');
+  await page.waitForSelector('#fichier', { timeout: 120_000 });
+  await page.waitForSelector('.liste-projets a', { timeout: 60_000 });
+  await capture('retour-pret', true);
+} catch (e) {
+  manque(String(e.stack ?? e));
+} finally {
+  await navigateur.close();
+  await serveur.ferme();
+  // Chrome peut tenir le profil encore un instant après sa fermeture
+  try { fs.rmSync(profil, { recursive: true, force: true, maxRetries: 3, retryDelay: 200 }); } catch (e) { dit('profil jetable laissé : ' + profil); }
+}
+console.log(manques.length ? `${manques.length} contrôle(s) manqué(s)` : 'Tout est juste.');
+process.exit(manques.length ? 1 : 0);

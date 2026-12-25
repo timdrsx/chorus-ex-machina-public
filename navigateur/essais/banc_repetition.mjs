@@ -139,7 +139,63 @@ try {
       juge(`vitesse ${pc} % : hauteur (cents, moins de 10)`, JSON.stringify(cents), cents.every((x) => Math.abs(x) < 10));
     }
   }
-  if (PARTIE === 'boucle') await boucle(); else if (PARTIE === 'hauteur') await hauteur(); else {
+  // enregistrements de la page : la partition suit celui qu'on écoute (projet « vif », une mesure par seconde)
+  async function enregistrements(id) {
+    await ouvre(id);
+    await clic('.repetition h2');  // un geste, comme le ferait le choriste, autorise le son
+    for (const [k, nom] of [[0, 'normal'], [1, 'lent x0.7']]) {
+      const r = await p.evaluate(async (rang) => {
+        const pistes = repetition.pistes, a = pistes[rang].audio; a.scrollIntoView({ block: 'end' });
+        const ctx = window.ctxBanc ??= new AudioContext(), N = 4096, x = new Float32Array(N), an = ctx.createAnalyser(); an.fftSize = N;
+        ctx.createMediaElementSource(a).connect(an); an.connect(ctx.destination);
+        // la levée (0,25 s) tombe dans le temps mort entre deux attaques : la mesure qui la suit n'est pas jugée
+        const attaques = [], vues = [], recul = []; let der = -1, vu = -1, avant = -1;
+        const lit = setInterval(() => { an.getFloatTimeDomainData(x); const t = ctx.currentTime;
+          for (let i = 200; i < N; i++) { const q = t - (N - i) / ctx.sampleRate; if (Math.abs(x[i]) > 0.02 && q > der + 0.5) {
+            let calme = true; for (let j = i - 200; j < i - 10; j++) if (Math.abs(x[j]) > 0.02) { calme = false; break; } if (calme) attaques.push(q); der = q; } } }, 20);
+        await a.play(); const fin = performance.now() + 9000;
+        await new Promise((ok) => { const f = () => {
+          const g = document.querySelector('.mesure-jouee')?.parentNode, m = repetition.gMesures.indexOf(g), T = document.querySelector('.trait-lecture').getBoundingClientRect();
+          if (m !== vu) { if (vu > 0) vues.push([m, ctx.currentTime]); vu = m; } else if (T.left < avant - 0.5) recul.push(m);
+          avant = T.left; performance.now() < fin ? requestAnimationFrame(f) : ok(); }; f(); });
+        clearInterval(lit);
+        const v = document.querySelector('#rep-partition').getBoundingClientRect(), b = document.querySelector('#rep-jouer');
+        return { vitesse: pistes[rang].vitesse, seuls: pistes.filter((y) => !y.audio.paused).length, bouton: b.textContent, recul: recul.length,
+          visible: v.top >= 0 && v.top < innerHeight * 0.6, ecarts: vues.map(([, t]) => Math.round(1000 * attaques.map((u) => t - u - (ctx.outputLatency || 0)).sort((u, w) => Math.abs(u) - Math.abs(w))[0])) };
+      }, k);
+      juge(`enregistrement ${nom} : écart surlignage - son (ms, moins de 50)`, JSON.stringify(r.ecarts), r.ecarts.length >= 4 && r.ecarts.every((e) => e != null && Math.abs(e) < 50));
+      juge(`enregistrement ${nom} : une seule écoute, partition à l'écran, trait sans recul`, `${r.seuls}, ${r.visible}, ${r.recul}, « ${r.bouton} », x${r.vitesse}`,
+        r.seuls === 1 && r.visible && !r.recul && r.bouton.includes('Pause') && r.vitesse === (k ? 0.7 : 1));
+      await photo(`enregistrement-${k}`);
+    }
+    // le bouton du lecteur met l'enregistrement en pause ; un clic sur une mesure y déplace l'enregistrement lent
+    await clic('#rep-jouer'); await pause(150);
+    const saut = await p.evaluate(async () => {
+      const L = repetition, g = L.gMesures[7], r = g.querySelector('g.staff > path').getBoundingClientRect(), pause = L.suivi.audio.paused;
+      L.clic({ clientX: r.left + r.width / 2, clientY: r.top + 4 }); await new Promise((ok) => setTimeout(ok, 500));
+      const T = L.trait.getBoundingClientRect(), n = g.querySelector('g.notehead').getBoundingClientRect();
+      return { pause, rang: L.rang, t: +(L.instant() - L.repere.mesures[7].debut).toFixed(3), trait: +(T.left + T.width / 2 - n.left - n.width / 2).toFixed(1) };
+    });
+    juge('enregistrement : pause, puis clic sur une mesure (trait sur la note, px)', JSON.stringify(saut), saut.pause && saut.rang === 7 && Math.abs(saut.t) < 0.02 && Math.abs(saut.trait) < 3);
+    await clic('#rep-lache'); await pause(100);
+    const rendu = await p.evaluate(() => [repetition.suivi, document.querySelector('#rep-suivi').hidden, repetition.rang]);
+    juge('« Revenir aux voix réglables » garde la place', JSON.stringify(rendu), rendu[0] === null && rendu[1] && rendu[2] === 7);
+    // et le mélange, relancé, fait taire l'enregistrement
+    await clic('#rep-jouer'); await p.waitForFunction('repetition.moteur.enMarche', { timeout: 40000 });
+    const seul = await p.evaluate(async () => { const a = repetition.pistes[0].audio; await a.play(); await new Promise((ok) => setTimeout(ok, 200)); const x = [repetition.moteur.enMarche, a.paused]; document.querySelector('[data-mode="choeur"]').click(); await new Promise((ok) => setTimeout(ok, 200)); return [...x, a.paused]; });
+    juge("mélange et enregistrement jamais ensemble ; l'équilibre rend la main au mélange", JSON.stringify(seul), !seul[0] && !seul[1] && seul[2]);
+    // téléphone : pendant l'écoute d'un enregistrement, le bouton Pause et toute la partition visible tiennent à l'écran
+    const avantVue = p.viewport(); await p.setViewport({ width: 390, height: 700 }); await pause(1500);
+    const tel = await p.evaluate(async () => {
+      const a = repetition.pistes[0].audio; a.scrollIntoView({ block: 'end' }); await a.play(); await new Promise((ok) => setTimeout(ok, 1500));
+      const v = document.querySelector('#rep-partition').getBoundingClientRect(), b = document.querySelector('#rep-jouer').getBoundingClientRect(), t = document.querySelector('.trait-lecture').getBoundingClientRect();
+      const r = { bouton: Math.round(b.top), haut: Math.round(v.top), bas: Math.round(v.bottom), trait: [Math.round(t.top), Math.round(t.bottom)], ecran: innerHeight }; document.querySelector('#rep-lache').click();
+      return { ...r, reglages: document.querySelector('.rep-outils').offsetHeight > 0 };
+    });
+    juge("téléphone : Pause et partition entières à l'écran pendant un enregistrement ; réglages rendus ensuite", JSON.stringify(tel), tel.bouton >= 0 && tel.haut > 0 && tel.bas <= tel.ecran && tel.trait[0] >= 0 && tel.trait[1] <= tel.ecran && tel.reglages);
+    await p.setViewport(avantVue ?? { width: 1280, height: 900 });
+  }
+  if (PARTIE === 'boucle') await boucle(); else if (PARTIE === 'hauteur') { await hauteur(); await enregistrements(ANCIEN); } else {
   await p.goto(adresse);
   await p.waitForFunction('repetition?.gMesures?.length', { timeout: 40000 });
   const nb = await p.evaluate(() => [repetition.gMesures.length, repetition.repere.mesures.length]);

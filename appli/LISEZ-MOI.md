@@ -91,15 +91,22 @@ un PC x64. Options : `--port N`, `--sans-navigateur`,
    (latin romain / allemand / français / restitué, anglais US / UK, r roulé, accents), tempos (par paliers ou
    progressifs : ritardando, accelerando ; les « rit. » écrits sont proposés d'office), version lente,
    points d'orgue, qualité, vibrato, respirations, métronome, piano guide, stéréo, fichiers voulus.
+   À côté du tempo : le haut de la partition d'origine, l'endroit de l'original où est écrit chaque changement, les
+   « rit. » et « a tempo » lus, et la partition entière à ouvrir par-dessus (partition déposée en PDF ou en image).
 4. **Pistes** : génération avec progression, puis :
-   - **Répéter** (`web/repetition.js`) : la partition suit le son, la mesure en cours est surlignée ; cliquer une mesure y
-     va. « Ma voix » et trois équilibres (ma voix devant, tout le chœur, sans ma voix), ou un volume par voix sous « Régler
+   - **Répéter** (`web/repetition.js`) : la partition suit le son : mesure en cours surlignée, trait rouge à l'endroit chanté ;
+     cliquer une mesure y va. Écouter un des enregistrements (MP3) de la liste, version lente comprise, fait suivre la
+     partition de la même façon ; « Revenir aux voix réglables » rend la main au mélange. « Ma voix » et trois équilibres (ma voix devant, tout le chœur, sans ma voix), ou un volume par voix sous « Régler
      chaque voix ». Vitesse de 50 à 100 % sans changer la hauteur. Boucle : bouton, listes « de la mesure … à la mesure … »
      ou deux clics sur la partition ; décompte facultatif avant de partir et avant chaque tour. Clavier : Espace, ← →
      (mesure), B (boucle), + et − (vitesse). Les choix sont retenus par chant dans le navigateur. Des pistes faites avant
      le lecteur demandent une fois « Préparer le lecteur » (rien n'est rechanté si les réglages n'ont pas changé). Il joue
      la vitesse normale : avec des versions lentes seulement, il n'est pas proposé ;
    - écoute et téléchargement (MP3 un par un ou zip).
+
+**Instruments.** Une portée d'instrument (piano, orgue, trompette…) n'est pas chantée : elle est jouée au piano, moins fort
+que les voix, dans le tutti, dans « ta ligne + le chœur » et dans le lecteur (« Instruments (piano) »), jamais dans
+« seule ». Introduction comprise. Niveau ou silence : Réglages, Mixage ; portée par portée : Vérification, pupitres.
 
 Une ligne déjà chantée avec les mêmes réglages n'est pas recalculée : changer seulement le mixage est immédiat.
 

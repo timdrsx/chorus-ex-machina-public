@@ -171,6 +171,18 @@ def test_voix_jouee_au_piano_signalee(genere):
     assert {v['nom']: v['piano'] for v in _repere(P)['voix']} == {'Soprano': True, 'Alto': False}
 
 
+def test_versions_lentes_dans_le_repere(genere):
+    """La pause après un point d'orgue garde sa durée : une version lente n'est pas un simple étirement."""
+    P, _ = genere({'Soprano': _levee_reprise('C')}, vitesses=[1.0, 0.5], metronome='decompte')
+    rep = _repere(P)
+    assert list(rep['lents']) == ['0.5'] and len(rep['lents']['0.5']) == len(rep['mesures']) + 1
+    _proche(rep['lents']['0.5'], [0.6 + 2 * (m['debut'] - 0.6) for m in rep['mesures']]
+            + [0.6 + 2 * (rep['mesures'][-1]['fin'] - 0.6)])
+    d = P.depart()
+    carte = P.carte(0.5, P.avance(0.5, d), d)
+    assert abs(rep['lents']['0.5'][-1] - float(carte(carte.fin))) < 1e-3
+
+
 def test_vitesse_lente_seule_sans_lecteur(genere):
     P, _ = genere({'Soprano': _levee_reprise('C')}, vitesses=[0.75])
     assert P.etat['derniere_generation']['lecteur'] is False

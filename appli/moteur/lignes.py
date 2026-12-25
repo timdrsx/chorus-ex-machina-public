@@ -28,6 +28,12 @@ INSTRUMENTS = re.compile(r"\b(tromp\w*|trump\w*|trp|tpt|trb|trombon\w*|cor|cors|
                          r"pic+olo|hb|hautbois|ob|oboe\w*|cl|clarinet\w*|bn|basson\w*|fag\w*|sax\w*|vl|vln|vlns|violon\w*|"
                          r"violin\w*|vla|viola|vc|vlc|violoncel\w*|cello|cb|contrebas\w*|cordes|strings|timb\w*|timp\w*|"
                          r"perc\w*|org)\b\.?", re.I)
+# instruments transpositeurs, et écart entre la note écrite et la note entendue (demi-tons) selon les quintes que leur
+# armure a de plus que celle du chœur : si♭ (+2), fa (+1), mi♭ (+3), la (-3)
+TRANSPOSITEURS = re.compile(r"\b(tromp\w*|trump\w*|trp|tpt|cor|cors|horn\w*|cl|clarinet\w*|sax\w*|cornet\w*|bugle\w*)\b", re.I)
+ECARTS = {2: -2, 1: -7, 3: -9, -3: -3}
+# sans hauteur définie : jamais joués au piano
+PERCUSSIONS = re.compile(r"\b(perc\w*|batterie|drum\w*|tambour\w*|cymbal\w*|triangle|caisse\w*|tamburin\w*)\b", re.I)
 SATB = ('Soprano', 'Alto', 'Ténor', 'Basse')
 PEU_DE_PAROLES = 0.2  # part des attaques qui ont une syllabe : en dessous, la portée n'a pas ses propres paroles
 SUFFIXES = {1: [''], 2: [' 1 (aigu)', ' 2 (grave)'], 3: [' 1 (aigu)', ' 2 (milieu)', ' 3 (grave)'],
@@ -801,6 +807,49 @@ def toutes(partition, structure, couplet='auto'):
                 evts = [{'t': F(0), 'dur': fin, 'pitch': None}]
             out[nom] = {'portee': out[nom]['portee'] if nom in out else s['index'], 'evts': evts}
     return out
+
+
+# --- instruments (portées non chantées, jouées au piano) -----------------------------
+
+def _transposition(p, armure_choeur):
+    """Demi-tons à ajouter aux notes écrites d'un instrument pour les entendre justes avec le chœur : ce que dit le
+    MusicXML, sinon l'armure d'un instrument transpositeur comparée à celle du chœur. None si l'armure n'est pas celle du
+    chœur sans qu'on sache pourquoi (« Ténors (en fa) », armure mal lue) : jouée, la portée sonnerait faux."""
+    if p.get('transposition') is not None:
+        return p['transposition']
+    ecart = 0 if armure_choeur is None else p.get('armure', 0) - armure_choeur
+    if ecart % 12 == 0:
+        return 0
+    return ECARTS.get(ecart) if TRANSPOSITEURS.search(p['nom'] + ' ' + p.get('instrument', '')) else None
+
+
+def ecarts_instruments(partition, structure):
+    """{portée non chantée: demi-tons à ajouter pour la jouer (_transposition), ou None si on ne peut pas la jouer}."""
+    portees = partition['portees']
+    armures = [portees[s['index']].get('armure', 0) for s in structure if s['chante']]
+    choeur = max(sorted(set(armures)), key=armures.count) if armures else None
+    return {s['index']: None if PERCUSSIONS.search(p['nom'] + ' ' + p.get('instrument', '')) else _transposition(p, choeur)
+            for s in structure if not s['chante'] for p in [portees[s['index']]]}
+
+
+def instruments(partition, structure):
+    """Notes [{'t', 'dur', 'pitch'}] de toutes les portées non chantées, à jouer au piano (réduction, orgue, trompette…),
+    reprises déroulées et notes liées réunies ; sans les percussions, les portées écrites dans un ton
+    inexpliqué, ni celles que l'utilisateur fait taire (« piano » : False dans la structure)."""
+    ecarts = ecarts_instruments(partition, structure)
+    sons = {}  # (début, hauteur) -> durée : une note doublée par deux portées ne se joue qu'une fois
+    for s in structure:
+        ecart = ecarts.get(s['index'])
+        if ecart is None or not s.get('piano', True):
+            continue
+        tenues = {}  # (fin, hauteur) -> début de la note que prolonge une liaison
+        for n in sorted(partition['portees'][s['index']]['notes'], key=lambda n: n['t']):
+            h = n['pitch'] + ecart
+            t = tenues.pop((n['t'], h), n['t']) if n.get('liee') else n['t']
+            fin = n['t'] + n['dur']
+            tenues[fin, h] = t
+            sons[t, h] = max(sons.get((t, h), 0), fin - t)
+    return [{'t': t, 'dur': d, 'pitch': h} for (t, h), d in sorted(sons.items())]
 
 
 # --- partition de contrôle (MusicXML, affichée à l'étape 2) ------------------------

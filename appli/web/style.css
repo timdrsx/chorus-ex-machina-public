@@ -339,6 +339,10 @@ body.atelier-ouvert { overflow: hidden; }
 .rep-vue { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .8rem; margin: .6rem 0; }
 .rep-vue .espace { flex: 1; }
 .rep-vue .case { margin: 0; }
+.rep-lecture { scroll-margin-top: 5rem; }
+.rep-suivi { margin-top: .5rem; }
+/* trait de lecture, par-dessus la partition ; toujours sur fond clair ou inversé : un rouge lisible sur les deux */
+.trait-lecture { position: absolute; left: 0; top: 0; width: 2px; background: #e0202b; border-radius: 1px; pointer-events: none; will-change: transform; }
 #rep-partition { max-height: 62vh; overflow: auto; position: relative; cursor: pointer; }
 .rep-outils { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; margin-top: .8rem; }
 .rep-outils .case { margin: 0; }
@@ -358,10 +362,27 @@ body.atelier-ouvert { overflow: hidden; }
 .pli[open] > summary::after { transform: rotate(-135deg); }
 .pli[open] > summary { margin-bottom: .75rem; }
 select { max-width: 100%; }
+
+/* réglage du tempo : l'original à côté */
+.grille > .carte-tempo { grid-column: 1 / -1; }
+#t-original { margin-bottom: 1rem; }
+.to-bande { position: relative; display: block; width: 100%; max-width: 760px; min-height: 0; padding: 0; margin: .3rem 0 .5rem; overflow: hidden;
+  background-color: #fff; background-repeat: no-repeat; border: 1px solid var(--ligne); border-radius: 6px; cursor: zoom-in; }
+.t-extrait .to-bande, .t-ecrit .to-bande { max-width: 560px; }
+.table-tempo tr:has(+ .t-extrait) td { border-bottom: 0; }
+.original { width: min(1000px, 96vw); max-width: none; height: 94dvh; max-height: none; padding: 0; border: 0; border-radius: var(--rayon); background: var(--carte); color: var(--texte); }
+.original[open] { display: flex; flex-direction: column; }
+.original::backdrop { background: rgba(0,0,0,.55); }
+.or-tete { display: flex; align-items: center; justify-content: space-between; padding: .5rem .8rem; }
+.or-pages { position: relative; flex: 1; overflow: auto; background: #fff; }
+.or-pages img { display: block; width: 100%; border-bottom: 3px solid var(--ligne); }
 .ps-tete > label { max-width: 100%; }
 
 /* téléphone */
 @media (max-width: 720px) {
+  /* enregistrement écouté : vitesse, décompte et boucle n'agissent pas sur lui ; sans eux la partition tient à l'écran */
+  .rep-suit .rep-outils, .rep-suit #rep-aide { display: none; }
+  .rep-lecture { scroll-margin-top: 3rem; }
   /* le nom défile avec la page, les étapes restent en haut */
   .barre { flex-direction: column; align-items: stretch; gap: 0; padding: 0 1rem; top: -3rem; }
   .barre .logo { height: 3rem; font-size: 1.45rem; }
@@ -379,6 +400,10 @@ select { max-width: 100%; }
   label.case { padding: .3rem 0; }
   .depot { padding: 1.6rem 1rem; }
   table { display: block; overflow-x: auto; }
+  .table-tempo th, .table-tempo td { padding: .45rem .2rem; }
+  .table-tempo input[type=number] { width: 4.3rem; }
+  /* page d'origine : assez grande pour lire les indications, on la fait glisser du doigt */
+  .or-pages img { width: 720px; }
   /* une carte par voix au lieu d'un tableau de huit colonnes */
   .table-voix, .table-voix tbody { display: block; }
   .table-voix thead { display: none; }

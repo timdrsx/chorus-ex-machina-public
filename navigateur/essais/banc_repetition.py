@@ -9,6 +9,7 @@ sans tête, piloté par banc_repetition.mjs. Mesures :
   - pistes d'avant le lecteur : « Préparer le lecteur » les complète, puis le lecteur s'ouvre ;
   - boucle : 20 tours, dérive (critère 6 : moins de 5 ms), clics du décompte ; vitesse 50, 70 et 85 % : durée à 0,5 %,
     hauteur à 10 cents (critère 7) et mesure surlignée ; clavier, choix du passage sur la partition ;
+  - enregistrements (MP3) de la page, vitesse normale et lente : la partition et le trait suivent (moins de 50 ms) ;
   - équilibre des voix, « n'afficher que ma voix », réglages retenus ; erreurs de la page.
 
     python -X utf8 navigateur/essais/banc_repetition.py [--partie=suivi|boucle|hauteur] [--captures=<dossier>]
@@ -102,7 +103,7 @@ def main():
             ident = api.appelle('POST', '/api/projets', fichier=(f'{titre}.musicxml', partition(n))).json['id']
             P = projet.Projet(ident)
             # « vif » : une mesure par seconde, pour vingt tours de boucle en vingt secondes
-            P.maj_reglages({'sorties': ['tutti'], **({'tempos': [{'mesure': 1, 'qpm': 240}]} if n == 12 and 'vif' in titre else {})})
+            P.maj_reglages({'sorties': ['tutti'], **({'tempos': [{'mesure': 1, 'qpm': 240}], 'vitesses': [1.0, 0.7]} if n == 12 and 'vif' in titre else {})})
             TENU[0] = 'tenu' in titre
             P.generer()
             assert projet.TRAVAUX[ident]['etat'] == 'fini', projet.TRAVAUX[ident]
@@ -127,7 +128,7 @@ def main():
         ps = [subprocess.Popen([node, str(RACINE / 'navigateur' / 'essais' / 'banc_repetition.mjs'), partie,
                                 f'http://127.0.0.1:{port}/', a, b, str(MODULES), CHROME, opt.get('captures', '')],
                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8')
-              for partie, a, b in (('suivi', banc, ancien), ('boucle', vif, ancien), ('hauteur', tenu, ancien))
+              for partie, a, b in (('suivi', banc, ancien), ('boucle', vif, ancien), ('hauteur', tenu, vif))
               if opt.get('partie', partie) == partie]
         sorties = [p.communicate(timeout=240) for p in ps]
         srv.should_exit = True

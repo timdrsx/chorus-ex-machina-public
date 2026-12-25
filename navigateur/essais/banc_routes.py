@@ -292,7 +292,7 @@ def projet_complet(R, nom, f, generation=False):
         return i
     p = f'/api/projets/{i}'
     R(f'{nom}/liste', 'GET', '/api/projets')
-    for x in ('edition/index', 'edition/places', 'lignes', 'prononciation', 'travail'):
+    for x in ('edition/index', 'edition/places', 'tempo/reperes', 'lignes', 'prononciation', 'travail'):
         R(f'{nom}/{x}', 'GET', f'{p}/{x}')
     R(f'{nom}/controle', 'GET', f'{p}/controle.musicxml')
     R(f'{nom}/edition.musicxml', 'GET', f'{p}/edition.musicxml')

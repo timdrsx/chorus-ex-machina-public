@@ -82,9 +82,41 @@ function prepareTour({ t0, fin, vitesse, compte = null, debut = 0 }) {
     clics: Array.from({ length: n }, (_, k) => avant - (n - k) * pas) };
 }
 
+// valeur en x d'une ligne brisée [[x, y], …] (x croissants), tenue avant le premier point et après le dernier
+function interpole(points, x) {
+  let k = points.findIndex(p => p[0] > x);
+  if (k < 0) k = points.length;
+  if (!k) return points[0][1];
+  const [a, b] = [points[k - 1], points[k]];
+  return !b || b[0] <= a[0] ? a[1] : a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0]);
+}
+
+// Correspondance [[instant de la piste, instant du repère], …] d'un enregistrement de vitesse v. Les débuts de mesure
+// d'une version lente sont dans le repère (lents) : la pause après un point d'orgue ne s'étire pas. Pour des pistes
+// d'avant, tout s'étire sauf la respiration du début.
+function correspondance(repere, v) {
+  const M = repere.mesures, instants = [...M.map(m => m.debut), M[M.length - 1].fin];
+  const lents = repere.lents?.[String(v)] || instants.map(s => s == null ? null : RESPIRATION + (s - RESPIRATION) / v);
+  return [[0, 0], ...instants.map((s, i) => [lents[i], s]).filter(([a, b]) => a != null && b != null)];
+}
+
+// Trait de lecture dans une mesure : [[instant, place], …] ; notes : [[noires depuis le début de la mesure, place]] dans
+// l'ordre, place de 0 (bord gauche) à 1 (barre) ; duree en noires. Les temps battus donnent l'allure (« rit. ») quand ils
+// partagent la mesure également ; sinon (levée incomplète), allure égale du début à la fin.
+function pointsTrait(m, duree, notes) {
+  const n = m.temps.length, pas = duree / n, egal = [0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4].includes(pas);
+  const allure = [...(egal ? m.temps.map((t, k) => [k * pas, t]) : [[0, m.debut]]), [duree, m.fin]];
+  const points = [];
+  for (const [q, x] of [...(notes[0]?.[0] > 0 || !notes.length ? [[0, 0]] : []), ...notes, [duree, 1]]) {
+    const d = points[points.length - 1];
+    if (!d || (q > d[2] + 1e-6 && x > d[1])) points.push([interpole(allure, q), x, q]);  // jamais en arrière
+  }
+  return points.map(([t, x]) => [t, x]);
+}
+
 // voix proposée au premier passage : la dernière choisie si elle existe encore, sinon la première voix chantée
 function maVoixDepart(voix, retenue) {
-  return (voix.find(v => v.nom === retenue) || voix.find(v => !v.piano) || voix[0])?.nom;
+  return (voix.find(v => v.nom === retenue && !v.instruments) || voix.find(v => !v.piano) || voix[0])?.nom;
 }
 
 // rang du rectangle ({x0, x1, y0, y1}) sous un point ; les portées d'un même système se chevauchent peu en largeur :
@@ -278,6 +310,7 @@ class LecteurRepetition {
 
   constructor(el, id) {
     this.el = el; this.id = id; this.rang = -1;
+    this.pistes = []; this.suivi = null;  // enregistrements de la page ; celui que la partition suit, ou null
     this.choix = { ma: null, mode: 'devant', vue: 'toutes', reglages: {}, vitesse: 100, compte: true, boucle: null, enBoucle: false };
     try { Object.assign(this.choix, JSON.parse(preference(`lecteur.${id}`, '{}'))); } catch { /* réglage illisible */ }
     if (!LecteurRepetition.MODES[this.choix.mode]) this.choix.mode = 'devant';
@@ -304,14 +337,73 @@ class LecteurRepetition {
     this.moteur = new MoteurRepetition(this.repere, f => this.adresse(f));
     this.dessine();
     this.applique();
+    this.montreSuivi();
     await this.dessinePartition();
+  }
+
+  // --- enregistrements (MP3) de la page : la partition suit celui qu'on écoute ---
+
+  // pistes : [{ audio, nom, vitesse }]
+  relie(pistes) {
+    this.pistes = pistes;
+    for (const p of pistes) {
+      p.audio.addEventListener('play', () => this.suit(p));
+      for (const e of ['pause', 'ended']) p.audio.addEventListener(e, () => { if (this.suivi === p) this.montreSuivi(); });
+      p.audio.addEventListener('seeked', () => { if (this.suivi === p && this.moteur) { this.libre = 0; this.montre(this.instant()); } });
+    }
+  }
+
+  suit(p) {
+    if (this.ferme) return;
+    for (const x of this.pistes) if (x !== p) x.audio.pause();  // une seule écoute à la fois
+    this.suivi = p;
+    if (!this.moteur) return;  // lecteur pas encore ouvert : ouvre() prendra la suite
+    this.moteur.pause();
+    this.libre = 0; this.rang = -1;
+    this.montreSuivi();
+    // la liste des enregistrements est sous la partition : on ramène celle-ci à l'écran, avec le bouton Pause
+    const r = $('#rep-partition', this.el).getBoundingClientRect();
+    if (r.top < 60 || Math.min(r.bottom, innerHeight) - r.top < Math.min(r.height, innerHeight) * 0.95) $('.rep-lecture', this.el).scrollIntoView({ block: 'start', behavior: 'smooth' });
+  }
+
+  // rend la main au mélange des voix, au même endroit
+  lache() {
+    const p = this.suivi;
+    if (!p) return;
+    this.moteur.position = this.instant();
+    this.suivi = null; p.audio.pause();
+    this.montreSuivi();
+  }
+
+  montreSuivi() {
+    if (this.ferme || !this.moteur) return;
+    const p = this.suivi, el = $('#rep-suivi', this.el), joue = p ? !p.audio.paused : this.moteur.enMarche;
+    el.hidden = !p;
+    $('.repetition', this.el).classList.toggle('rep-suit', !!p);  // petit écran : ce qui n'agit pas sur l'enregistrement laisse la place à la partition
+    if (p) $('span', el).textContent = `Enregistrement écouté : ${p.nom}`;
+    $('#rep-jouer', this.el).textContent = joue ? '❚❚ Pause' : '▶ Écouter';
+    if (joue) this.tourne(); else { cancelAnimationFrame(this.image); this.montre(this.instant()); }
+  }
+
+  // instant du repère que l'on entend, dans l'enregistrement suivi ou dans le mélange des voix
+  instant() {
+    const p = this.suivi;
+    if (!p) return this.moteur.instant();
+    const t = Math.max(0, p.audio.currentTime - RETARD_MP3);
+    return p.vitesse === 1 ? t : interpole(p.table ??= correspondance(this.repere, p.vitesse), t);
+  }
+
+  vaDansPiste(t) {
+    const p = this.suivi;
+    if (p.vitesse !== 1) t = interpole((p.table ??= correspondance(this.repere, p.vitesse)).map(([a, b]) => [b, a]), t);
+    p.audio.currentTime = t + RETARD_MP3;  // « seeked » remet la partition à l'endroit choisi
   }
 
   dessine() {
     const { voix, duree } = this.repere, { ma, mode, vue: v } = this.choix;
     this.el.innerHTML = `<div class="carte repetition">
       <div class="rep-haut"><h2>Répéter</h2>
-        <label class="rep-champ">Ma voix <select id="rep-ma">${voix.map(x => `<option value="${esc(x.nom)}"${x.nom === ma ? ' selected' : ''}>${esc(x.nom)}${x.piano ? ' (piano)' : ''}</option>`).join('')}</select></label>
+        <label class="rep-champ">Ma voix <select id="rep-ma">${voix.filter(x => !x.instruments).map(x => `<option value="${esc(x.nom)}"${x.nom === ma ? ' selected' : ''}>${esc(x.nom)}${x.piano ? ' (piano)' : ''}</option>`).join('')}</select></label>
         <div class="rep-modes" role="group" aria-label="Équilibre des voix">${Object.entries(LecteurRepetition.MODES).map(([k, t]) => `<button data-mode="${k}" aria-pressed="${k === mode}">${t}</button>`).join('')}</div>
       </div>
       <details class="rep-voix"><summary>Régler chaque voix</summary><div id="rep-voix"></div></details>
@@ -320,6 +412,7 @@ class LecteurRepetition {
         <input type="range" id="rep-temps" min="0" max="${duree}" step="0.1" value="0" aria-label="Position dans le chant">
         <span class="petit doux" id="rep-ou"></span>
       </div>
+      <div class="rep-suivi petit" id="rep-suivi" hidden><span></span> <button class="mini" id="rep-lache" title="L'équilibre des voix, la vitesse et la boucle ne changent pas un enregistrement">Revenir aux voix réglables</button></div>
       <div class="rep-outils">
         <label class="rep-champ">Vitesse <input type="range" id="rep-vitesse" min="${VITESSE_MIN}" max="100" step="${PAS_VITESSE}" value="${this.choix.vitesse}"> <span id="rep-pc" class="rep-pc"></span></label>
         <label class="case"><input type="checkbox" id="rep-compte"${this.choix.compte ? ' checked' : ''}> Décompte</label>
@@ -334,9 +427,10 @@ class LecteurRepetition {
       this.choix.ma = e.target.value; this.retient(); this.applique();
       if (this.choix.vue === 'mienne') this.dessinePartition();
     };
-    $$('[data-mode]', this.el).forEach(b => b.onclick = () => { this.choix.mode = b.dataset.mode; this.retient(); this.applique(); });
+    $$('[data-mode]', this.el).forEach(b => b.onclick = () => { this.lache(); this.choix.mode = b.dataset.mode; this.retient(); this.applique(); });
     $('#rep-seule', this.el).onchange = e => { this.choix.vue = e.target.checked ? 'mienne' : 'toutes'; this.retient(); this.dessinePartition(); };
     $('#rep-jouer', this.el).onclick = () => this.bascule();
+    $('#rep-lache', this.el).onclick = () => this.lache();
     const temps = $('#rep-temps', this.el);
     temps.oninput = () => { this.glisse = true; this.montre(+temps.value); };
     temps.onchange = () => { this.glisse = false; this.va(+temps.value); };
@@ -373,6 +467,7 @@ class LecteurRepetition {
     }).join('') + '<button class="mini" id="rep-zero">Remettre à zéro</button>';
     const regle = (i, r) => {
       const nom = this.repere.voix[i].nom;
+      this.lache();
       this.choix.reglages[nom] = { ...this.choix.reglages[nom], ...r };
       this.retient(); this.applique();
     };
@@ -401,7 +496,8 @@ class LecteurRepetition {
     try {
       await verovioPret();
       if (this.ferme || this.passe !== passe) return;
-      await rendXml(el, xml);
+      const t = await rendXml(el, xml);
+      this.notes = LecteurRepetition.notesParMesure(t);
     } catch (e) {
       el.innerHTML = blocErreur(e.message);  // le son reste utilisable sans la partition
       this.gMesures = []; return;
@@ -410,9 +506,12 @@ class LecteurRepetition {
     // une mesure affichée par mesure du repère ; sinon, plutôt pas de curseur qu'un curseur faux
     this.gMesures = g.length === this.repere.mesures.length ? g : [];
     if (!this.gMesures.length) console.warn(`lecteur : ${g.length} mesures affichées, ${this.repere.mesures.length} dans le repère`);
+    this.trait = document.createElement('div');
+    this.trait.className = 'trait-lecture'; this.trait.hidden = true;
+    el.append(this.trait);
     this.rang = -1;
     this.montreOutils();
-    this.montre(this.moteur.instant());
+    this.montre(this.instant());
   }
 
   // --- vitesse, boucle, clavier ---
@@ -433,7 +532,7 @@ class LecteurRepetition {
   basculeBoucle() {
     this.choix.enBoucle = !this.choix.enBoucle; this.choisit = null;
     // premier usage : quatre mesures à partir de celle où l'on est
-    if (this.choix.enBoucle && !this.choix.boucle) { const i = mesureA(this.repere.mesures, this.moteur.instant()); this.choix.boucle = bornesBoucle(this.repere.mesures, i, i + 3); }
+    if (this.choix.enBoucle && !this.choix.boucle) { const i = mesureA(this.repere.mesures, this.instant()); this.choix.boucle = bornesBoucle(this.repere.mesures, i, i + 3); }
     this.retient(); this.montreOutils(); this.relance();
   }
 
@@ -444,6 +543,7 @@ class LecteurRepetition {
 
   // applique tout de suite un réglage changé pendant l'écoute, sans perdre l'endroit
   relance() {
+    this.lache();
     const b = this.boucle(), t = this.moteur.instant();
     if (this.moteur.actif) return this.lance(t, false);
     if (b && (t < b.de || t >= b.a)) { this.moteur.position = b.de; this.libre = 0; this.rang = -1; }
@@ -464,8 +564,8 @@ class LecteurRepetition {
   }
 
   clavier(e) {
-    if (this.ferme || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input, select, textarea')) return;
-    const M = this.repere.mesures, t = this.moteur.instant(), i = mesureA(M, t + 0.05), k = e.key;
+    if (this.ferme || e.ctrlKey || e.altKey || e.metaKey || e.target.closest?.('input, select, textarea, audio')) return;
+    const M = this.repere.mesures, t = this.instant(), i = mesureA(M, t + 0.05), k = e.key;
     if (k === ' ') { if (e.target.closest?.('button, summary, a, audio')) return; this.bascule(); }
     else if (k === 'ArrowLeft') this.va(debutMesure(M, t - M[i].debut > 1 ? i : i - 1));  // d'abord au début de celle-ci
     else if (k === 'ArrowRight') { if (i + 1 < M.length) this.va(M[i + 1].debut); }
@@ -480,6 +580,7 @@ class LecteurRepetition {
   // --- écoute ---
 
   async bascule() {
+    if (this.suivi) { const a = this.suivi.audio; if (a.paused) a.play().catch(e => toast(e.message, true)); else a.pause(); return; }
     if (this.prepare) return;  // voix en cours de chargement
     if (this.moteur.actif) { this.moteur.pause(); return this.arrete(); }
     const b = $('#rep-jouer', this.el);
@@ -491,7 +592,7 @@ class LecteurRepetition {
         toast(e.status === undefined ? 'Le son n’a pas pu être préparé. Recharge la page (F5), puis réessaie.' : e.message, true);
         return;
       } finally { b.disabled = this.prepare = false; }
-      if (this.ferme) return;
+      if (this.ferme || this.suivi) return;
     }
     if (this.moteur.position >= this.repere.duree - 0.05) this.moteur.position = 0;  // fini : on reprend au début
     await this.lance(this.moteur.position, this.choix.compte);
@@ -514,14 +615,14 @@ class LecteurRepetition {
     this.tourne();
   }
 
-  arrete() { cancelAnimationFrame(this.image); $('#rep-jouer', this.el).textContent = '▶ Écouter'; this.montre(this.moteur.instant()); }
+  arrete() { cancelAnimationFrame(this.image); $('#rep-jouer', this.el).textContent = '▶ Écouter'; this.montre(this.instant()); }
 
   tourne() {
     cancelAnimationFrame(this.image);
     const pas = () => {
-      if (this.ferme || !this.moteur.enMarche) return;
-      const t = this.moteur.instant();
-      if (!this.moteur.boucle && t >= this.repere.duree - 0.02) { this.moteur.pause(); return this.arrete(); }
+      if (this.ferme || !(this.suivi ? !this.suivi.audio.paused : this.moteur.enMarche)) return;
+      const t = this.instant();
+      if (!this.suivi && !this.moteur.boucle && t >= this.repere.duree - 0.02) { this.moteur.pause(); return this.arrete(); }
       if (!this.glisse) this.montre(t);
       this.image = requestAnimationFrame(pas);
     };
@@ -530,6 +631,7 @@ class LecteurRepetition {
 
   // va à l'instant t ; hors du passage bouclé, la boucle s'arrête
   async va(t) {
+    if (this.suivi) return this.vaDansPiste(t);
     const b = this.boucle();
     if (b && (t < b.de - 1e-6 || t >= b.a)) { this.choix.enBoucle = false; this.retient(); this.montreOutils(); toast('Boucle arrêtée'); }
     if (this.moteur.actif) return this.lance(t, false);
@@ -546,17 +648,65 @@ class LecteurRepetition {
     g.insertBefore(r, g.firstChild);
   }
 
-  // affiche l'instant t : curseur de temps, numéro de mesure, mesure surlignée et amenée à l'écran
+  // notes et silences de chaque mesure affichée, par identifiant de mesure : { duree (noires), notes: [[noires, id]] } ;
+  // vide si Verovio ne sait pas les dater (le trait avance alors d'un pas égal)
+  static notesParMesure(tk) {
+    const r = {};
+    try {
+      const temps = tk.renderToTimemap({ includeMeasures: true, includeRests: true });
+      let m = null, debut = 0;
+      for (const x of temps) {
+        if (x.measureOn) { if (m) m.duree = x.qstamp - debut; debut = x.qstamp; m = r[x.measureOn] = { duree: 0, notes: [] }; }
+        if (!m) continue;
+        for (const id of [...(x.on || []), ...(x.restsOn || [])]) m.notes.push([x.qstamp - debut, id]);
+        m.duree = Math.max(m.duree, x.qstamp - debut);
+      }
+    } catch (e) { console.warn('lecteur : notes non datées :', e); }
+    return r;
+  }
+
+  // points du trait dans la mesure de rang i, calculés à son premier passage
+  points(i) {
+    const g = this.gMesures[i], m = this.repere.mesures[i];
+    if (g.points) return g.points;
+    const { duree, notes } = this.notes?.[g.dataset.id || g.id] || { duree: 0, notes: [] };
+    const l = LecteurRepetition.lignes(g).getBoundingClientRect(), places = new Map();
+    for (const [q, id] of notes) {
+      const n = g.querySelector(`[data-id="${id}"], [id="${id}"]`);  // svgHtml5 : data-id
+      if (!n || n.closest('g.mRest, g.multiRest, g.graceGrp')) continue;  // une pause est au milieu de sa mesure
+      const b = (n.querySelector('g.notehead') || n).getBoundingClientRect(), x = (b.left + b.width / 2 - l.left) / l.width;
+      if (b.width && !(places.get(q) <= x)) places.set(q, x);
+    }
+    return g.points = pointsTrait(m, duree || m.temps.length, [...places].sort((a, b) => a[0] - b[0]));
+  }
+
+  // trait rouge à l'instant t dans la mesure de rang i, en travers de toutes ses portées
+  poseTrait(i, t) {
+    const vol = $('#rep-partition', this.el), v = vol.getBoundingClientRect(), g = this.gMesures[i];
+    const p = g.querySelectorAll('g.staff > path'), s = this.trait.style;
+    if (!p.length || this.repere.mesures[i].debut == null) { this.trait.hidden = true; return; }
+    const l = p[0].getBoundingClientRect(), haut = l.top - 8, bas = p[p.length - 1].getBoundingClientRect().bottom + 8;
+    this.trait.hidden = false;
+    s.height = `${bas - haut}px`;
+    s.transform = `translate(${l.left + interpole(this.points(i), t) * l.width - v.left - vol.clientLeft + vol.scrollLeft - 1}px, ${haut - v.top - vol.clientTop + vol.scrollTop}px)`;
+  }
+
+  // affiche l'instant t : curseur de temps, numéro de mesure, mesure surlignée et amenée à l'écran, trait de lecture
   montre(t) {
     const { mesures, duree } = this.repere, i = mesureA(mesures, t);
     if (!this.glisse) $('#rep-temps', this.el).value = t;
-    const ou = `${this.moteur.enDecompte() ? 'décompte' : nomMesure(mesures[i])} · ${enClair(t)} / ${enClair(duree)}`;
+    const decompte = this.suivi ? t < debutMesure(mesures, 0) - 0.05 : this.moteur.enDecompte();
+    const ou = `${decompte ? 'décompte' : nomMesure(mesures[i])} · ${enClair(t)} / ${enClair(duree)}`;
     if (this.ou !== ou) $('#rep-ou', this.el).textContent = this.ou = ou;
-    if (i === this.rang || !this.gMesures?.length) return;
+    if (!this.gMesures?.[i]) return;
+    if (i !== this.rang) this.montreMesure(i);
+    this.poseTrait(i, t);
+  }
+
+  montreMesure(i) {
     this.rang = i;
     $$('.mesure-jouee', this.el).forEach(x => x.remove());
     const g = this.gMesures[i];
-    if (!g) return;
     this.cadre(g, 'mesure-jouee');
     // défilement seulement quand la mesure sort de ce qu'on voit : la page ne bouge pas à chaque mesure
     const vol = $('#rep-partition', this.el), v = vol.getBoundingClientRect(), m = g.getBoundingClientRect();
@@ -580,5 +730,5 @@ class LecteurRepetition {
     this.poseBoucle(a, b);
   }
 
-  quitte() { this.ferme = true; document.removeEventListener('keydown', this.touche); cancelAnimationFrame(this.image); this.moteur?.libere(); }
+  quitte() { this.ferme = true; for (const p of this.pistes) p.audio.pause(); document.removeEventListener('keydown', this.touche); cancelAnimationFrame(this.image); this.moteur?.libere(); }
 }

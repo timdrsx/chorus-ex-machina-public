@@ -35,6 +35,7 @@ HOMMES = ('ténor', 'tenor', 'basse', 'bass', 'baryton', 'bariton', 'homme', 'me
 # impliqué médian 70 contre 185 et 271). « Reprendre le passage » et « Enchaîner » restent des choix de l'étape 2.
 FORME_COUPLETS = 'une'
 MEDIANE_OK = {'albus': (43, 62), 'llane': (58, 79)}  # note médiane confortable de chaque voix
+INSTRUMENTS_DB = -6  # instruments au piano : moins forts qu'une voix (réglage 'instruments_db')
 
 
 def _json(x):
@@ -435,6 +436,49 @@ class Projet:
             E.boites = self.boites
         return E
 
+    def reperes_tempo(self):
+        """De quoi régler le tempo sans quitter les réglages : {'pages': nombre d'images de l'original, 'entete': {page,
+        y0, y1, ratio} (le haut de la première page de musique, jusqu'à la première portée, en fractions de la hauteur)
+        ou None, 'mesures': [place sur l'original ou None] dans l'ordre chanté (mesure jouée n : rang n - 1),
+        'indications': [{mesure, texte}] (« rit. », « a tempo », « Andante » lus)}."""
+        part = self.partition
+        indications = []
+        for x in sorted(part.get('indications') or [], key=lambda x: x['t']):
+            texte = (x.get('texte') or '').strip()
+            if not (agogique.classe(texte)[0] or metronome.tempo_mots(texte)):
+                continue
+            m = max((m for m in part['mesures'] if m['debut'] <= x['t']), key=lambda m: m['debut'])
+            if {'mesure': m['n'], 'texte': texte} not in indications:  # écrit sur plusieurs portées
+                indications.append({'mesure': m['n'], 'texte': texte})
+        pages = self.etat.get('nb_pages') or 0
+        out = {'pages': pages, 'entete': None, 'mesures': [], 'indications': indications}
+        if not pages:
+            return out
+        places = {}
+        try:
+            places = self.edition().places()
+        except Exception:  # noqa: BLE001 - sans place, il reste l'en-tête et les pages entières
+            traceback.print_exc()
+        out['mesures'] = [places.get(m['orig']) for m in part['mesures']]
+        # première page de musique (après une couverture) et sa première portée
+        pl = min((p for p in places.values() if p), key=lambda p: (p['page'], p['portees'][0][0]), default=None)
+        page = pl['page'] if pl else 1
+        y0, y1 = 0.0, 0.35
+        if pl:
+            haut, bas = pl['portees'][0]
+            y1 = min(1.0, bas + (bas - haut) / 2)
+            if self.etat.get('parent') and self.etat['partie']['de'] > 0:
+                # une pièce de messe commence souvent au milieu de la page : son titre, pas la pièce d'avant
+                y0 = max(0.0, haut - 4 * (bas - haut))
+        f = self.dir / 'pages' / f'{page}.png'
+        if f.exists():
+            with f.open('rb') as g:
+                tete = g.read(24)  # largeur et hauteur : dans l'en-tête du PNG
+            L, H = int.from_bytes(tete[16:20], 'big'), int.from_bytes(tete[20:24], 'big')
+            if L and H:
+                out['entete'] = {'page': page, 'y0': y0, 'y1': y1, 'ratio': round(L / H, 5)}
+        return out
+
     def _musicxml_parent(self):
         """MusicXML d'où vient la partition entière (corrections comprises), ou None (PDF lu exactement)."""
         try:
@@ -614,6 +658,8 @@ class Projet:
             # une seule ligne chantée (son nom), les autres jouées au piano dans le mixage : bien plus court à
             # calculer (site sans WebGPU, bêta du 2026-12-10) ; None : toutes les lignes chantées
             'seulement': None,
+            # instruments (portées non chantées) joués au piano : dB par rapport à une voix ; None : pas joués
+            'instruments_db': INSTRUMENTS_DB,
         }
         self.etat['reglages'] = r
         r['voix'] = self.voix_defaut()
@@ -677,9 +723,12 @@ class Projet:
         if _RESUMES.get(self.id, (None,))[0] != cle:
             part = self.partition
             portees = []
-            for p in part['portees']:
+            ecarts = mlignes.ecarts_instruments(part, self.etat['structure'])
+            for i, p in enumerate(part['portees']):
                 cession.cede()  # site : moteur.cession
                 portees.append({'nom': p['nom'], 'notes': len(p['notes']), 'cle': p['cle'],
+                                # non chantée : l'instrument peut-il être joué au piano ?
+                                'jouable': bool(p['notes']) and ecarts.get(i, 0) is not None,
                                 'paroles': sum(1 for n in p['notes'] if n['paroles']),
                                 'divisions_max': mlignes.divisions_max(p),
                                 'divisions_max2': mlignes.divisions_max(p, 2)})
@@ -712,10 +761,10 @@ class Projet:
 
     # --- étape 4 : génération -------------------------------------------------------------
     def depart(self):
-        """Début de la mesure où entre la première voix : l'introduction instrumentale (mesures
-        où toutes les voix se taisent) n'est pas rendue."""
-        t0 = min((F(e['t']) for L in self.lignes().values() for e in L['evts'] if e['pitch'] is not None),
-                 default=F(0))
+        """Début de la mesure où entre la première voix, ou l'instrument joué au piano : les mesures
+        où tout se tait ne sont pas rendues."""
+        t0 = min((F(e['t']) for evts in [L['evts'] for L in self.lignes().values()] + [self.instruments()]
+                  for e in evts if e['pitch'] is not None), default=F(0))
         return max((m['debut'] for m in self.partition['mesures'] if m['debut'] <= t0), default=F(0))
 
     def carte(self, vitesse, avance, depart=0):
@@ -751,6 +800,13 @@ class Projet:
         (pupitres refaits) ne compte pas."""
         nom = self.etat['reglages'].get('seulement')
         return nom if nom and nom in (lignes if lignes is not None else self.lignes()) else None
+
+    def instruments(self):
+        """Notes des instruments à jouer au piano (lignes.instruments) ; aucune si le réglage 'instruments_db' est None.
+        Un projet d'avant ce réglage les joue aussi."""
+        if self.etat['reglages'].get('instruments_db', INSTRUMENTS_DB) is None:
+            return []
+        return mlignes.instruments(self.partition, self.etat['structure'])
 
     def taches(self, vitesse, toutes=False):
         """Une tâche de synthèse par ligne, avec sa clé de cache ; seulement la ligne du réglage 'seulement' s'il y
@@ -830,10 +886,13 @@ class Projet:
                         tr[k] = int(r['voix'].get(k, {}).get('transpose', 0))
                         stems[k] = mixage.piano(lig[k]['evts'], tmap, tr[k], n)
                     stems = {k: stems[k] for k in lig if k in stems}  # ordre des lignes (place dans la stéréo)
+                notes = self.instruments()
+                joue = mixage.accompagnement(notes, tmap, max(len(x) for x in stems.values()),
+                                             float(r.get('instruments_db', INSTRUMENTS_DB))) if notes else None
                 job['fichiers'] += [f.name for f in mixage.mixe(stems, lig, self.partition, tmap, tr, r, pistes,
-                                                                titre, suffixe, au_piano=au_piano)]
+                                                                titre, suffixe, au_piano=au_piano, instruments=joue)]
                 if vitesse == 1:
-                    self._lecteur(stems, lig, tmap, pistes / 'lecteur', titre, au_piano)
+                    self._lecteur(stems, lig, tmap, pistes / 'lecteur', titre, au_piano, joue)
                     job['lecteur'] = True
             job.setdefault('lecteur', False)  # versions lentes seulement
             with zipfile.ZipFile(pistes / f'Pistes - {titre}.zip', 'w', zipfile.ZIP_STORED) as z:
@@ -852,18 +911,23 @@ class Projet:
             job['etat'] = 'erreur'
             job['message'] = f'{type(e).__name__}: {e}'
 
-    def _lecteur(self, stems, lignes, tmap, dossier, titre, au_piano):
+    def _lecteur(self, stems, lignes, tmap, dossier, titre, au_piano, instruments=None):
         """Ce que demande le lecteur de répétition (chantier 11), à la vitesse 1 : voix séparées, partition affichée
         (copie : controle.musicxml est réécrit à chaque relecture) et repère de temps, écrit en dernier. Hors du zip
         et de la liste des pistes."""
-        facteur, voix = mixage.voix_separees(stems, self.etat['reglages'], dossier, titre, au_piano)
+        facteur, voix = mixage.voix_separees(stems, self.etat['reglages'], dossier, titre, au_piano,
+                                             instruments)
         source = self.dir / 'controle.musicxml'
         if not source.exists():
             self.controle()
         shutil.copyfile(source, dossier / 'partition.musicxml')
         duree = max(len(x) for x in stems.values()) / mixage.SR
-        (dossier / 'repere.json').write_text(json.dumps(
-            mixage.repere(lignes, self.partition, tmap, voix, facteur, duree), ensure_ascii=False), encoding='utf-8')
+        rep = mixage.repere(lignes, self.partition, tmap, voix, facteur, duree)
+        # versions lentes : la partition suit aussi leurs enregistrements
+        d = self.depart()
+        rep['lents'] = {f'{v:g}': mixage.debuts_mesures(self.partition, self.carte(v, self.avance(v, d), d))
+                        for v in self.etat['reglages'].get('vitesses') or [] if v != 1}
+        (dossier / 'repere.json').write_text(json.dumps(rep, ensure_ascii=False), encoding='utf-8')
 
     # --- aperçu rapide d'une ligne ------------------------------------------------------------
     def apercu(self, nom, m1, m2, banque_cache):

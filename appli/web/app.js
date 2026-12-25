@@ -422,7 +422,7 @@ function dessineStructure(P) {
             <select class="s-npup"><option value="1" ${s.pupitres.length === 1 ? 'selected' : ''}>1</option><option value="2" ${s.pupitres.length === 2 ? 'selected' : ''}>2 (partition serrée)</option></select></label>
           <label class="petit">Paroles
             <select class="s-paroles"><option value="">les siennes</option>
-            ${P.portees.map((q, j) => j === s.index ? '' : `<option value="${j}" ${s.paroles_de === j ? 'selected' : ''}>celles de « ${esc(q.nom)} » quand elle n'en a pas</option>`).join('')}</select></label>` : '<span class="petit doux">non chantée</span>'}
+            ${P.portees.map((q, j) => j === s.index ? '' : `<option value="${j}" ${s.paroles_de === j ? 'selected' : ''}>celles de « ${esc(q.nom)} » quand elle n'en a pas</option>`).join('')}</select></label>` : !p.jouable ? '<span class="petit doux">non chantée</span>' : `<label class="case petit"><input type="checkbox" class="s-piano" ${s.piano === false ? '' : 'checked'}>Instrument, joué au piano</label>`}
         </div>
         ${s.chante ? `<div class="ps-pupitres">${s.pupitres.map((pu, k) => `
           <div class="ps-pupitre" data-k="${k}">
@@ -436,7 +436,7 @@ function dessineStructure(P) {
     $$('.portee-struct', el).forEach(box => {
       const s = st[+box.dataset.i];
       $('.s-chante', box).onchange = e => { s.chante = e.target.checked; rend(); sale(); };
-      if (!s.chante) return;
+      if (!s.chante) { const c = $('.s-piano', box); if (c) c.onchange = e => { s.piano = c.checked; sale(); }; return; }
       $('.s-paroles', box).onchange = e => { s.paroles_de = e.target.value === '' ? null : +e.target.value; sale(); };
       $('.s-npup', box).onchange = e => {
         s.pupitres = +e.target.value === 2
@@ -495,12 +495,22 @@ function sansPolice(svg) {
   });
 }
 
+// Deux mots sur une note (« que‿es- ») : la lecture les garde dans un seul texte, où Verovio réserve moins de place
+// qu'il n'en faut pour l'arc, et la syllabe suivante s'imprimait par-dessus. La balise <elision> du MusicXML, elle, est
+// mesurée juste. Pour l'affichage seulement.
+function elisions(xml) {
+  return xml.replace(/<text>([^<]*‿[^<]*)<\/text>/g, (_, t) =>
+    t.split('‿').filter(Boolean).map(x => `<text>${x}</text>`).join('<elision>‿</elision>') || '<text/>');
+}
+const ESPACE_MOTS = 2.4;  // entre deux mots des paroles (1,2 pour Verovio : ils se touchaient presque)
+
 async function rendXml(el, xml, { scale = 38, parPage = false } = {}) {
   const t = await verovioPret();
+  xml = elisions(xml);
   // téléphone : lignes plus courtes, donc notes plus grandes (la page de 600 px y était réduite de moitié)
   t.setOptions({ pageWidth: Math.max(petitEcran() ? 420 : 600, el.clientWidth - 20) * 100 / scale, scale, adjustPageHeight: true, footer: 'none',
     header: 'none', breaks: 'auto', pageMarginLeft: 30, pageMarginRight: 30, pageMarginTop: 30,
-    pageMarginBottom: 30, lyricSize: 4.2, svgHtml5: true });
+    pageMarginBottom: 30, lyricSize: 4.2, lyricWordSpace: ESPACE_MOTS, svgHtml5: true });
   // parPage : un bloc par page de l'original, pour rester face au scan
   const blocs = parPage ? decoupePages(xml) : [xml];
   let html = '';
@@ -1160,8 +1170,8 @@ async function svgMesure(mi) {
   let xml = tranche(doc, mi, Math.min(listeMesures().length, mi + 1));
   if (petitEcran()) xml = sansRappels(xml, doc, mi);
   tk2.setOptions({ pageWidth: 3000, scale: 40, adjustPageHeight: true, adjustPageWidth: true, breaks: 'none', footer: 'none',
-    header: 'none', pageMarginLeft: 10, pageMarginRight: 10, pageMarginTop: 10, pageMarginBottom: 10, lyricSize: 4.2, svgHtml5: true });
-  tk2.loadData(xml);
+    header: 'none', pageMarginLeft: 10, pageMarginRight: 10, pageMarginTop: 10, pageMarginBottom: 10, lyricSize: 4.2, lyricWordSpace: ESPACE_MOTS, svgHtml5: true });
+  tk2.loadData(elisions(xml));
   const svg = sansPolice(tk2.renderToSVG(1));
   const taille = n => parseFloat(svg.match(new RegExp(`<svg[^>]*?\\s${n}="([\\d.]+)`))?.[1]) || 100;
   return ed.svgMesure = { mi, xml: source, svg, W: taille('width'), H: taille('height') };
@@ -2349,6 +2359,43 @@ function uniteTempo(ts) {
   return { nom: { 1: 'ronde', 2: 'blanche', 4: 'noire', 8: 'croche', 16: 'double croche' }[den] || `1/${den}`, f: 4 / den };
 }
 
+// --- réglage du tempo : ce qui est écrit sur l'original -----------------------------------
+
+// bande de l'original (fractions de la page) à la largeur de son conteneur ; un toucher ouvre la page entière
+function bandeOriginal(b, titre) {
+  const pos = (a, c) => c >= 1 ? 0 : a / (1 - c) * 100, cw = b.x1 - b.x0, ch = b.y1 - b.y0;
+  return `<button type="button" class="to-bande" data-page="${b.page}" data-y="${b.y0}" data-x="${b.x0}" title="Voir la page entière" aria-label="${esc(titre)} : voir la page entière"
+    style="aspect-ratio:${(cw / ch * b.ratio).toFixed(4)};background-image:url('/api/projets/${encodeURIComponent(etat.id)}/pages/${b.page}.png');background-size:${(100 / cw).toFixed(3)}% auto;
+    background-position:${pos(b.x0, cw).toFixed(3)}% ${pos(b.y0, ch).toFixed(3)}%">${b.cadre ? `<span class="dp-cadre" style="left:${((b.cadre[0] - b.x0) / cw * 100).toFixed(2)}%;width:${((b.cadre[1] - b.cadre[0]) / cw * 100).toFixed(2)}%"></span>` : ''}</button>`;
+}
+
+// autour d'une mesure : le haut du système, où s'écrivent les tempos, sur une demi-largeur de page
+function bandeMesure(pl) {
+  const [haut, bas] = pl.portees[0], il = (bas - haut) / 4, l = Math.min(1, Math.max(0.5, pl.x1 - pl.x0 + 0.04));
+  const x0 = Math.min(1 - l, Math.max(0, pl.x0 - 0.06));
+  return { page: pl.page, ratio: pl.ratio || 0.707, x0, x1: x0 + l, y0: Math.max(0, haut - 8 * il), y1: Math.min(1, bas + 4 * il), cadre: [pl.x0, pl.x1] };
+}
+
+// l'original entier, par-dessus les réglages, ouvert à la bonne hauteur
+function ouvreOriginal(pages, page = 1, y = 0, x = 0) {
+  const d = document.createElement('dialog');
+  d.className = 'original';
+  d.innerHTML = `<div class="or-tete"><b>Partition d'origine</b><button class="mini" autofocus>✕ Fermer</button></div>
+    <div class="or-pages">${Array.from({ length: pages }, (_, i) => `<img src="/api/projets/${encodeURIComponent(etat.id)}/pages/${i + 1}.png" alt="Page ${i + 1} de l'original">`).join('')}</div>`;
+  document.body.append(d);
+  const ferme = () => d.close();
+  $('button', d).onclick = ferme;
+  d.onclick = e => { if (e.target === d) ferme(); };
+  window.addEventListener('hashchange', ferme);
+  d.onclose = () => { window.removeEventListener('hashchange', ferme); d.remove(); };
+  d.showModal();
+  const zone = $('.or-pages', d), imgs = $$('img', d);
+  Promise.all(imgs.slice(0, page).map(i => i.decode().catch(() => {}))).then(() => {
+    const im = imgs[page - 1];
+    if (im) zone.scrollTop = im.offsetTop + Math.max(0, y - 0.02) * im.offsetHeight, zone.scrollLeft = x * im.offsetWidth;
+  });
+}
+
 function vueReglages() {
   const P = etat.P, r = P.reglages, B = P.banques;
   const noms = Object.keys(P.lignes);
@@ -2381,10 +2428,12 @@ function vueReglages() {
         <button id="voir-pron">Voir la transcription mot par mot</button>
         <div id="pron"></div>
       </details>
-      <details class="carte pli" ${pli}>
+      <details class="carte pli carte-tempo" ${pli}>
         <summary><h2>Tempo</h2></summary>
+        <div id="t-original" hidden></div>
         ${r.tempo_lu ? '<p class="doux petit">Tempos lus dans la partition (ceux que joue le logiciel d\'édition).</p>' : '<p class="alerte petit">Aucun tempo lu dans la partition : vérifie celui-ci.</p>'}
-        <table><thead><tr><th>Mesure</th><th>Pulsation</th><th>Progressif</th><th></th></tr></thead><tbody id="tempos"></tbody></table>
+        <table class="table-tempo"><thead><tr><th>Mesure</th><th>Pulsation</th><th>Progressif</th><th></th></tr></thead><tbody id="tempos"></tbody></table>
+        <div id="t-autres" hidden></div>
         <p class="doux petit">Progressif : la pulsation glisse jusqu'au changement suivant (ritardando, accelerando), vers la valeur indiquée ou, à défaut, vers celle du changement suivant.</p>
         <div class="actions" style="margin-top:.5rem"><button class="mini" id="ajout-tempo">+ Changement de tempo</button></div>
         <h3>Vitesses</h3>
@@ -2410,6 +2459,7 @@ function vueReglages() {
         <label class="champ"><span>Les autres voix, derrière la tienne : <b id="v-autres">${r.autres_db} dB</b></span><input type="range" id="r-autres" min="-30" max="0" step="1" value="${r.autres_db}"></label>
         <div class="ligne-champs">
           <label class="champ"><span>Piano qui double ta ligne</span><select id="r-piano">${opt({ '': 'Non', '-18': 'Discret', '-12': 'Moyen', '-6': 'Fort' }, r.piano_db == null ? '' : String(r.piano_db))}</select></label>
+          ${P.structure.some(s => !s.chante && s.piano !== false && P.portees[s.index].jouable) ? `<label class="champ"><span>Instruments, joués au piano</span><select id="r-instruments">${opt({ '': 'Non', '-12': 'Discrets', '-6': 'Moyens', '-3': 'Forts' }, r.instruments_db === null ? '' : String(r.instruments_db ?? -6))}</select></label>` : ''}
           <label class="champ"><span>Stéréo</span><select id="r-stereo">${opt({ spatial: 'Chœur réparti, ta voix au centre', separe: 'Ta voix à gauche, le chœur à droite' }, r.stereo)}</select></label>
           <label class="champ"><span>Qualité MP3</span><select id="r-debit">${opt({ 128: '128 kb/s', 160: '160 kb/s', 192: '192 kb/s', 256: '256 kb/s' }, String(r.debit))}</select></label>
         </div>
@@ -2473,6 +2523,14 @@ function vueReglages() {
   // tempo (pos : fraction de noire écrite « 3/2 »)
   const evalPos = p => { const [a, b] = String(p || '0').split('/'); return +a / (+b || 1); };
   const corpsT = $('#tempos');
+  let reperes = null;  // ce qui est écrit sur l'original, arrivé après l'affichage des réglages
+  const ecrits = n => (reperes?.indications || []).filter(x => x.mesure === n).map(x => `« ${esc(x.texte)} »`).join(' ');
+  // sous un changement de tempo : la bande de l'original où il est écrit (celle du début est dans l'en-tête)
+  const original = (t, i) => {
+    const pl = i && reperes?.mesures[t.mesure - 1], mots = ecrits(t.mesure);
+    if (!pl && !mots) return '';
+    return `<tr class="t-extrait"><td colspan="4">${mots ? `<span class="petit">Écrit : ${mots}</span>` : ''}${pl ? bandeOriginal(bandeMesure(pl), `Mesure ${t.mesure} sur l'original`) : ''}</td></tr>`;
+  };
   const rendT = () => {
     corpsT.innerHTML = r.tempos.map((t, i) => {
       const m = P.mesures_info[Math.min(Math.max(t.mesure, 1), P.mesures) - 1], u = uniteTempo(m.ts);
@@ -2480,9 +2538,22 @@ function vueReglages() {
         ${m.num !== String(m.n) ? `<span class="petit doux">(m. ${esc(m.num)}${m.passage > 1 ? `, ${m.passage}e fois` : ''})</span>` : ''}</td>
         <td><input type="number" class="t-bpm" value="${Math.round(t.qpm / u.f * 10) / 10}" min="20" max="400" step="1"> à la ${u.nom}</td>
         <td><input type="checkbox" class="t-prog" aria-label="Progressif" ${t.progressif ? 'checked' : ''}>${t.progressif ? ` → <input type="number" class="t-fin" value="${t.qpm_fin ? Math.round(t.qpm_fin / u.f * 10) / 10 : ''}" placeholder="${r.tempos[i + 1] ? Math.round(r.tempos[i + 1].qpm / u.f * 10) / 10 : ''}" min="20" max="400" step="1" title="Pulsation atteinte au changement suivant (vide : celle du changement suivant)">` : ''}</td>
-        <td>${i ? '<button class="mini t-sup" aria-label="Supprimer">✕</button>' : ''}</td></tr>`;
+        <td>${i ? '<button class="mini t-sup" aria-label="Supprimer">✕</button>' : ''}</td></tr>${original(t, i)}`;
     }).join('');
-    $$('tr', corpsT).forEach(tr => {
+    const reste = (reperes?.indications || []).filter(x => !r.tempos.some(t => t.mesure === x.mesure));
+    $('#t-autres').hidden = !reste.length;
+    $('#t-autres').innerHTML = reste.length ? `<h3>Aussi écrit dans la partition</h3>${reste.map(x => {
+      const pl = reperes.mesures[x.mesure - 1];
+      return `<div class="t-ecrit">Mesure ${x.mesure} : « ${esc(x.texte)} » <button class="mini" data-m="${x.mesure}">+ Changer le tempo ici</button>
+        ${pl ? bandeOriginal(bandeMesure(pl), `Mesure ${x.mesure} sur l'original`) : ''}</div>`;
+    }).join('')}` : '';
+    $$('[data-m]', $('#t-autres')).forEach(b => b.onclick = () => {
+      const n = +b.dataset.m, avant = r.tempos.filter(t => t.mesure < n).pop() || r.tempos[0];
+      r.tempos.push({ mesure: n, pos: '0', qpm: avant.qpm });
+      r.tempos.sort((a, b) => a.mesure - b.mesure || evalPos(a.pos) - evalPos(b.pos));
+      sauveReglages({ tempos: r.tempos }); rendT();
+    });
+    $$('tr[data-i]', corpsT).forEach(tr => {
       const t = r.tempos[+tr.dataset.i];
       const maj = () => { r.tempos.sort((a, b) => a.mesure - b.mesure || evalPos(a.pos) - evalPos(b.pos)); sauveReglages({ tempos: r.tempos }); rendT(); };
       $('.t-m', tr).onchange = e => { t.mesure = +e.target.value; t.pos = '0'; maj(); };
@@ -2493,6 +2564,25 @@ function vueReglages() {
     });
   };
   rendT();
+  const projetT = etat.id;
+  api.get(`/api/projets/${projetT}/tempo/reperes`).then(x => {
+    const el = $('#t-original');
+    if (etat.id !== projetT || !el || !corpsT.isConnected) return;
+    reperes = x;
+    if (x.pages) {
+      el.hidden = false;
+      el.innerHTML = `${x.entete ? `<span class="dp-legende">Début de la partition d'origine</span>${bandeOriginal({ x0: 0, x1: 1, ...x.entete }, 'Début de la partition')}` : ''}
+        <button class="mini" id="t-pages">Voir toute la partition d'origine</button>`;
+      $('#t-pages').onclick = () => ouvreOriginal(x.pages);
+      $('.carte-tempo').addEventListener('click', e => {
+        const b = e.target.closest('.to-bande');
+        if (b) ouvreOriginal(x.pages, +b.dataset.page, +b.dataset.y, +b.dataset.x);
+      });
+    }
+    // une valeur en cours de saisie n'est pas effacée : les bandes viendront au prochain changement
+    if (corpsT.contains(document.activeElement)) document.activeElement.addEventListener('blur', () => setTimeout(() => corpsT.isConnected && rendT()), { once: true });
+    else rendT();
+  }).catch(() => {});  // sans repères, le réglage reste possible
   $('#ajout-tempo').onclick = () => { const d = r.tempos[r.tempos.length - 1]; r.tempos.push({ mesure: Math.min(P.mesures, d.mesure + 8), pos: '0', qpm: d.qpm }); sauveReglages({ tempos: r.tempos }); rendT(); };
   const majVit = () => sauveReglages({ vitesses: r.vitesses = $('#r-lent').checked ? [1, +$('#r-lent-pc').value / 100] : [1] });
   $('#r-lent').onchange = majVit; $('#r-lent-pc').onchange = majVit;
@@ -2508,6 +2598,7 @@ function vueReglages() {
   $('#r-autres').oninput = e => $('#v-autres').textContent = e.target.value + ' dB';
   $('#r-autres').onchange = e => sauveReglages({ autres_db: r.autres_db = +e.target.value });
   $('#r-piano').onchange = e => sauveReglages({ piano_db: r.piano_db = e.target.value === '' ? null : +e.target.value });
+  if ($('#r-instruments')) $('#r-instruments').onchange = e => sauveReglages({ instruments_db: r.instruments_db = e.target.value === '' ? null : +e.target.value });
   $('#r-stereo').onchange = e => sauveReglages({ stereo: r.stereo = e.target.value });
   $('#r-debit').onchange = e => sauveReglages({ debit: r.debit = +e.target.value });
   $$('.r-sortie').forEach(c => c.onchange = () => {
@@ -2607,12 +2698,17 @@ async function vuePistes() {
     el.innerHTML = `<div id="repetition">${prepare}</div><div class="carte">
       <div class="actions" style="margin-top:0"><h2 style="margin:0">${f.length} fichiers prêts</h2><span class="espace"></span>
         ${j.zip ? `<a class="bouton principal" href="${url(j.zip)}">Tout télécharger (.zip)</a>` : ''}</div>
-      <p class="doux petit">${esc(j.message || (j.quand ? 'Générées le ' + j.quand : ''))}. Chaque piste commence par le décompte.</p>
+      <p class="doux petit">${esc(j.message || (j.quand ? 'Générées le ' + j.quand : ''))}. Chaque piste commence par le décompte.${j.lecteur ? ' La partition suit celle que tu écoutes.' : ''}</p>
       ${f.map(x => `<div class="piste"><span>${esc(x.replace(/\.mp3$/, '').replace(P.titre + ' - ', ''))}</span>
         <audio controls preload="none" src="${url(x)}"></audio><a class="bouton mini" href="${url(x)}" download>MP3</a></div>`).join('')}
       <p class="petit doux" style="margin-top:1rem">Voix : Albus Korde from LUNAI Project et Llane Crow from LUNAI Project (lunaiproject.github.io) — usage non commercial, crédits à mentionner si tu partages.</p>
       <div class="actions"><button data-va="3">← Modifier les réglages</button><span class="espace"></span><button class="mini" id="purge" title="Les pistes et les lignes chantées gardées sont effacées ; elles se recalculent en générant à nouveau">Effacer les pistes</button></div></div>`;
-    if (j.lecteur) { repetition = new LecteurRepetition($('#repetition'), P.id); repetition.ouvre(); }
+    if (j.lecteur) { 
+      repetition = new LecteurRepetition($('#repetition'), P.id);
+      // la partition suit aussi les enregistrements ci-dessous ; vitesse d'une version lente : dans son nom (projet.genere)
+      repetition.relie($$('.piste', el).map((x, i) => ({ audio: $('audio', x), nom: $('span', x).textContent, vitesse: +(/\(lent x([\d.]+)\)\.mp3$/.exec(f[i])?.[1] || 1) })));
+      repetition.ouvre();
+    }
     if ($('#rep-prepare')) $('#rep-prepare').onclick = async () => {
       try { await api.envoie('POST', `/api/projets/${P.id}/generer`, {}); } catch (e) { toast(e.message, true); }
       suivre();

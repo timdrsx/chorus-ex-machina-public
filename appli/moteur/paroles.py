@@ -81,6 +81,26 @@ def espeak_api(mot, langue):
     return tuple(phones)
 
 
+# Une lettre accentuée seule (« é-gal » coupé, « d'é- ») est épelée par espeak-ng : « é » se chantait « accent aigu ».
+# Elle est réécrite pour lui par un son : un mot français qui s'y réduit, la voyelle sans accent ailleurs.
+LETTRES_SEULES = {'fr': {'é': 'hé', 'è': 'haie', 'ê': 'haie', 'ë': 'haie', 'à': 'a', 'â': 'a', 'î': 'i', 'ï': 'i',
+                         'ô': 'o', 'ö': 'o', 'ù': 'ou', 'û': 'u', 'ü': 'u'}}
+LETTRE_SEULE = re.compile(r"(?<![^\W\d_])[àâäáéèêëîïíìôöóòùûüú](?![^\W\d_])")
+
+
+def transcrit(texte, langue):
+    """espeak_api, sans que les lettres seules soient épelées (« accent aigu », « i grec »)."""
+    if langue == 'fr' and texte == 'y':
+        texte = 'i'
+
+    def son(m):
+        c = m.group()
+        if langue in LETTRES_SEULES:
+            return LETTRES_SEULES[langue].get(c) or _sans_accents(c)
+        return c if langue == 'de' and c in 'äöü' else _sans_accents(c)
+    return espeak_api(LETTRE_SEULE.sub(son, unicodedata.normalize('NFC', texte)), langue)
+
+
 # --- anglais : dictionnaire CMU ------------------------------------------------------
 
 ARPA_API = {'AA': 'ɑ', 'AE': 'æ', 'AH': 'ʌ', 'AO': 'ɔ', 'AW': 'aʊ', 'AY': 'aɪ', 'EH': 'ɛ', 'ER': 'ɝ', 'EY': 'eɪ',
@@ -309,7 +329,7 @@ def reecrit(mot, langue):
 
 
 def francais(mot):
-    return list(espeak_api(reecrit(mot, 'fr'), 'fr'))
+    return list(transcrit(reecrit(mot, 'fr'), 'fr'))
 
 
 # --- langues et accents : vers les phonèmes de la voix --------------------------------
@@ -730,6 +750,8 @@ def enchaine(mots, sons):
         a, b = mots[k], mots[k + 1]
         if a['phrase'] != b['phrase'] or a['langue'] not in ENCHAINE_LANGUES or b['langue'] != a['langue']                 or a.get('ponct'):
             continue
+        if b.get('partage'):
+            continue  # la même note : « glo-ri-a‿e- » se réunit plus loin
         if not sons[k] or not sons[k + 1] or b['syls'][0].startswith('h') or re.search(r'[‿~_]', b['txt'][0]):
             continue
         fin, debut = sons[k][-1], sons[k + 1][0]
@@ -784,6 +806,51 @@ def glisse(p):
     return p
 
 
+# fin de mot en « e » muet, jamais le début d'un autre mot malgré sa majuscule (« pré-sen-Ce ») ; « Le », « De »… sont des mots
+FIN_MUETTE = re.compile(r'(?!([lmtsdnj]|qu)es?$)[^\W\d_aeiouyàâéèêëîïôûùœ]+es?')
+
+
+def compose(syls, suite, langue):
+    """La syllabe « suite » commence un nouveau mot d'un composé écrit avec son trait d'union, en français : « Très-Haut »
+    (« trèshaut » se lisait « trécho »), « Jé-sus-Christ ». Pas un mot tout en capitales."""
+    if langue != 'fr':
+        return False
+    fin = syls[-1]
+    if FIN_MUETTE.fullmatch(nettoie_syllabe(suite)):
+        return False
+    return (len(syls) == 1 and nettoie_syllabe(fin) == 'très'
+            or suite[:1].isupper() and suite[1:2].islower() and fin[-1:].islower() and len(fin) > 1)
+
+
+def separe(mots, par_evt, defaut):
+    """Mots distincts que les traits d'union enchaînent sans coupure, chacun avec sa langue : deux mots sur une même
+    note (« Ver-be‿é-gal » : « Ver-be » et « é-gal », qui partage=True la dernière note du premier) et composés
+    (compose). D'un seul tenant, « u-ni-que‿es-pé-ran-ce » donnait « uniquepérance » et un « es » lu « è »."""
+    out = []
+    for m in mots:
+        def nouveau(partage=False):
+            out.append({'idx': [], 'txt': [], 'brut': [], 'phrase': m['phrase'], 'partage': partage})
+
+        def ajoute(i, t):
+            out[-1]['idx'].append(i)
+            out[-1]['txt'].append(t)
+            out[-1]['brut'].append(t)
+        nouveau()
+        n = len(m['idx'])
+        for j, (i, t) in enumerate(zip(m['idx'], m['txt'])):
+            bouts = re.split(r'[‿~_]', t, maxsplit=1)
+            if 0 < j < n - 1 and len(bouts) == 2 and all(map(nettoie_syllabe, bouts)):
+                ajoute(i, bouts[0])
+                nouveau(partage=True)
+                t = bouts[1]
+            elif j and compose(out[-1]['txt'], t, par_evt.get(i, defaut)):
+                nouveau()
+            ajoute(i, t)
+    for m in out:
+        m['langue'] = par_evt.get(m['idx'][-1 if m['partage'] else 0], defaut)
+    return out
+
+
 class Prononciation:
     def __init__(self, reglages=None):
         r = reglages or {}
@@ -829,7 +896,7 @@ class Prononciation:
             if self.r_roule:
                 ph = ['r' if p == 'ʁ' else p for p in ph]
             return ph
-        return list(espeak_api(lu, langue))
+        return list(transcrit(lu, langue))
 
     def mot(self, syls, langue, ph=None):
         """[(phones API, noyau)] par syllabe du mot. ph : phonèmes du mot déjà connus (pris dans sa phrase)."""
@@ -957,7 +1024,7 @@ class Prononciation:
         lus = [reecrit(self.lexique.get(t, t), langue) for t in textes]
         seuls = [self.api_mot(t, langue) for t in textes]
         ponct = ponct or [False] * len(lus)
-        bloc = self._ajuste(list(espeak_api(' '.join(t + (',' if p else '') for t, p in zip(lus, ponct)), langue)),
+        bloc = self._ajuste(list(transcrit(' '.join(t + (',' if p else '') for t, p in zip(lus, ponct)), langue)),
                             langue)
         proj, cout = projette(bloc, seuls)
         if proj is None or cout > ECART_MAX:
@@ -1022,8 +1089,8 @@ class Prononciation:
         else:
             par_evt = {i: e['langue'] for i, e in enumerate(evts) if 'langue' in e}
         out, rapport = {}, []
+        mots = separe(mots, par_evt, self.langues[0])
         for m in mots:
-            m['langue'] = par_evt.get(m['idx'][0], self.langues[0])
             m['parts'] = [re.split(r'[‿~_]', t) for t in m['txt']]
             # mot principal = syllabes sans élision ; les morceaux élidés sont des mots à part
             m['syls'] = [nettoie_syllabe(p[-1] if j == 0 else p[0]) or 'a' for j, p in enumerate(m['parts'])]
@@ -1060,9 +1127,14 @@ class Prononciation:
             n = enchaine(mots, sons)
             if self.journal is not None:
                 self.journal.append(('enchaine', n))
-        for m, ss in zip(mots, sons):
+        for k, (m, ss) in enumerate(zip(mots, sons)):
             table = self.table(m['langue'])
-            for i, (phones, nuc) in zip(m['idx'], ss):
+            for j, (i, (phones, nuc)) in enumerate(zip(m['idx'], ss)):
+                if m['partage'] and j == 0:
+                    continue  # chantée avec la fin du mot précédent
+                if j == len(ss) - 1 and k + 1 < len(mots) and mots[k + 1]['partage']:
+                    phones, nuc = reunit([(phones, nuc), sons[k + 1][0]], 0, [m['syls'][j], mots[k + 1]['syls'][0]],
+                                         m['langue'])
                 out[i] = self.voix(phones, nuc, table)
             rapport.append({'mot': '-'.join(m['brut']), 'langue': m['langue'],
                             'api': ' | '.join(''.join(x[0]) for x in ss),

@@ -1652,6 +1652,20 @@ def _divisions_en_tete(path):
     return ET.tostring(racine, encoding='unicode') if corrige else None
 
 
+def _transpositions(path):
+    """{identifiant de partie: demi-tons entre la note écrite et la note entendue} (<transpose> : trompette en si♭,
+    contrebasse). Lu dans le fichier : music21 en suppose un d'après le nom de l'instrument, même quand rien n'est écrit."""
+    out = {}
+    for part in _xml_brut(path).findall('part'):
+        t = part.find('.//transpose')
+        if t is not None:
+            try:
+                out[part.get('id')] = round(float(t.findtext('chromatic') or 0)) + 12 * int(t.findtext('octave-change') or 0)
+            except ValueError:
+                pass
+    return out
+
+
 def lire_musicxml(path, source, reprises=True):
     path = Path(path)
     try:
@@ -1784,6 +1798,7 @@ def lire_musicxml(path, source, reprises=True):
     portees = []
     # partie à plusieurs portées (accolade) à côté de parties qui n'en ont qu'une : un clavier (voir lignes._claviers)
     clavier = len({isinstance(p, stream.PartStaff) for p in parts}) > 1
+    ecarts = _transpositions(path)
     for pi, p in enumerate(parts):
         nom = (p.partName or (p.getInstrument().instrumentName if p.getInstrument() else None) or f'Portée {pi+1}')
         nom = nom.strip()
@@ -1821,6 +1836,10 @@ def lire_musicxml(path, source, reprises=True):
                         'textes': textes})
         if clavier and isinstance(p, stream.PartStaff):
             portees[-1]['accolade'] = True
+        # instrument transpositeur : les hauteurs restent celles qui sont écrites (lignes.instruments)
+        ecart = next((ecarts[g] for g in p.groups if g in ecarts), 0)  # music21 y range l'identifiant de la partie
+        if ecart:
+            portees[-1]['transposition'] = ecart
     if source == 'omr' and _partie_unique_homr(path):
         _separe_systemes(portees, mesures, _systemes(mlists[0]), alertes)
         for po in portees[len(parts):]:  # portées ajoutées : leur nom compte aussi pour les distinguer

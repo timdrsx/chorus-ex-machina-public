@@ -509,6 +509,11 @@ def edition_places(ident):
     return en_json({str(k): v for k, v in charge_lu(ident).edition().places().items()})
 
 
+def reperes_tempo(ident):
+    """En-tête de l'original, place des mesures et indications écrites, montrés à côté du réglage du tempo."""
+    return en_json(relit_si_besoin(charge_lu(ident)).reperes_tempo())
+
+
 def edition_op(ident, req):
     P = charge_lu(ident)
     op, cible = req.pop('op', None), req.pop('id', None)
@@ -961,6 +966,7 @@ ROUTES = [
     ('GET', rf'/api/projets/{_ID}/edition\.musicxml', edition_xml, None),
     ('GET', rf'/api/projets/{_ID}/edition/index', edition_index, None),
     ('GET', rf'/api/projets/{_ID}/edition/places', edition_places, None),
+    ('GET', rf'/api/projets/{_ID}/tempo/reperes', reperes_tempo, None),
     ('POST', rf'/api/projets/{_ID}/edition', edition_op, 'objet'),
     ('POST', rf'/api/projets/{_ID}/edition/annuler', edition_annule, None),
     ('POST', rf'/api/projets/{_ID}/edition/retablir', edition_retablit, None),

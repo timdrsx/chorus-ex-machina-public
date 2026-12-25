@@ -22,7 +22,7 @@ VOIX = [{'nom': 'Soprano', 'place': -0.6, 'piano': True}, {'nom': 'Alto', 'place
 def _js(code):
     src = (APPLI / 'web' / 'repetition.js').read_text(encoding='utf-8')
     prog = src + f'\nconst M = {json.dumps(MESURES)}, V = {json.dumps(VOIX)};\nconsole.log(JSON.stringify({code}));\n'
-    r = subprocess.run([DENO, 'eval', '--quiet', prog], capture_output=True, text=True, encoding='utf-8', timeout=60)
+    r = subprocess.run([DENO, 'run', '--quiet', '-'], input=prog, capture_output=True, text=True, encoding='utf-8', timeout=60)
     assert r.returncode == 0, r.stderr
     return json.loads(r.stdout.strip().splitlines()[-1])
 
@@ -53,6 +53,11 @@ def test_voix_proposee():
                                                                                                          'Soprano']
 
 
+def test_instruments_jamais_proposes():
+    v = "[{nom: 'Instruments (piano)', piano: true, instruments: true}, {nom: 'Alto'}]"
+    assert _js(f"maVoixDepart({v}, 'Instruments (piano)')") == 'Alto'
+
+
 def test_mesure_sous_la_souris():
     rects = '[{x0: 0, x1: 50, y0: 0, y1: 80}, {x0: 50, x1: 100, y0: 0, y1: 80}, {x0: 0, x1: 50, y0: 84, y1: 160}]'
     points = [(10, 40), (70, 90), (10, 83), (10, 200), (120, 40)]
@@ -81,6 +86,26 @@ def test_un_tour():
     # sans décompte ni respiration : le son part tout de suite, la boucle dure exactement son passage
     r = _js('prepareTour({t0: 4, fin: 10, vitesse: 1})')
     assert r == {'duree': 6, 'jeu': 0, 'de': 4, 'musique': 0, 'clics': []}
+
+
+def test_trait_dans_la_mesure():
+    # 4/4 dont le dernier temps traîne (« rit. ») ; notes aux temps 1, 3 et 4, place de chacune dans la mesure
+    m = "{debut: 10, fin: 16, temps: [10, 11, 12, 13]}"
+    p = _js(f'pointsTrait({m}, 4, [[0, 0.2], [2, 0.5], [3, 0.8]])')
+    assert p == [[10, 0.2], [12, 0.5], [13, 0.8], [16, 1]]
+    assert _js(f'[9, 11, 14.5, 20].map(t => interpole({json.dumps(p)}, t))') == pytest.approx([0.2, 0.35, 0.9, 1])
+    # sans note au début, du bord gauche ; une note gravée plus à gauche que la précédente ne fait pas reculer le trait
+    assert _js(f'pointsTrait({m}, 4, [[2, 0.5], [3, 0.4]])') == [[10, 0], [12, 0.5], [16, 1]]
+    # levée de deux temps et demi : les temps ne la partagent pas également, allure égale
+    assert _js('pointsTrait({debut: 0, fin: 5, temps: [0, 2]}, 2.5, [[0, 0.1], [2, 0.6]])') == [[0, 0.1], [4, 0.6], [5, 1]]
+
+
+def test_enregistrement_lent():
+    # sans les débuts de mesure de la version lente (pistes d'avant) : tout s'étire, sauf les 0,6 s de respiration
+    m = '[{debut: null, fin: null}, {debut: 4.6, fin: 8.6}, {debut: 8.6, fin: 12.6}]'
+    assert _js(f'correspondance({{mesures: {m}}}, 0.5)') == [[0, 0], [8.6, 4.6], [16.6, 8.6], [24.6, 12.6]]
+    r = f"{{mesures: {m}, lents: {{'0.5': [null, 8.6, 17, 25]}}}}"
+    assert _js(f'correspondance({r}, 0.5)') == [[0, 0], [8.6, 4.6], [17, 8.6], [25, 12.6]]
 
 
 def test_repere_du_moteur_et_de_la_page_a_la_meme_version():

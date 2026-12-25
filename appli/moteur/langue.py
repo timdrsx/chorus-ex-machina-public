@@ -69,8 +69,16 @@ def mots_ligne(evts):
         cur['brut'] += e['texte']
         # « te‿es-pan-te », deux mots sur une note : celui que le trait d'union continue (comme Prononciation.ligne)
         bouts = re.split(r'[‿~_]', e['texte'])
+        fin = t + e.get('dur', 1 if 't' not in e else 0)
+        cur['fin'] = fin
+        if cur['mot'] and len(bouts) > 1 and syl == 'middle':
+            # « Ver-be‿é-gal » : fin d'un mot et début du suivant (comme paroles.separe)
+            cur['brut'] = cur['brut'][:-len(e['texte'])] + bouts[0]
+            cur['mot'] += paroles.nettoie_syllabe(bouts[0])
+            cur = {'idx': [i], 'brut': bouts[-1], 'mot': paroles.nettoie_syllabe(bouts[-1]), 't': t, 'fin': fin}
+            out.append(cur)
+            continue
         cur['mot'] += paroles.nettoie_syllabe(bouts[0] if cur['mot'] else bouts[-1])
-        cur['fin'] = t + e.get('dur', 1 if 't' not in e else 0)
         if syl in ('end', 'single'):
             cur = None
     return out

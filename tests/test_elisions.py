@@ -1,9 +1,13 @@
 """Deux mots chantés sur une même note (« te‿es-pan-te ») : dans le PDF, le petit arc est un dessin et le texte n'a
 qu'une espace ; aucune des deux syllabes ne doit se perdre."""
+import re
+import shutil
+import subprocess
 from fractions import Fraction as F
 
 import graveur as G
 import pytest
+from conftest import APPLI
 from graveur import Mesure, Note as N
 from moteur import langue
 from moteur import paroles as P
@@ -60,8 +64,55 @@ def _api(langue, *syls):
     return ' '.join(r['api'] for r in P.Prononciation({'langues': [langue]}).ligne(evts)[1])
 
 
+def _sons(texte, langue='fr'):
+    """Jetons de la voix chantés sur chaque note."""
+    evts = []
+    for mot in texte.split():
+        ss = mot.split('-')
+        evts += [{'pitch': 60, 'langue': langue, 'texte': x, 'syl': 'single' if len(ss) == 1 else 'begin' if j == 0
+                  else 'end' if j == len(ss) - 1 else 'middle'} for j, x in enumerate(ss)]
+    out, _ = P.Prononciation({'langues': [langue]}).ligne(evts)
+    assert sorted(out) == list(range(len(evts)))
+    return [' '.join(t.split('/')[-1] for t in out[i][0]) for i in range(len(evts))]
+
+
+@pytest.mark.parametrize('texte,attendu', [
+    # un chant du réglage : « Ver-b'accent-aigu-gal au Trécho », « u-ni-què-pé-ran-ce »
+    ('Ver-be‿é-gal au Très-Haut,', ['v eh r', 'b ae', 'g ah', 'l oo', 't r eh', 'oo']),
+    ('No-tre‿u-ni-que‿es-pé-ran-ce,', ['n oo', 't r uh', 'n ih', 'k eh s', 'p ae', 'r en', 's ee']),
+])
+def test_deux_mots_sur_une_note_se_prononcent_separement(texte, attendu):
+    assert _sons(texte) == attendu
+
+
+def test_les_mots_d_un_compose_se_prononcent_separement():
+    assert _sons('Très-haut') == ['t r eh', 'oo']
+    assert _sons('Jé-sus-Christ')[2] == 'k r ih s t'
+    assert _sons('lou-ez-Le') == ['l ou', 'ae', 'l ee']
+    # majuscule égarée sur une fin muette : un seul mot
+    assert _sons('pré-sen-Ce') == _sons('pré-sen-ce')
+    # pas un mot dont chaque syllabe, ou toutes les lettres, sont en capitales
+    assert _api('fr', ('GLOI', 'begin'), ('RE', 'end')) == 'ɡlwa | rə'
+
+
+@pytest.mark.parametrize('langue', ['fr', 'es', 'it', 'de', 'en'])
+@pytest.mark.parametrize('lettre', 'éèêâîïôûy')
+def test_une_lettre_seule_n_est_pas_epelee(langue, lettre):
+    # espeak-ng épelle « é » : « accent aigu » (le « y » n'est un mot qu'en français et en espagnol)
+    if lettre != 'y' or langue == 'fr':
+        assert len(P.transcrit(lettre, langue)) <= 2
+        if langue == 'fr':
+            assert len(P.transcrit("l'" + lettre, langue)) == 2
+
+
+def test_la_langue_voit_les_deux_mots_d_une_note():
+    evts = [{'pitch': 60, 'texte': t, 'syl': s} for t, s in (('Ver', 'begin'), ('be‿é', 'middle'), ('gal', 'end'))]
+    assert [(m['mot'], m['brut'], m['idx']) for m in langue.mots_ligne(evts)] == [
+        ('verbe', 'Verbe', [0, 1]), ('égal', 'égal', [1, 2])]
+
+
 def test_le_e_muet_s_elide_en_francais():
-    assert _api('fr', ('gloi', 'begin'), ('re‿im', 'middle'), ('mor', 'middle'), ('tel', 'end')).startswith('ɡlwa | rim |')
+    assert _sons('gloi-re‿im-mor-tel')[:2] == ['g l w ah', 'r ih']
     assert _api('fr', ('ter', 'begin'), ('re‿et', 'end')) == 'tɛ | re'
     # pas devant un h écrit, et un seul mot garde son « e »
     assert 'ə' in _api('fr', ('gran', 'begin'), ('de‿haie', 'end'))
@@ -76,3 +127,14 @@ def test_la_langue_se_decide_sur_le_mot_principal():
     evts = [{'pitch': 60, 'texte': t, 'syl': s} for t, s in
             (('te‿es', 'begin'), ('pan', 'middle'), ('te', 'end'), ('ter', 'begin'), ('re‿et', 'end'))]
     assert [m['mot'] for m in langue.mots_ligne(evts)] == ['espante', 'terre']
+
+
+@pytest.mark.skipif(shutil.which('deno') is None, reason='Deno absent')
+def test_l_affichage_separe_les_deux_mots():
+    # un seul texte « que‿es » : Verovio n'y compte pas la largeur de l'arc, la syllabe suivante s'imprimait dessus
+    src = (APPLI / 'web' / 'app.js').read_text(encoding='utf-8')
+    fonction = re.search(r'^function elisions\(xml\) \{\n.*?^\}', src.replace('\r\n', '\n'), re.M | re.S).group()
+    prog = fonction + "\nconsole.log(elisions('<text>que‿es</text><text>pé</text><text>‿</text>'));"
+    r = subprocess.run([shutil.which('deno'), 'eval', '--quiet', prog], capture_output=True, text=True,
+                       encoding='utf-8', timeout=60)
+    assert r.stdout.strip() == '<text>que</text><elision>‿</elision><text>es</text><text>pé</text><text/>', r.stderr

@@ -98,7 +98,7 @@ def test_resume_garde_ses_lignes_tant_que_rien_ne_change(tmp_path, monkeypatch):
     def direct(Q):
         part = Q.partition
         lig = Q.lignes()
-        return ([{'nom': p['nom'], 'notes': len(p['notes']), 'cle': p['cle'],
+        return ([{'nom': p['nom'], 'notes': len(p['notes']), 'cle': p['cle'], 'jouable': bool(p['notes']),
                   'paroles': sum(1 for n in p['notes'] if n['paroles']), 'divisions_max': mlignes.divisions_max(p),
                   'divisions_max2': mlignes.divisions_max(p, 2)} for p in part['portees']],
                 {k: {'portee': L['portee'], 'notes': sum(1 for x in L['evts'] if x['pitch'] is not None)}

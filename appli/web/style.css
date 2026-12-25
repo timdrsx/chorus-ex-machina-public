@@ -113,7 +113,18 @@ details summary { cursor: pointer; }
 
 /* étape 2 : pupitres */
 .portee-struct { border: 1px solid var(--ligne); border-radius: 8px; padding: .6rem .8rem; margin-bottom: .6rem; }
-.portee-struct.eteinte { opacity: .6; }
+.portee-struct.muette .ps-nom { color: var(--doux); font-weight: 400; }
+.ps-role { display: inline-flex; border: 1px solid var(--ligne); border-radius: 8px; overflow: hidden; background: var(--fond); }
+.ps-role label { position: relative; cursor: pointer; }
+.ps-role label + label { border-left: 1px solid var(--ligne); }
+.ps-role input { position: absolute; inset: 0; opacity: 0; margin: 0; cursor: inherit; }
+.ps-role span { display: block; padding: .3rem .8rem; font-size: .9rem; }
+.ps-role input:checked + span { background: var(--logo-bleu); color: #fff; font-weight: 600; }
+.ps-role input:focus-visible + span { outline: 2px solid var(--accent); outline-offset: -3px; border-radius: 8px; }
+.ps-role label:has(:disabled) { cursor: not-allowed; }
+.ps-role input:disabled + span { color: var(--doux); opacity: .55; text-decoration: line-through; }
+.ps-options { margin-top: .6rem; }
+.ps-note { margin: .35rem 0 0; }
 .ps-tete { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
 .ps-tete .espace { flex: 1; }
 .ps-pupitres { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: .8rem; margin-top: .6rem; }

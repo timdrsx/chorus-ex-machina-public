@@ -118,8 +118,13 @@ let vueMontree = null;  // partition et étape affichées : on repart du haut de
 let repetition = null;  // lecteur de répétition ouvert à l'étape 4 (repetition.js)
 function arreteTout() { arreteLecture(); repetition?.quitte(); repetition = null; clearTimeout(sondage); sondage = null; }
 
+let structureEnAttente = null;  // pupitres changés à l'étape 2, pas encore appliqués : envoyés avant de quitter l'écran
+
 async function route() {
   arreteTout();
+  const envoie = structureEnAttente;
+  structureEnAttente = null;
+  if (envoie) try { await envoie(); } catch (e) { if (e.status !== 404) toast(e.message, true); }  // 404 : projet supprimé
   document.body.classList.remove('atelier-ouvert', 'en-preparation');
   if (vueMontree !== location.hash) { vueMontree = location.hash; scrollTo(0, 0); }
   // identifiant de projet : lettres accentuées comprises (« …-Église »), parfois encodées par le navigateur
@@ -316,6 +321,8 @@ async function vueVerif() {
       <h2>Pupitres et divisions</h2>
       <p class="doux petit">Une portée peut porter un pupitre, ou deux (partition serrée : sopranes et altis en haut, ténors et basses en bas ;
       la voix hampes en haut va au pupitre du haut). Chaque pupitre peut se diviser en plusieurs pistes, de la plus aiguë à la plus grave.</p>
+      <p class="doux petit">Pour chaque portée, choisis : <b>Chantée</b> (une voix du chœur), <b>Au piano</b> (un instrument, moins fort que les voix) ou <b>Muette</b>.
+      Les instruments reconnus sont déjà au piano : tu n'as rien à cocher.</p>
       <div id="structure"></div>
       <div class="actions"><button id="appliquer" disabled>Appliquer les changements</button><span class="doux petit" id="struct-msg"></span></div>
     </div>
@@ -327,11 +334,11 @@ async function vueVerif() {
 
   $('#titre').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/reglages`, { titre: e.target.value }); toast('Titre enregistré'); };
   if ($('#enchainer')) $('#enchainer').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/enchainer`, e.target.value === 'passage' ? { forme: 'passage' } : { n: +e.target.value }); route(); };
-  $('#vers3').onclick = async () => { await relireSiBesoin(); va(3); };
+  $('#vers3').onclick = async () => { if (await appliquePupitres()) { await relireSiBesoin(); va(3); } };
   if ($('#supprimer')) $('#supprimer').onclick = () => supprimePartition(P, `Supprimer « ${P.titre} »${(P.parties || []).length ? ' et ses parties' : ''}, ses corrections et ses pistes ? Enregistre d'abord le projet pour le garder.`);
   // téléphone : comparer l'original et la lecture d'abord, le reste dessous (l'avertissement d'un scan reste en tête)
   if (petitEcran()) $('h1', vue()).after(...[$('#rappel-scan'), $('#carte-lecture')].filter(Boolean));
-  dessineStructure(P);
+  const appliquePupitres = dessineStructure(P);
   brancheParties(P);
   const ong = $$('.onglets button');
   // chargement de l'éditeur en cours : le rappel des scans l'attend (sinon sa fin efface la mesure choisie)
@@ -403,27 +410,57 @@ async function relireSiBesoin() {
   ed.modifie = false;
 }
 
+// ce qu'on fait d'une portée : un seul choix, au lieu d'une case « chantée » et d'une autre « au piano »
+const ROLES = [['chante', 'Chantée'], ['piano', 'Au piano'], ['muette', 'Muette']];
+const roleDe = (s, p) => s.chante ? 'chante' : s.piano !== false && p.jouable ? 'piano' : 'muette';
+function noteRole(role, p, r) {
+  if (role === 'piano') return r?.instruments_db === null ? 'Coupé pour l\'instant : choisis son volume à l\'étape 3, dans « Mixage ».'
+    : 'Joué au piano, derrière les voix. Son volume se règle à l\'étape 3, dans « Mixage ».';
+  if (p.jouable) return 'Absente des pistes.';
+  return p.notes ? 'Absente des pistes : le ton de cet instrument n\'a pas été reconnu, il sonnerait faux.' : 'Absente des pistes : aucune note lue.';
+}
+
 function dessineStructure(P) {
   const st = JSON.parse(JSON.stringify(P.structure));
   st.forEach(s => { if (!s.pupitres) s.pupitres = [{ nom: s.nom, divisions: s.divisions, lignes: s.lignes }]; });
   const el = $('#structure');
   const suff = { 1: [''], 2: [' 1 (aigu)', ' 2 (grave)'], 3: [' 1 (aigu)', ' 2 (milieu)', ' 3 (grave)'], 4: [' 1', ' 2', ' 3', ' 4'] };
-  const sale = () => { $('#appliquer').disabled = false; $('#appliquer').classList.add('principal'); };
+  const sale = () => { $('#appliquer').disabled = false; $('#appliquer').classList.add('principal'); structureEnAttente = envoie; };
+  const envoie = async () => {
+    await relireSiBesoin();
+    etat.P = await api.envoie('PUT', `/api/projets/${P.id}/structure`, st);
+  };
+  // vrai si tout est appliqué (ou s'il n'y avait rien à appliquer)
+  const applique = async () => {
+    if (!structureEnAttente) return true;
+    structureEnAttente = null;
+    $('#appliquer').disabled = true; $('#struct-msg').textContent = 'Mise à jour…';
+    try { await envoie(); } catch (e) {
+      structureEnAttente = envoie;
+      $('#struct-msg').innerHTML = `<span class="erreur">${esc(e.message)}</span>`; $('#appliquer').disabled = false;
+      $('#struct-msg').scrollIntoView({ block: 'center' });
+      return false;
+    }
+    toast('Pupitres mis à jour');
+    return true;
+  };
   const rend = () => {
     el.innerHTML = st.map((s, i) => {
-      const p = P.portees[s.index];
+      const p = P.portees[s.index], role = roleDe(s, p);
       const dm = s.pupitres.length === 2 ? p.divisions_max2 : [p.divisions_max];
-      return `<div class="portee-struct ${s.chante ? '' : 'eteinte'}" data-i="${i}">
+      return `<div class="portee-struct ${role}" data-i="${i}">
         <div class="ps-tete">
-          <label class="case"><input type="checkbox" class="s-chante" ${s.chante ? 'checked' : ''}><b>${esc(p.nom)}</b></label>
+          <b class="ps-nom">${esc(role === 'piano' ? p.nom.replace(/^Portée (?=\d+$)/, 'Instrument, portée ') : p.nom)}</b>
           <span class="petit doux">${p.notes} notes · ${p.paroles ? `${p.paroles} syllabes` : 'sans paroles'}</span>
           <span class="espace"></span>
-          ${s.chante ? `<label class="petit">Pupitres sur cette portée
+          <span class="ps-role" role="radiogroup" aria-label="Comment jouer « ${esc(p.nom)} »">${ROLES.map(([v, t]) =>
+            `<label><input type="radio" class="s-role" name="role-${i}" value="${v}" ${v === role ? 'checked' : ''} ${v === 'piano' && !p.jouable ? 'disabled' : ''}><span>${t}</span></label>`).join('')}</span>
+        </div>
+        ${s.chante ? `<div class="ps-tete ps-options"><label class="petit">Pupitres sur cette portée
             <select class="s-npup"><option value="1" ${s.pupitres.length === 1 ? 'selected' : ''}>1</option><option value="2" ${s.pupitres.length === 2 ? 'selected' : ''}>2 (partition serrée)</option></select></label>
           <label class="petit">Paroles
             <select class="s-paroles"><option value="">les siennes</option>
-            ${P.portees.map((q, j) => j === s.index ? '' : `<option value="${j}" ${s.paroles_de === j ? 'selected' : ''}>celles de « ${esc(q.nom)} » quand elle n'en a pas</option>`).join('')}</select></label>` : !p.jouable ? '<span class="petit doux">non chantée</span>' : `<label class="case petit"><input type="checkbox" class="s-piano" ${s.piano === false ? '' : 'checked'}>Instrument, joué au piano</label>`}
-        </div>
+            ${P.portees.map((q, j) => j === s.index ? '' : `<option value="${j}" ${s.paroles_de === j ? 'selected' : ''}>celles de « ${esc(q.nom)} » quand elle n'en a pas</option>`).join('')}</select></label></div>` : `<p class="petit doux ps-note">${noteRole(role, p, P.reglages)}</p>`}
         ${s.chante ? `<div class="ps-pupitres">${s.pupitres.map((pu, k) => `
           <div class="ps-pupitre" data-k="${k}">
             <div class="ligne-champs"><label class="champ"><span>${s.pupitres.length === 2 ? (k === 0 ? 'Pupitre du haut' : 'Pupitre du bas') : 'Pupitre'}</span><input type="text" class="s-nom" value="${esc(pu.nom)}" size="12"></label>
@@ -435,8 +472,13 @@ function dessineStructure(P) {
     }).join('');
     $$('.portee-struct', el).forEach(box => {
       const s = st[+box.dataset.i];
-      $('.s-chante', box).onchange = e => { s.chante = e.target.checked; rend(); sale(); };
-      if (!s.chante) { const c = $('.s-piano', box); if (c) c.onchange = e => { s.piano = c.checked; sale(); }; return; }
+      $$('.s-role', box).forEach(c => c.onchange = () => {
+        s.chante = c.value === 'chante';
+        if (!s.chante) s.piano = c.value === 'piano';
+        rend(); sale();
+        $(`.portee-struct[data-i="${box.dataset.i}"] .s-role:checked`, el)?.focus();
+      });
+      if (!s.chante) return;
       $('.s-paroles', box).onchange = e => { s.paroles_de = e.target.value === '' ? null : +e.target.value; sale(); };
       $('.s-npup', box).onchange = e => {
         s.pupitres = +e.target.value === 2
@@ -458,15 +500,8 @@ function dessineStructure(P) {
     });
   };
   rend();
-  $('#appliquer').onclick = async () => {
-    $('#appliquer').disabled = true; $('#struct-msg').textContent = 'Mise à jour…';
-    try {
-      await relireSiBesoin();
-      etat.P = await api.envoie('PUT', `/api/projets/${P.id}/structure`, st);
-      $('#struct-msg').textContent = ''; $('#appliquer').classList.remove('principal');
-      toast('Pupitres mis à jour'); vueVerif();
-    } catch (e) { $('#struct-msg').innerHTML = `<span class="erreur">${esc(e.message)}</span>`; $('#appliquer').disabled = false; }
-  };
+  $('#appliquer').onclick = async () => { if (await applique()) vueVerif(); };
+  return applique;
 }
 
 let tk = null;

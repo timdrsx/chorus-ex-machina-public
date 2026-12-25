@@ -21,6 +21,9 @@ Usage (depuis la racine) :
     --avant : paroles.py sans les nouveautés (ni phrase d'un bloc, ni recollage, ni arbitre, ni enchaînement)
       pour comparer ; seule la suppression des marqueurs (en)…(fr) d'espeak-ng, sans réglage, reste active
     --exemples=N : N exemples d'abandons et de mots coupés, réglage seulement (le contrôle n'est jamais montré)
+  python -X utf8 essais/banc_prononciation.py --stable [--corpus=f.json] [--appli=dossier]
+    deux passes du même code sur tout le corpus, les PDF dans un autre ordre et répartis autrement entre les
+    processus : aucune syllabe ne doit changer (code de retour 1 sinon). ~20 s.
 Durée : ~1 à 2 min sur le portable ARM.
 """
 import json
@@ -29,7 +32,8 @@ import time
 from collections import Counter, defaultdict
 from pathlib import Path
 
-sys.path.insert(0, 'appli')
+APPLI = next((a[8:] for a in sys.argv if a.startswith('--appli=')), 'appli')
+sys.path.insert(0, APPLI)
 sys.path.insert(0, 'essais')
 from moteur import paroles  # noqa: E402
 
@@ -166,6 +170,46 @@ def evalue(corpus, reglages_suppl, syllabations, exemples=0):
     return res
 
 
+def _passe(args):
+    """Phonèmes de chaque syllabe des PDF donnés, dans l'ordre donné, dans un seul processus."""
+    chemin, fichiers = args
+    corpus = json.loads(Path(chemin).read_text(encoding='utf-8'))
+    out = {}
+    for f in fichiers:
+        P = paroles.Prononciation({'langues': corpus[f]['langues']})
+        for nom, evts in corpus[f]['lignes'].items():
+            sons, _ = P.ligne([{'pitch': None} if e is None else {'pitch': 60, **e} for e in evts])
+            for i, (toks, nuc, _) in sons.items():
+                out[f, nom, i] = (tuple(toks), nuc)
+    return out
+
+
+def stable(chemin):
+    """Deux passes du même code, ordre et répartition différents : nombre de syllabes différentes par jeu."""
+    import random
+    from concurrent.futures import ProcessPoolExecutor
+    corpus = json.loads(Path(chemin).read_text(encoding='utf-8'))
+    fichiers = [f for f, r in corpus.items() if 'lignes' in r]
+    lots = []
+    for graine, n in ((1, 4), (2, 3)):
+        ordre = list(fichiers)
+        random.Random(graine).shuffle(ordre)
+        lots.append([(str(chemin), ordre[k::n]) for k in range(n)])
+    with ProcessPoolExecutor(7) as ex:
+        res = list(ex.map(_passe, lots[0] + lots[1]))
+    a, b = {}, {}
+    for r in res[:4]:
+        a.update(r)
+    for r in res[4:]:
+        b.update(r)
+    assert a.keys() == b.keys()
+    diff = Counter(corpus[c[0]]['jeu'] for c in a if a[c] != b[c])
+    pdf = Counter(corpus[f]['jeu'] for f in {c[0] for c in a if a[c] != b[c]})
+    print(f"{len(fichiers)} PDF, {len(a)} syllabes ; différentes d'une passe à l'autre : "
+          + ', '.join(f'{j} {diff[j]} ({pdf[j]} PDF)' for j in ('reglage', 'controle')))
+    return sum(diff.values())
+
+
 def affiche(res):
     for jeu in ('reglage', 'controle'):
         c = res.get(jeu)
@@ -183,8 +227,12 @@ def affiche(res):
 
 if __name__ == '__main__':
     opts = dict(a[2:].partition('=')[::2] for a in sys.argv[1:] if a.startswith('--'))
-    corpus = json.loads(CORPUS.read_text(encoding='utf-8'))
     t0 = time.time()
+    if 'stable' in opts:
+        n = stable(Path(opts.get('corpus') or CORPUS))
+        print(f'({time.time() - t0:.0f} s)')
+        sys.exit(1 if n else 0)
+    corpus = json.loads(CORPUS.read_text(encoding='utf-8'))
     suppl = AVANT if 'avant' in opts else {}
     res = evalue(corpus, suppl, coupes_du_corpus(corpus), int(opts.get('exemples', 0)))
     affiche(res)

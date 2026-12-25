@@ -133,6 +133,8 @@ MUTATIONS = [
      'if False:'),
     ('marqueur_langue', "Prononciation : marqueurs (en)…(fr) d'espeak-ng écartés", 'appli/moteur/paroles.py',
      "ph = nettoie_api(MARQUEUR_LANGUE.sub('', ph))", 'ph = nettoie_api(ph)'),
+    ('espeak_fin_de_texte', "Prononciation : texte d'espeak-ng terminé par une espace (rien ne passe au suivant)",
+     'appli/moteur/paroles.py', "    return mot + ' '", '    return mot'),
     ('reecrit_fils', 'Prononciation : « fils » réécrit pour espeak-ng', 'appli/moteur/paroles.py',
      "REECRITS = {'fr': {'fils': 'fisse'}}", 'REECRITS = {}'),
     ('api_canonique', "Prononciation : son canonique d'un jeton (premier de la table, pas une diphtongue)",

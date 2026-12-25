@@ -106,7 +106,8 @@ un PC x64. Options : `--port N`, `--sans-navigateur`,
 
 **Instruments.** Une portée d'instrument (piano, orgue, trompette…) n'est pas chantée : elle est jouée au piano, moins fort
 que les voix, dans le tutti, dans « ta ligne + le chœur » et dans le lecteur (« Instruments (piano) »), jamais dans
-« seule ». Introduction comprise. Niveau ou silence : Réglages, Mixage ; portée par portée : Vérification, pupitres.
+« seule ». Introduction comprise. Niveau ou silence : Réglages, Mixage ; portée par portée : étape 2,
+« Pupitres et divisions », un seul choix « Chantée / Au piano / Muette » (déjà réglé pour les instruments reconnus).
 
 Une ligne déjà chantée avec les mêmes réglages n'est pas recalculée : changer seulement le mixage est immédiat.
 

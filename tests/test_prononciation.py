@@ -113,6 +113,22 @@ def test_marqueur_de_langue_espeak_pas_chante():
     assert not any('(' in p for p in P.Prononciation({'langues': ['fr']}).api_mot('gloireà', 'fr'))
 
 
+@pytest.mark.parametrize('avant', ['amen, o', 'gloire, a', 'saint, i', 'bc, ô'])
+def test_espeak_ne_depend_pas_du_texte_precedent(avant):
+    # la lettre seule après la dernière virgule se perdait, et ressortait en tête du texte suivant (« o vierge »)
+    api = P.espeak_api.__wrapped__  # sans le cache, qui cacherait le défaut
+    api('la', 'fr')
+    seul = {m: api(m, 'fr') for m in ('vierge', 'le', 'glorieuse vierge marie')}
+    assert seul['le'] == ('l', 'ə')
+    for m, attendu in seul.items():
+        ph = api(avant, 'fr')
+        assert P.est_voyelle(ph[-1]) and ph[-1][0] == api(avant[-1], 'fr')[0][0]  # la lettre finale est lue
+        api(avant, 'fr')
+        assert api(m, 'fr') == attendu
+    api(avant, 'fr')
+    assert api('ri', 'de') == ('r', 'iː')  # changer de langue ne vidait pas la réserve
+
+
 # --- latin, anglais : transcription mot à mot inchangée -----------------------------------------------------
 @pytest.mark.parametrize('langue,texte,attendu', [
     ('la', 'Glo-ri-a in ex-cel-sis De-o', 'ɡlɔ | ri | a in ek | ʃel | sis de | ɔ'),

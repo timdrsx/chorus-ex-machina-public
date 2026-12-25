@@ -454,7 +454,7 @@ def corrige(ident, fichier):
 def structure(ident, structure):
     P = charge_lu(ident)
     if not any(s.get('chante') for s in structure):
-        raise Erreur(400, 'Coche au moins une portée à chanter : sinon il n\'y a aucune piste à faire.')
+        raise Erreur(400, 'Choisis « Chantée » pour au moins une portée : sinon il n\'y a aucune piste à faire.')
     P = relit_si_besoin(P)
     try:
         P.maj_structure(structure)

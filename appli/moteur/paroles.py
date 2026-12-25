@@ -58,12 +58,19 @@ ESPEAK_VOIX = {'fr': 'fr', 'de': 'de', 'it': 'it', 'es': 'es', 'en': 'en-us', 'e
                'pt': 'pt', 'ja': 'ja'}
 
 
+def texte_espeak(mot):
+    """Texte donné à espeak-ng : une espace le termine. Sans elle, une lettre seule après une dernière virgule
+    (« amen, o ») est lue d'avance, perdue, et ressort en tête du texte suivant, quel qu'il soit : la transcription
+    dépendait alors de l'appel précédent. (L'espeak-ng du navigateur n'a pas ce défaut : même résultat sans.)"""
+    return mot + ' '
+
+
 @functools.lru_cache(maxsize=20000)
 def espeak_api(mot, langue):
     with _esp_lock:
         lib = _espeak()
         lib.espeak_SetVoiceByName(ESPEAK_VOIX.get(langue, langue).encode())
-        b = ctypes.c_char_p(mot.encode('utf-8'))
+        b = ctypes.c_char_p(texte_espeak(mot).encode('utf-8'))
         p = ctypes.pointer(b)
         out = []
         while p.contents.value:

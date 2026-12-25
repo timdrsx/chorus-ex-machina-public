@@ -180,6 +180,8 @@ Tests : `python -X utf8 ../essais/fabrique_test.py` crée deux partitions piège
 
 Voix : Albus Korde from LUNAI Project et Llane Crow from LUNAI Project (https://lunaiproject.github.io), usage non commercial, crédits
 à mentionner (ajoutés dans le zip des pistes).
+Piano : Salamander Grand Piano, Alexander Holm (https://github.com/sfzinstruments/SalamanderGrandPiano), CC BY 3.0, sons modifiés
+(`moteur/piano.npz`, refait par `essais/fabrique_piano.py`).
 
 ## Réglages propres à une machine
 

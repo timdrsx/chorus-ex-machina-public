@@ -1132,4 +1132,7 @@ CREDITS = """Pistes de répétition générées par synthèse vocale.
 
 Voix : Albus Korde from LUNAI Project et Llane Crow from LUNAI Project (https://lunaiproject.github.io).
 Usage non commercial uniquement, avec mention de ces crédits si tu partages les fichiers.
+
+Piano : Salamander Grand Piano, Alexander Holm, licence CC BY 3.0 (https://creativecommons.org/licenses/by/3.0/),
+sons raccourcis et accordés (https://github.com/sfzinstruments/SalamanderGrandPiano).
 """

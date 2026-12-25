@@ -29,7 +29,7 @@ import zipfile
 from functools import lru_cache
 from pathlib import Path
 
-from moteur import cession, chant, edition, garde, lecture, projet
+from moteur import cession, chant, edition, garde, lecture, mixage, projet
 from moteur.projet import Projet, TRAVAUX
 
 FORMATS = {'.pdf', '.mscz', '.mscx', '.musicxml', '.xml', '.mxl', '.png', '.jpg', '.jpeg', '.tif', '.tiff'}
@@ -316,6 +316,13 @@ def examine(fichier, formats, refus):
 @lru_cache(maxsize=2)
 def banque(ident, style):
     return chant.Banque(ident, style)
+
+
+def touche_piano(hauteur):
+    """Une touche du piano des pistes (note MIDI), pour les écoutes de l'éditeur."""
+    if not 21 <= hauteur <= 108:
+        raise Erreur(404, "Cette note n'existe pas sur un piano.")
+    return Reponse(octets=mixage.touche_wav(hauteur), type='audio/wav', entetes={'cache-control': 'max-age=86400'})
 
 
 def voix():
@@ -969,6 +976,7 @@ _ID = r'([^/]+)'
 ROUTES = [
     ('GET', r'/api/voix', voix, None),
     ('GET', r'/api/place', place, None),
+    ('GET', r'/api/piano/(\d{1,3})\.wav', lambda h: touche_piano(int(h)), None),
     ('GET', r'/api/projets', projets, None),
     ('POST', r'/api/projets', depose, 'fichier'),
     ('POST', r'/api/projets/ouvrir', ouvre, 'fichier'),

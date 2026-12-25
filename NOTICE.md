@@ -1,11 +1,12 @@
 # Composants tiers
 
-Chaque composant garde sa propre licence. Sauf Signalsmith Stretch, recopié ici avec sa licence en tête de fichier,
+Chaque composant garde sa propre licence. Sauf Signalsmith Stretch, recopié ici avec sa licence en tête de fichier, et les sons du piano,
 ils sont installés à part ou chargés à l'exécution.
 
 | Composant | Licence |
 |---|---|
 | Voix Albus Korde from LUNAI Project et Llane Crow from LUNAI Project | CC BY-NC-SA 4.0 |
+| Piano `appli/moteur/piano.npz` : « Salamander Grand Piano » d'Alexander Holm (https://github.com/sfzinstruments/SalamanderGrandPiano), sons modifiés (une nuance, raccourcis, allégés, accordés) | CC BY 3.0 |
 | PyMuPDF | AGPL-3.0 |
 | homr, Audiveris | AGPL-3.0 |
 | espeak-ng (`espeakng-loader`, `@echogarden/espeak-ng-emscripten`) | GPL-3.0 |

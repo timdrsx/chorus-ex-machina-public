@@ -1977,12 +1977,13 @@ function decaleVue(id, n) {
 
 // petite note jouée pendant qu'on change la hauteur (on entend où l'on va)
 let bipCtx = null;
-function bip(midi) {
+async function bip(midi) {
   try {
+    await chargeTouches([midi], 300);
     bipCtx = bipCtx || new AudioContext();
     const g = bipCtx.createGain(); g.gain.value = 0.12; g.connect(bipCtx.destination);
     const A = bipCtx.currentTime + 0.01;
-    notePiano(bipCtx, g, 440 * 2 ** ((midi - 69) / 12), A, A + 0.25);
+    notePiano(bipCtx, g, midi, A, A + 0.25);
   } catch { /* son indisponible : sans importance */ }
 }
 
@@ -2214,11 +2215,41 @@ async function ecouteMesure(mi) {
   // la voix douteuse au premier plan, les autres en retrait (ecoute.js)
   const choisie = ed.mesure && rangCourant() === mi ? +ed.mesure.slice(1).split('-')[0] : null;
   const premiers = voixPremierPlan(doutesVus(), mi, choisie);
-  joueCarte(t, carte, carte[k].tstamp, suite ? suite.tstamp : Infinity, true, nid => volumeNote(ed.infos[nid], premiers));
+  const t0 = carte[k].tstamp, t1 = suite ? suite.tstamp : Infinity;
+  const hauteurs = carte.filter(e => e.on && e.tstamp >= t0 && e.tstamp < t1)
+    .flatMap(e => e.on.map(n => t.getMIDIValuesForElement(n)?.pitch).filter(Boolean));
+  await chargeTouches(hauteurs, 1500);
+  if (lecture) arreteLecture();  // second appui pendant le chargement
+  joueCarte(t, carte, t0, t1, true, nid => volumeNote(ed.infos[nid], premiers));
 }
 
-// une note de piano simple : attaque franche, son qui s'éteint, quelques harmoniques
-function notePiano(ctx, sortie, f, A, B) {
+// touches du piano des pistes (/api/piano/<note MIDI>.wav), gardées d'une écoute à l'autre
+const touches = new Map();
+const demandes = new Map();
+async function chargeTouche(midi) {
+  const octets = await (await appel(`/api/piano/${midi}.wav`)).arrayBuffer();
+  touches.set(midi, await new OfflineAudioContext(1, 1, 44100).decodeAudioData(octets));
+}
+// attend les touches demandées, au plus `delai` ms : une touche absente sera jouée par la synthèse simple
+function chargeTouches(hauteurs, delai) {
+  const charge = [...new Set(hauteurs)].filter(m => !touches.has(m)).map(m => {
+    if (!demandes.has(m)) demandes.set(m, chargeTouche(m).catch(() => {}).finally(() => demandes.delete(m)));
+    return demandes.get(m);
+  });
+  return charge.length ? Promise.race([Promise.all(charge), new Promise(ok => setTimeout(ok, delai))]) : Promise.resolve();
+}
+
+// une note de piano : l'enregistrement s'il est chargé, sinon attaque franche, son qui s'éteint, quelques harmoniques
+const NIVEAU_TOUCHE = 5;  // les enregistrements sont bien plus bas que la synthèse simple
+function notePiano(ctx, sortie, midi, A, B) {
+  const son = touches.get(midi);
+  if (son) {
+    const s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = son;
+    g.gain.setValueAtTime(NIVEAU_TOUCHE, A); g.gain.setTargetAtTime(0, Math.max(B, A + 0.2), 0.09);  // étouffoir
+    s.connect(g).connect(sortie); s.start(A); s.stop(Math.max(B, A + 0.2) + 0.6);
+    return;
+  }
+  const f = 440 * 2 ** ((midi - 69) / 12);
   const fin = Math.max(B, A + 0.3);
   const g = ctx.createGain();
   g.gain.setValueAtTime(0, A); g.gain.linearRampToValueAtTime(1, A + 0.006);
@@ -2256,7 +2287,7 @@ function joueCarte(t, carte, t0, t1, piano, volume = () => 1) {
       const f = 440 * 2 ** ((v.pitch - 69) / 12);
       const sortie = sortieDe(nid);
       ed.dernierMelange.push([nid, sortie.gain.value]);  // ce qui a été joué, et à quel volume (vérification)
-      if (piano) { notePiano(ctx, sortie, f, A, B); continue; }
+      if (piano) { notePiano(ctx, sortie, v.pitch, A, B); continue; }
       const o = ctx.createOscillator(); o.type = 'triangle'; o.frequency.value = f;
       const g = ctx.createGain(); g.gain.setValueAtTime(0, A); g.gain.linearRampToValueAtTime(1, A + 0.015);
       g.gain.exponentialRampToValueAtTime(0.5, Math.max(A + 0.05, B - 0.03)); g.gain.linearRampToValueAtTime(0, B);
@@ -2768,7 +2799,7 @@ async function vuePistes() {
       <p class="doux petit">${esc(j.message || (j.quand ? 'Générées le ' + j.quand : ''))}. Chaque piste commence par le décompte.${j.lecteur ? ' La partition suit celle que tu écoutes.' : ''}</p>
       ${f.map(x => `<div class="piste"><span>${esc(x.replace(/\.mp3$/, '').replace(P.titre + ' - ', ''))}</span>
         <audio controls preload="none" src="${url(x)}"></audio><a class="bouton mini" href="${url(x)}" download>MP3</a></div>`).join('')}
-      <p class="petit doux" style="margin-top:1rem">Voix : Albus Korde from LUNAI Project et Llane Crow from LUNAI Project (lunaiproject.github.io) — usage non commercial, crédits à mentionner si tu partages.</p>
+      <p class="petit doux" style="margin-top:1rem">Voix : Albus Korde from LUNAI Project et Llane Crow from LUNAI Project (lunaiproject.github.io) — usage non commercial, crédits à mentionner si tu partages. Piano : Salamander Grand Piano, Alexander Holm (CC BY 3.0).</p>
       <div class="actions"><button data-va="3">← Modifier les réglages</button><span class="espace"></span><button class="mini" id="purge" title="Les pistes et les lignes chantées gardées sont effacées ; elles se recalculent en générant à nouveau">Effacer les pistes</button></div></div>`;
     if (j.lecteur) { 
       repetition = new LecteurRepetition($('#repetition'), P.id);

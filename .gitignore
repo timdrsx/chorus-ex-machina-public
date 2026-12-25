@@ -34,6 +34,8 @@
 !appli/moteur/*.py
 # bibliothèque de formes apprise (formes de symboles seulement), nécessaire au lecteur
 !appli/moteur/formes_ref.npz
+# piano à queue échantillonné (Salamander Grand Piano, Alexander Holm, CC BY 3.0 ; essais/fabrique_piano.py)
+!appli/moteur/piano.npz
 # chiffres de n-olet en police de texte (essais/apprend_nolets.py), pour les PDF en contours
 !appli/moteur/formes_nolets.npz
 # fréquences des syllabes et des mots chantés du réglage (pas de texte suivi), pour départager les lectures des scans

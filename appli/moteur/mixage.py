@@ -1,4 +1,7 @@
 """Mixages : ta ligne en avant (ou seule), le chœur entier, clics de décompte, piano guide."""
+import functools
+import io
+import wave
 from fractions import Fraction as F
 from pathlib import Path
 
@@ -8,6 +11,8 @@ from . import cession
 
 SR = 44100
 INSTRUMENTS = 'Instruments (piano)'  # nom de l'accompagnement dans le lecteur de répétition
+ETOUFFOIR = 0.09      # s : extinction d'une corde de piano, touche relâchée (divisée par e)
+SANS_ETOUFFOIR = 89   # note MIDI (fa6) à partir de laquelle un piano n'a plus d'étouffoirs
 DEBIT_LECTEUR = 96    # kbit/s, en mono : voix séparées du lecteur de répétition
 VERSION_REPERE = 1    # format de repere.json : à augmenter s'il change (la page demande alors de régénérer)
 
@@ -16,7 +21,8 @@ VERSION_REPERE = 1    # format de repere.json : à augmenter s'il change (la pag
 CREDITS_VOIX = {'albus': 'Albus Korde from LUNAI Project', 'llane': 'Llane Crow from LUNAI Project'}
 CREDITS_LOGICIELS = ('Chorus ex machina (AGPL-3.0). Voix : DiffSinger (OpenVPI, Apache-2.0). Logiciels : Pyodide '
                      '(MPL-2.0), ONNX Runtime (MIT), eSpeak NG (GPL-3.0), LAME (LGPL), PyMuPDF (AGPL-3.0), '
-                     'music21 (BSD-3-Clause), Verovio (LGPL-3.0), homr (AGPL-3.0).')
+                     'music21 (BSD-3-Clause), Verovio (LGPL-3.0), homr (AGPL-3.0). '
+                     'Piano : Salamander Grand Piano, Alexander Holm (CC BY 3.0, sons modifiés).')
 
 
 def credit_voix(banque):
@@ -97,26 +103,65 @@ def piste_clics(n, partition, tmap, mode, decompte):
     return out
 
 
+@functools.lru_cache(maxsize=1)
+def _enregistrements():
+    """Notes de piano.npz (essais/fabrique_piano.py) : {note MIDI: (échantillons par seconde, fréquence, son)}."""
+    with np.load(Path(__file__).with_name('piano.npz')) as d:
+        notes = {}
+        for m, sr, hz, gain in zip(d['midi'], d['sr'], d['hz'], d['gain']):
+            octets = d[f'n{m}'].reshape(2, -1).T  # différences 16 bits, octets faibles puis forts
+            son = np.cumsum(np.ascontiguousarray(octets).view('<i2').ravel(), dtype=np.int16)
+            notes[int(m)] = int(sr), float(hz), son.astype(np.float32) * float(gain)
+        return notes
+
+
+def _touche(hauteur):
+    """Son entier d'une touche : l'enregistrement le plus proche (au plus un demi-ton), amené à sa hauteur exacte."""
+    notes = _enregistrements()
+    sr, hz, son = notes[min(notes, key=lambda m: (abs(m - hauteur), m))]
+    f = 440 * 2 ** ((hauteur - 69) / 12)
+    n = round(len(son) * SR / sr * hz / f)
+    spectre = np.fft.rfft(son)[:n // 2 + 1]
+    return (np.fft.irfft(spectre, n) * (n / len(son))).astype(np.float32)
+
+
+def touche_wav(hauteur):
+    """La touche seule, 4 s au plus, en WAV : les écoutes de l'éditeur de notes la jouent dans la page."""
+    son = _touche(hauteur)[:4 * SR].copy()
+    k = min(SR // 2, len(son))
+    son[-k:] *= np.linspace(1, 0, k)
+    buf = io.BytesIO()
+    with wave.open(buf, 'wb') as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(SR)
+        w.writeframes((np.clip(son, -1, 1) * 32767).astype('<i2').tobytes())
+    return buf.getvalue()
+
+
 def piano(evts, tmap, transpose, n):
-    """Doublure au piano (synthèse simple) de la ligne, pour repérer les hauteurs."""
+    """La ligne jouée au piano à queue (enregistrements de Salamander Grand Piano), aux hauteurs exactes des voix."""
     out = np.zeros(n, np.float32)
-    touches = {}  # hauteur -> son de la touche tenue : un accompagnement rejoue mille fois les mêmes
+    touches = {}  # hauteur -> son de la touche : un accompagnement rejoue mille fois les mêmes
     for e in evts:
         if e['pitch'] is None:
             continue
         cession.cede()  # site : moteur.cession
+        h = e['pitch'] + transpose
+        if h not in touches:
+            touches[h] = _touche(h)
         t0, t1 = tmap(e['t']), tmap(F(e['t']) + F(e['dur']))
-        L = int((min(t1 - t0, 4) + 0.15) * SR)
-        if len(touches.get(e['pitch'], ())) < L:
-            t = np.arange(L) / SR
-            f0 = 440 * 2 ** ((e['pitch'] + transpose - 69) / 12)
-            sig = sum(a * np.sin(2 * np.pi * f0 * h * t) * np.exp(-t * h * 0.7)
-                      for h, a in ((1, 1), (2, 0.45), (3, 0.25), (4, 0.12), (5, 0.06)))
-            touches[e['pitch']] = (sig * np.minimum(t / 0.004, 1) * np.exp(-t * 1.8) * 0.25).astype(np.float32)
         s = int(t0 * SR)
-        if s < n:
-            seg = touches[e['pitch']][:L] * np.clip(((t1 - t0) + 0.12 - np.arange(L) / SR) / 0.12, 0, 1)
-            out[s:s + L] += seg[:n - s].astype(np.float32)
+        if s >= n:
+            continue
+        # touche relâchée : l'étouffoir éteint la corde en un instant ; les plus aiguës n'en ont pas
+        tenue = max(int((t1 - t0) * SR), 0)
+        L = len(touches[h]) if h >= SANS_ETOUFFOIR else tenue + int(6 * ETOUFFOIR * SR)
+        seg = touches[h][:min(L, n - s)].copy()
+        if h < SANS_ETOUFFOIR and len(seg) > tenue:
+            t = np.arange(len(seg) - tenue) / SR
+            seg[tenue:] *= np.exp(-t / ETOUFFOIR) * np.clip(6 - t / ETOUFFOIR, 0, 1)
+        out[s:s + len(seg)] += seg
     return out
 
 

@@ -24,7 +24,7 @@ from fractions import Fraction as F
 import numpy as np
 import pymupdf
 
-from . import agogique, cession, fredonne, metronome, texte_pdf
+from . import agogique, cession, etiquettes, fredonne, metronome, texte_pdf
 
 _ACCORDS = itertools.count()  # numéro d'accord unique (id() est réutilisé une fois l'objet libéré)
 
@@ -612,13 +612,15 @@ def _contour(d, n=8):
 
 def _pointe_au_milieu(pts):
     """Forme d'accolade « { » : une pointe à gauche, à mi-hauteur, et des bouts repliés à droite. Un crochet « [ » a son
-    trait droit à gauche jusqu'aux deux bouts. (Le ventre d'une accolade de MuseScore 2 va aussi loin que sa pointe.)"""
+    trait droit à gauche jusqu'aux deux bouts. (Le ventre d'une accolade de MuseScore 2 va aussi loin que sa pointe, celui
+    d'une accolade de Finale en polygones la dépasse un peu.)"""
     y0, y1 = min(y for _, y in pts), max(y for _, y in pts)
     x0, x1 = min(x for x, _ in pts), max(x for x, _ in pts)
     if y1 <= y0:
         return False
     pointe = [(y - y0) / (y1 - y0) for x, y in pts if x < x0 + 0.1 * (x1 - x0)]
-    return all(0.08 < h < 0.92 for h in pointe) and any(0.45 < h < 0.55 for h in pointe)
+    return all(0.04 < h < 0.96 for h in pointe) and any(
+        x < x0 + 0.2 * (x1 - x0) and 0.45 < (y - y0) / (y1 - y0) < 0.55 for x, y in pts)
 
 
 def accolades_page(page, portees):
@@ -666,6 +668,59 @@ def accolades_page(page, portees):
                 continue
             if _pointe_au_milieu(pts):
                 pose(min(x for x, _ in pts), max(x for x, _ in pts), min(y for _, y in pts), max(y for _, y in pts))
+    return out
+
+
+TESSITURES = re.compile(r'\b(vocal )?(ranges?|ambitus|tessitures?|[ée]tendues?|stimmumfang|umfang|estensione)\b', re.I)
+
+
+def _tessitures(st, gl, verts, syl, mots):
+    """Portée seule, avant la musique, qui montre l'étendue des voix (« Ranges: Soprano, Alto… ») : sans chiffrage, sans
+    silence ni paroles, et entre deux barres rien que deux notes, la plus grave et la plus aiguë. Des têtes noires sans
+    hampe suffisent à la reconnaître ; écrites autrement (rondes, noires), il faut le mot « Ranges » ou « Ambitus »
+    au-dessus ou à gauche."""
+    sp = st.sp
+    sg = [g for g in gl if st.x0 - sp < g.x < st.x1 + sp and st.top - 7 * sp < g.y < st.bottom + 7 * sp]
+    tetes = [g for g in sg if g.c in TETES]
+    if not tetes or any(g.c in SILENCES or g.c in CHIFFRES or g.c in (C_BARRE, C_PLEIN) for g in sg):
+        return False
+    if any(st.x0 < x['x'] < st.x1 and st.bottom < x['y'] < st.bottom + 5.5 * sp for x in syl):
+        return False
+    barres = [x for x, y0, y1 in verts if y0 < st.top + 0.3 * sp and y1 > st.bottom - 0.3 * sp
+              and not any(h.x - 0.3 * sp <= x <= h.x + h.w + 0.3 * sp for h in tetes)]
+    bornes = [st.x0] + sorted(b for b in barres if st.x0 + sp < b < st.x1 - sp) + [st.x1]
+    for a, b in zip(bornes, bornes[1:]):
+        xs = sorted(g.x for g in tetes if a - 0.5 * sp < g.x < b)
+        # (des têtes à la même place : une note facultative au-dessus de l'autre)
+        n = sum(1 for i, x in enumerate(xs) if not i or x - xs[i - 1] > 0.5 * sp)
+        if n not in (0, 2) and b - a > 2 * sp:
+            return False
+    hampes = any(y1 - y0 > 2 * sp and h.x - 0.3 * sp <= x <= h.x + h.w + 0.3 * sp and y0 - 0.7 * sp < h.y < y1 + 0.7 * sp
+                 for x, y0, y1 in verts for h in tetes)
+    if not hampes and all(TETES[g.c] == 1 for g in tetes):
+        return True
+    return any(TESSITURES.search(m[4]) for m in mots if m[0] < st.x1 and st.top - 9 * sp < (m[1] + m[3]) / 2 < st.bottom + sp)
+
+
+RANGS_PUPITRES = {'Soprano': (0, 'G'), 'S/A': (1, 'G'), 'Alto': (2, 'G'), 'Ténor': (3, ''), 'T/B': (4, 'F'), 'Basse': (5, 'F')}
+
+
+def _noms_au_dessus(sst, mots, cles):
+    """Pupitres écrits au-dessus du début des portées (« SA » et « TB », « S », « A », « T », « B » des éditions chorales
+    américaines), par portée ; None pour les autres.
+
+    Une lettre seule peut être un accord, un repère ou une syllabe de la portée du dessus : il faut au moins deux
+    portées nommées dans le système, de noms différents, dans l'ordre des voix et avec leurs clés."""
+    out = []
+    for k, st in enumerate(sst):
+        haut = max(st.top - 6 * st.sp, sst[k - 1].bottom if k else 0)
+        noms = {etiquettes.pupitre(m[4]) for m in mots if st.x0 - 2 * st.sp < m[0] < st.x0 + 12 * st.sp
+                and haut < (m[1] + m[3]) / 2 < st.top - 0.5 * st.sp and re.match(r'[^\W\d_]', m[4])}
+        noms = [n for n in noms if n in RANGS_PUPITRES and (cles[k] or '').startswith(RANGS_PUPITRES[n][1])]
+        out.append(noms[0] if len(noms) == 1 else None)
+    rangs = [RANGS_PUPITRES[n][0] for n in out if n]
+    if len(rangs) < 2 or any(b <= a for a, b in zip(rangs, rangs[1:])):
+        return [None] * len(sst)
     return out
 
 
@@ -735,12 +790,17 @@ def _lit(chemin, c_barre, vus):
                 a_part = a_part or len(set(acc)) > 1
                 sst = [portees[i] for i in gsys]
                 gl_sys = [g for g in gl if g.portee in gsys]
+                if not mesures and all(_tessitures(st, [g for g in gl if g.portee == i], verts, syl, mots) for i, st in zip(gsys, sst)):
+                    tetes_vues -= sum(1 for g in gl_sys if g.c in TETES)
+                    continue
                 # étiquettes (texte à gauche des portées)
                 etiq = []
                 for st in sst:
                     w = [m for m in mots if m[2] < st.x0 - 1 and st.top - st.sp < (m[1] + m[3]) / 2 < st.bottom + st.sp]
                     e = ' '.join(m[4] for m in sorted(w, key=lambda m: (round(m[3]), m[0])))
                     etiq.append(e if re.search(r'[^\W_]', e) else None)  # un signe seul (accolade) n'est pas un nom
+                if not any(etiq):
+                    etiq = _noms_au_dessus(sst, mots, [_cle_systeme(st, gl)[0] for st in sst])
                 # (une accolade ne sépare les portées que dans une pièce où elle côtoie d'autres portées)
                 forme = acc if a_part else len(sst)
                 if not any(etiq) and forme in formes:
@@ -817,9 +877,7 @@ def _associe_parties(parties, sst, etiq, gl):
         return list(range(len(sst)))
     cles_sys, octaves = [], []
     for st in sst:
-        bande = [g for g in gl if st.top - 2 * st.sp < g.y < st.bottom + 2 * st.sp]
-        c = [g for g in bande if g.c in CLES and g.x < st.x0 + 8 * st.sp]
-        cle = CLES[_cle_debut(c, bande, st).c] if c else (None, 0)
+        cle = _cle_systeme(st, gl)
         cles_sys.append(cle[0])
         octaves.append(cle[1] == -1)
     # même nombre de portées : dans l'ordre, sauf si une étiquette en contredit le nom (une étiquette sans lettre,
@@ -839,8 +897,15 @@ def _associe_parties(parties, sst, etiq, gl):
     # système moins fourni et sans étiquettes (portée d'orgue ou de piano masquée quand elle se tait) : chaque portée
     # rejoint, dans l'ordre, le pupitre suivant de même clé
     moins = len(sst) < len(parties) and not any(etiq)
+    ecrits = {etiquettes.pupitre(x) for x in etiq + [p['nom'] for p in parties] if x}
+
+    def seul(a, b):
+        # « S » n'est pas « S/A » quand « A » a aussi sa portée : la partition passe de deux portées à quatre
+        duo = {'S/A': {'Soprano', 'Alto'}, 'T/B': {'Ténor', 'Basse'}}.get(etiquettes.pupitre(b), set())
+        return etiquettes.pupitre(a) in duo and duo <= ecrits
+
     def nomme(e, p):
-        return e in p['etiquettes'] or _abrev(e, p['nom'])
+        return e in p['etiquettes'] or _abrev(e, p['nom']) and not (seul(e, p['nom']) or seul(p['nom'], e))
     # deux portées de même étiquette (« S. » d'un groupe de solistes au-dessus des sopranes) : le pupitre va à celle
     # que suit la portée du pupitre suivant
     pris = {}
@@ -878,6 +943,13 @@ def _associe_parties(parties, sst, etiq, gl):
             j = len(parties) - 1
         idx.append(j)
     return idx
+
+
+def _cle_systeme(st, gl):
+    """(signe, octave) de la clé au début d'une portée ; signe None si elle n'en a pas."""
+    bande = [g for g in gl if st.top - 2 * st.sp < g.y < st.bottom + 2 * st.sp]
+    c = [g for g in bande if g.c in CLES and g.x < st.x0 + 8 * st.sp]
+    return CLES[_cle_debut(c, bande, st).c] if c else (None, 0)
 
 
 def _cle_debut(cles, glyphes, st):

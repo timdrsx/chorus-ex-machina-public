@@ -33,7 +33,7 @@ def piece(style, noms=('Soprano', 'Basse')):
         G.Systeme([2, 3], [piano, piano], etiquettes=False, accolade=(0, 1), accolade_style=style)])
 
 
-@pytest.mark.parametrize('style', ['caractere', 'trace', 'moities'])
+@pytest.mark.parametrize('style', ['caractere', 'trace', 'moities', 'polygones'])
 def test_le_piano_sous_son_accolade_ne_se_chante_pas(lire, style):
     part = piece(style)
     m = lire(part)

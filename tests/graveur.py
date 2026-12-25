@@ -324,7 +324,11 @@ class Systeme:
                                        # tenue, Note(trace=False), de la durée qui dépasse)
     accolade: tuple = ()               # (première, dernière) portée du système réunies par une accolade « { »
     accolade_style: str = 'caractere'  # 'caractere' géant (MuseScore, Sibelius ; sa taille n'est qu'approchée), 'trace'
-                                       # (MuseScore 2), 'moities' (Finale) ; 'crochet' : un crochet « [ » à la place
+                                       # (MuseScore 2), 'moities' (Finale), 'polygones' (Finale
+                                       # en petits traits, le ventre un peu plus à gauche que la pointe) ; 'crochet' : un crochet « [ » à la place
+    noms_dessus: tuple = ()            # pupitres écrits au-dessus du début de chaque portée (« SA »), '' : rien
+    tessiture: str = ''                # étendue des voix avant la musique (« Ranges: ») : ce texte est gravé au-dessus,
+                                       # têtes sans hampe, sans chiffrage, absente de la vérité (en tête de partition)
     titre: str = ''                    # titre gravé au-dessus du système, à gauche, en gras (partie de messe)
 
 
@@ -442,7 +446,7 @@ def grave(part, chemin):
             y = 70.0
         if sy.titre:
             pg.texte(X0 - 20, y - 6 * SP, sy.titre, nom='hebo', taille=13)
-        _grave_systeme(pg, part, sy, y, sysi == 0)
+        _grave_systeme(pg, part, sy, y, not sy.tessiture and all(x.tessiture for x in part.systemes[:sysi]))
         y += hauteur + 14 * SP
     pg.fin()
     _noms_postscript(doc)
@@ -507,6 +511,21 @@ def _grave_accolade(pg, style, y0, y1):
     elif style == 'moities':
         pg.traits.append(lambda: dessine((y0, ym)))
         pg.traits.append(lambda: dessine((y1, ym)))
+    elif style == 'polygones':
+        # contour relevé sur une édition Heritage Music Press (Finale) : (largeur, hauteur) de 0 à 1, bout -> pointe
+        dehors = [(.58, 0), (.3, .048), (.12, .106), (.05, .136), (0, .2), (.04, .276), (.22, .466), (.58, .694), (.7, .826),
+                  (.65, .91), (.51, .952), (.13, 1)]
+        dedans = [(.39, .986), (.79, .932), (.95, .858), (1, .796), (.92, .694), (.77, .584), (.57, .466), (.28, .276),
+                  (.22, .17), (.26, .106), (.38, .048)]
+
+        def moitie(ya, yb):
+            def f():
+                sh = pg.page.new_shape()
+                sh.draw_polyline([(x0 + u * (x1 - x0), ya + v * (yb - ya)) for u, v in dehors + dedans + dehors[:1]])
+                sh.finish(color=None, fill=(0, 0, 0), closePath=True)
+                sh.commit()
+            return f
+        pg.traits += [moitie(y0, ym), moitie(y1, ym)]
     elif style == 'crochet':
         def crochet():
             sh = pg.page.new_shape()
@@ -539,6 +558,10 @@ def _grave_systeme(pg, part, sy, y_haut, premier):
         if sy.etiquettes and nom:
             # une étiquette longue (« Basso Continuo ») finit avant la portée, comme dans les logiciels
             pg.texte(min(X0 - 60, X0 - 8 - pymupdf.Font('helv').text_length(nom, 10)), t + 2.4 * SP, nom)
+        if sy.noms_dessus and sy.noms_dessus[i]:
+            pg.texte(X0 + 5 * SP, t - 2 * SP, sy.noms_dessus[i], 'tiro')
+    if sy.tessiture:
+        pg.texte(X0 - 30, tops[0] - 5 * SP, sy.tessiture, 'tiro')
     if sy.accolade:
         _grave_accolade(pg, sy.accolade_style, tops[sy.accolade[0]], bas[sy.accolade[1]])
     # trait de début de système (relie les portées)
@@ -651,7 +674,7 @@ def _grave_mesure(pg, part, sy, m, a, b, tops, bas):
                 else:
                     x += e.decale * SP
                     sens = e.hampe or (('haut' if vi == 0 else 'bas') if n_voix > 1 else '')
-                    yt = _note(pg, e, x, cle, tops[i], bas[i], sens)
+                    yt = _note(pg, e, x, cle, tops[i], bas[i], 'aucune' if sy.tessiture else sens)
                     # liaison : de la tête la plus basse de la note de départ à celle de cette note
                     yb = max(_y_note(h, cle, bas[i]) for h in e.hauteurs)
                     xm = x + LARG_TETE * SP / 2
@@ -723,7 +746,7 @@ def _note(pg, e, x, cle, top, bas, sens):
             sur_ligne = abs(((bas - yh) / SP) - round((bas - yh) / SP)) < 0.1
             pg.glyphe('point', x + w + (0.5 + 0.6 * p) * SP, yh - (SP / 2 if sur_ligne else 0))
     haut = ys[0]
-    if e.valeur >= 4 or e.carree:
+    if e.valeur >= 4 or e.carree or sens == 'aucune':
         return haut
     if not sens:
         sens = 'haut' if (ys[0] + ys[-1]) / 2 > top + 2 * SP else 'bas'
@@ -778,7 +801,7 @@ def attendu(part):
     for sy in part.systemes:
         for m in sy.mesures:
             ch = m.chiffrage or ch
-            if m.incipit:
+            if m.incipit or sy.tessiture:
                 continue
             duree_mesure = F(4 * ch[0], ch[1]) if ch else F(4)  # sans chiffrage (Kyrie, psalmodie)
             longueurs = []

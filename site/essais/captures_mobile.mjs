@@ -125,7 +125,13 @@ try {
     await page.click('#ed-vue-p');
     await page.click('#ed-options');
     const note = await page.evaluate(() => { document.querySelector('#v-lu').scrollIntoView({ block: 'start' }); scrollBy(0, -60);
-      const r = document.querySelector('#v-lu g.note .notehead').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+      // la première note qu'un doigt atteint : la vue s'ouvre à la mesure en cours, le début peut être défilé hors de vue
+      for (const n of document.querySelectorAll('#v-lu g.note .notehead')) {
+        const r = n.getBoundingClientRect(), x = r.left + r.width / 2, y = r.top + r.height / 2;
+        if (document.elementFromPoint(x, y)?.closest('#v-lu')) return { x, y };
+      }
+      return null; });
+    if (!note) throw new Error('correction : aucune note visible à toucher');
     await page.touchscreen.tap(note.x, note.y);
     await page.waitForSelector('#palette:not([hidden]) .pal-volets', { visible: true, timeout: 10_000 });
     for (const v of ['hauteur', 'duree', 'paroles', 'notes', 'mesure']) {

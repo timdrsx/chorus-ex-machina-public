@@ -60,7 +60,7 @@ def genere(tmp_path, monkeypatch):
         return b'TRAMES'
     monkeypatch.setattr(mixage, '_encode', encode)
 
-    def synthese(taches, tmap, progres=None, coeurs=None):
+    def synthese(taches, tmap, progres=None, coeurs=None, arret=None):
         n = int((tmap.total + 0.5) * SR)
         # longueurs et forces différentes d'une ligne à l'autre
         return {t['nom']: (t['cle'], (0.1 * (k + 1) * np.sin(np.arange(n - 1000 * k) * 0.03 * (k + 2)) ** 3)

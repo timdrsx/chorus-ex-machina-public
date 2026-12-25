@@ -61,7 +61,7 @@ def partition(mesures=MESURES):
             + parties + '</score-partwise>').encode('utf-8')
 
 
-def faux_chant(taches, tmap, progres=None, coeurs=None):
+def faux_chant(taches, tmap, progres=None, coeurs=None, arret=None):
     """Une note brève (attaque franche, 0,25 s) au début de chaque note."""
     from moteur import mixage
     sr, out = mixage.SR, {}

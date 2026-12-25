@@ -70,6 +70,8 @@ button:disabled { opacity: .5; cursor: default; }
 button.mini { padding: .2rem .55rem; font-size: .85rem; }
 .actions { display: flex; gap: .6rem; flex-wrap: wrap; align-items: center; margin-top: 1rem; }
 .actions .espace { flex: 1; }
+.arret-question { margin-top: 1rem; padding-top: .8rem; border-top: 1px solid var(--ligne); }
+.arret-question p { margin: 0; }
 table { width: 100%; border-collapse: collapse; }
 th, td { text-align: left; padding: .45rem .5rem; border-bottom: 1px solid var(--ligne); vertical-align: middle; }
 th { font-size: .8rem; color: var(--doux); font-weight: 600; text-transform: uppercase; letter-spacing: .03em; }

@@ -113,7 +113,7 @@ def test_interpreteur_externe_qui_echoue_laisse_la_synthese_a_l_appli(monkeypatc
 
     rendues = []
 
-    def rend_phrases(a_rendre, ordre, coeurs, fait):
+    def rend_phrases(a_rendre, ordre, coeurs, fait, arret=None):
         for k in ordre:
             rendues.append(k)
             fait(k, (0.0, np.zeros(10, np.float32)))
@@ -204,7 +204,7 @@ def test_l_organisation_de_l_appli_s_impose_a_l_interpreteur_externe(monkeypatch
     monkeypatch.setattr(projet, 'organisation', projet.organisation)  # rétabli après le test
     vu = []
 
-    def rend_phrases(a_rendre, ordre, coeurs, fait):
+    def rend_phrases(a_rendre, ordre, coeurs, fait, arret=None):
         vu.append(projet.organisation(coeurs))
         for k in ordre:
             fait(k, (0.0, np.zeros(2, np.float32)))

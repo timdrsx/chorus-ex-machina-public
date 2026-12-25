@@ -656,9 +656,25 @@ def _lance_generation(P):
     TACHE(tache)
 
 
+def annule_generation(ident):
+    """Arrête la génération en cours : tout de suite dans l'appli, à la fin de la phrase en cours sur le site. Elle ne
+    repart pas à l'ouverture suivante du site."""
+    P = charge(ident)
+    j = TRAVAUX.get(ident)
+    if j is None or j.get('etat') != 'en cours':
+        raise Erreur(409, "Aucune génération n'est en cours : elle vient peut-être de finir.")
+    j['annule'] = True
+    if P.etat.pop('generation_demandee', None) is not None:
+        P.sauve()
+    return {'ok': True}
+
+
 def travail(ident):
     P = charge(ident)
     j = TRAVAUX.get(ident)
+    if j is not None and j.get('etat') == 'annule':  # comme si elle n'avait pas été lancée
+        g = P.etat.get('derniere_generation')
+        return {'etat': 'fini' if g else 'aucun', **(g or {})}
     if j is None and REPRISE and P.etat.get('generation_demandee') and P.etat.get('statut') == 'pret':
         _lance_generation(P)  # génération coupée (onglet fermé) : les lignes déjà chantées ne sont pas refaites
         j = TRAVAUX.get(ident)
@@ -980,6 +996,7 @@ ROUTES = [
     ('POST', rf'/api/projets/{_ID}/apercu', apercu, 'objet'),
     ('POST', rf'/api/projets/{_ID}/generer', generer, None),
     ('GET', rf'/api/projets/{_ID}/travail', travail, None),
+    ('DELETE', rf'/api/projets/{_ID}/travail', annule_generation, None),
     ('GET', rf'/api/projets/{_ID}/estimation', estimation, None),
     ('GET', rf'/api/projets/{_ID}/pistes/([^/]+)', piste, None),
     ('GET', rf'/api/projets/{_ID}/lecteur/([^/]+)', lecteur, None),

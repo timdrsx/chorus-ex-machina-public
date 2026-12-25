@@ -16,7 +16,8 @@ fait alors dans l'appli, comme avant. Si l'interpréteur externe échoue, aussi.
 
 Protocole : python -X utf8 -m moteur.synthese_externe ENTREE SORTIE (dossier courant : appli/) ; ENTREE = pickle
 {'a_rendre', 'ordre', 'coeurs', 'organisation'} ; une ligne « fait I » par phrase rendue (I = rang dans ordre) ;
-SORTIE = pickle {rang: (t0, son)}. 'organisation' (processus, fils) est calculée par l'appli, sur la machine
+SORTIE = pickle {rang: (t0, son)}. Un fichier « arret » posé à côté de SORTIE arrête le calcul (génération annulée) :
+tuer wsl.exe n'arrêterait pas à coup sûr le Python de Linux. 'organisation' (processus, fils) est calculée par l'appli, sur la machine
 elle-même : la machine virtuelle de WSL ne voit que la moitié de la mémoire et compterait mal les cœurs.
 """
 import os
@@ -25,7 +26,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
+
+from . import cession
 
 APPLI = Path(__file__).resolve().parent.parent
 
@@ -121,10 +126,10 @@ def _commande():
     return None
 
 
-def rend(a_rendre, ordre, coeurs, fait, journal=None):
+def rend(a_rendre, ordre, coeurs, fait, journal=None, arret=None):
     """Rend toutes les phrases (a_rendre, ordre : comme projet.synthese) dans l'interpréteur externe. fait(clé) à
     chaque phrase rendue. Renvoie {clé: (t0, son)}, ou None si l'interpréteur manque ou a échoué (la synthèse se
-    fait alors dans l'appli)."""
+    fait alors dans l'appli). arret() lève GenerationArretee si la génération est annulée."""
     c = _commande()
     if c is None:
         return None
@@ -146,17 +151,23 @@ def rend(a_rendre, ordre, coeurs, fait, journal=None):
             print(f'synthèse externe impossible ({e}) : synthèse dans l\'appli', file=sys.stderr, flush=True)
             return None
         derniers = []
+        if arret:
+            threading.Thread(target=_veille, args=(proc, arret, Path(d) / 'arret'), daemon=True).start()
         for ligne in proc.stdout:
             if ligne.startswith('fait '):
                 try:
                     fait(ordre[int(ligne.split()[1])])
                 except (ValueError, IndexError):
                     pass
+                except cession.GenerationArretee:
+                    pass  # _veille arrête le programme ; sa sortie se lit jusqu'au bout
             else:
                 derniers = (derniers + [ligne.rstrip()])[-20:]
                 if journal:
                     journal(ligne.rstrip())
         proc.wait()
+        if arret:
+            arret()
         if proc.returncode != 0 or not sortie.exists():
             print('synthèse externe échouée (code %s) : synthèse dans l\'appli\n%s'
                   % (proc.returncode, '\n'.join(derniers)), file=sys.stderr, flush=True)
@@ -165,8 +176,28 @@ def rend(a_rendre, ordre, coeurs, fait, journal=None):
     return {ordre[i]: r for i, r in rendus.items()}
 
 
+def _veille(proc, arret, drapeau):
+    """Génération annulée : le programme est prié de s'arrêter (drapeau), puis tué s'il n'a pas répondu."""
+    while proc.poll() is None:
+        try:
+            arret()
+        except cession.GenerationArretee:
+            try:
+                drapeau.touch()
+                proc.wait(15)
+            except (OSError, subprocess.TimeoutExpired):
+                proc.kill()
+            return
+        time.sleep(0.3)
+
+
 def _main(entree, sortie):
     from . import projet
+    drapeau = Path(sortie).with_name('arret')
+
+    def arret():
+        if drapeau.exists():
+            raise cession.GenerationArretee
     job = pickle.loads(Path(entree).read_bytes())
     if job.get('organisation'):  # calculée par l'appli, sur la machine elle-même (WSL voit mal cœurs et mémoire)
         org = tuple(job['organisation'])
@@ -182,10 +213,16 @@ def _main(entree, sortie):
     if os.environ.get('CHORUS_RELAIS_ESSAI'):  # tests/test_accelerateur.py : le protocole seul, sans voix
         import numpy as np
 
-        def rend_phrases(a_rendre, ordre, coeurs, fait):
+        def rend_phrases(a_rendre, ordre, coeurs, fait, arret):
+            while os.environ['CHORUS_RELAIS_ESSAI'] == 'attend':
+                arret()
+                time.sleep(0.05)
             for k in ordre:
                 fait(k, (1.5, np.array([len(k[2])], np.float32)))
-    rend_phrases(job['a_rendre'], ordre, job['coeurs'], fait)
+    try:
+        rend_phrases(job['a_rendre'], ordre, job['coeurs'], fait, arret)
+    except cession.GenerationArretee:
+        sys.exit(4)
     tmp = Path(sortie).with_suffix('.tmp')
     tmp.write_bytes(pickle.dumps(out, protocol=pickle.HIGHEST_PROTOCOL))
     tmp.replace(sortie)

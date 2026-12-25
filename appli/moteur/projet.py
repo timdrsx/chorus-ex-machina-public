@@ -11,7 +11,7 @@ import time
 import traceback
 import wave
 import zipfile
-from concurrent.futures import ProcessPoolExecutor, as_completed
+from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from fractions import Fraction as F
 from pathlib import Path
 
@@ -843,14 +843,21 @@ class Projet:
         return tmap, out
 
     def generer(self):
+        avant = TRAVAUX.get(self.id) or {}
         TRAVAUX[self.id] = job = {'etat': 'en cours', 'debut': time.time(), 'message': 'Préparation…',
                                   'lignes': {}, 'fichiers': []}
+        if avant.get('etat') == 'en cours' and avant.get('annule'):  # annulée avant même d'avoir commencé
+            job['annule'] = True
+
+        def arret():
+            if job.get('annule'):
+                raise cession.GenerationArretee
+        mixe = False  # les pistes d'avant ne sont effacées qu'au premier mixage : annuler pendant le chant les garde
         try:
             r = self.etat['reglages']
             stems_dir = self.dir / 'stems'
             stems_dir.mkdir(exist_ok=True)
             pistes = self.dir / 'pistes'
-            shutil.rmtree(pistes, ignore_errors=True)
             titre = re.sub(r'[<>:"/\\|?*]', '', self.etat['titre']).strip() or 'Partition'
             vitesses = r.get('vitesses') or [1.0]
             for vi, vitesse in enumerate(vitesses):
@@ -870,10 +877,15 @@ class Projet:
                 if a_faire:
                     def prog(nom, x, suffixe=suffixe):
                         job['lignes'][nom + suffixe] = x
-                    for nom, (cle, audio) in synthese(a_faire, tmap, prog).items():
+                        arret()
+                    for nom, (cle, audio) in synthese(a_faire, tmap, prog, arret=arret).items():
                         np.save(stems_dir / f'{cle}.npy', audio)
                         stems[nom] = audio
                         job['lignes'][nom + suffixe] = 1.0
+                arret()
+                if not mixe:
+                    shutil.rmtree(pistes, ignore_errors=True)
+                    mixe = True
                 job['message'] = f'Mixages{suffixe}…'
                 lig = self.lignes()
                 tr = {t['nom']: t['p']['transpose'] for t in taches}
@@ -890,7 +902,8 @@ class Projet:
                 joue = mixage.accompagnement(notes, tmap, max(len(x) for x in stems.values()),
                                              float(r.get('instruments_db', INSTRUMENTS_DB))) if notes else None
                 job['fichiers'] += [f.name for f in mixage.mixe(stems, lig, self.partition, tmap, tr, r, pistes,
-                                                                titre, suffixe, au_piano=au_piano, instruments=joue)]
+                                                                titre, suffixe, au_piano=au_piano, instruments=joue,
+                                                                progres=lambda *_: arret())]
                 if vitesse == 1:
                     self._lecteur(stems, lig, tmap, pistes / 'lecteur', titre, au_piano, joue)
                     job['lecteur'] = True
@@ -906,6 +919,13 @@ class Projet:
                                                 'lecteur': job['lecteur'],
                                                 'quand': time.strftime('%Y-%m-%d %H:%M')}
             self.sauve()
+        except cession.GenerationArretee:
+            if mixe:  # pistes d'avant déjà effacées, celles-ci incomplètes : il n'y en a plus
+                shutil.rmtree(self.dir / 'pistes', ignore_errors=True)
+                P = Projet(self.id)
+                if P.etat.pop('derniere_generation', None) is not None:
+                    P.sauve()
+            job['etat'] = 'annule'
         except Exception as e:  # noqa: BLE001
             traceback.print_exc()
             job['etat'] = 'erreur'
@@ -1026,10 +1046,11 @@ def processus_max():
     return max(PROCESSUS_MAX, int(go // GO_PAR_PROCESSUS))
 
 
-def synthese(taches, tmap, progres=None, coeurs=None):
+def synthese(taches, tmap, progres=None, coeurs=None, arret=None):
     """Toutes les lignes : les phrases distinctes (une phrase commune à deux lignes de même voix n'est rendue
     qu'une fois) sont réparties entre les processus, les plus longues d'abord, puis chaque ligne est assemblée.
-    Renvoie {ligne: (clé, audio)}. progres(ligne, part faite)."""
+    Renvoie {ligne: (clé, audio)}. progres(ligne, part faite). arret() lève GenerationArretee si la génération est
+    annulée : elle est appelée souvent, sans attendre la fin d'une phrase."""
     lignes = {}
     a_rendre = {}
     for t in taches:
@@ -1046,7 +1067,7 @@ def synthese(taches, tmap, progres=None, coeurs=None):
             for nom, cles in lignes.items():
                 progres(nom, sum(c in faits for c, _ in cles) / max(1, len(cles)))
     # Python ARM64 natif (et sa carte graphique) s'il est installé à côté d'une appli x64 émulée (chantier H)
-    rendus = synthese_externe.rend(a_rendre, ordre, coeurs, fait)
+    rendus = synthese_externe.rend(a_rendre, ordre, coeurs, fait, arret=arret)
     if rendus is None:
         faits.clear()
         rendus = {}
@@ -1054,7 +1075,7 @@ def synthese(taches, tmap, progres=None, coeurs=None):
         def garde(k, r):
             rendus[k] = r
             fait(k)
-        rend_phrases(a_rendre, ordre, coeurs, garde)
+        rend_phrases(a_rendre, ordre, coeurs, garde, arret)
     out = {}
     for t in taches:
         cles = lignes[t['nom']]
@@ -1062,15 +1083,28 @@ def synthese(taches, tmap, progres=None, coeurs=None):
     return out
 
 
-def rend_phrases(a_rendre, ordre, coeurs, fait):
+def rend_phrases(a_rendre, ordre, coeurs, fait, arret=None):
     """Rend les phrases de a_rendre (dans l'ordre donné) entre les processus de organisation(coeurs) ; fait(clé,
-    (t0, son)) à chaque phrase rendue."""
+    (t0, son)) à chaque phrase rendue. arret() (ou fait) qui lève une exception : les processus sont arrêtés tout de
+    suite, sans finir leur phrase."""
     processus, fils = organisation(coeurs)
     with ProcessPoolExecutor(min(processus, max(1, len(ordre))), initializer=_init_synthese,
                              initargs=(fils,)) as ex:
         futs = {ex.submit(_rend_phrase, a_rendre[k]): k for k in ordre}
-        for f in as_completed(futs):
-            fait(futs[f], f.result())
+        try:
+            reste = set(futs)
+            while reste:
+                finies, reste = wait(reste, timeout=0.5 if arret else None, return_when=FIRST_COMPLETED)
+                for f in finies:
+                    fait(futs[f], f.result())
+                if arret:
+                    arret()
+        except BaseException:
+            en_marche = list((ex._processes or {}).values())
+            ex.shutdown(wait=False, cancel_futures=True)
+            for p in en_marche:
+                p.terminate()
+            raise
 
 
 _FILS = 1

@@ -2681,8 +2681,31 @@ async function montrePrononciation(r) {
 
 // --- étape 4 : pistes -----------------------------------------------------------------
 
+// Bouton « Annuler la génération », hors de la zone redessinée chaque seconde (un appui ne doit pas se perdre). La
+// question remplace le bouton, avec « Non, continuer » en premier : un double appui ne peut pas tout arrêter. Pas de
+// confirm() : son bouton « Annuler » voudrait dire « continuer ».
+function boutonArret(box, id) {
+  const repos = () => {
+    box.innerHTML = '<div class="actions"><button class="mini" id="gen-annule">Annuler la génération</button></div>';
+    $('#gen-annule').onclick = demande;
+  };
+  const demande = () => {
+    box.innerHTML = `<div class="arret-question" role="alertdialog" aria-labelledby="gen-question"><p id="gen-question"><b>Arrêter la génération des pistes ?</b><br>
+      <span class="petit">Il faudra la relancer pour avoir ces pistes. La partition et les réglages sont gardés.</span></p>
+      <div class="actions"><button class="principal" id="gen-continue">Non, continuer</button><span class="espace"></span><button id="gen-arrete">Oui, arrêter</button></div></div>`;
+    $('#gen-continue').onclick = repos;
+    $('#gen-continue').focus();
+    $('#gen-arrete').onclick = async () => {
+      box.innerHTML = '';
+      try { await api.envoie('DELETE', `/api/projets/${id}/travail`); } catch (e) { toast(e.message, true); if (box.isConnected) repos(); }
+    };
+  };
+  repos();
+}
+
 async function vuePistes() {
   const P = etat.P;
+  let arretVu = false;
   vue().innerHTML = `<h1>Pistes — ${esc(P.titre)}</h1><div id="pistes"><div class="spinner"></div></div>`;
   const suivre = async () => {
     if (etat.etape !== 4) return;
@@ -2690,6 +2713,11 @@ async function vuePistes() {
     const el = $('#pistes'); if (!el) return;
     try { j = await api.get(`/api/projets/${P.id}/travail`); }
     catch (e) { el.innerHTML = `<div class="carte">${blocErreur(e.message)}<p class="doux petit">Nouvel essai dans quelques secondes…</p></div>`; sondage = setTimeout(suivre, 4000); return; }
+    if (arretVu && j.etat !== 'en cours') {
+      arretVu = false;
+      if (j.etat === 'aucun') toast('Génération annulée');
+      else if (j.etat === 'fini' && !j.message) toast('Génération annulée : voici les pistes d’avant');
+    }
     if (j.etat === 'aucun') {
       el.innerHTML = `<div class="carte"><p>Aucune piste générée pour l'instant.</p>
         <div class="actions"><button data-va="3">← Réglages</button><button class="principal" id="gen">Générer les pistes</button></div></div>`;
@@ -2706,13 +2734,17 @@ async function vuePistes() {
       const reste = fait > 0.03 ? Math.round(ecoule * (1 - fait) / fait) : null;
       const est = derniereEstimation?.id === P.id ? derniereEstimation : null;
       const resteEst = reste == null && est ? Math.max(0, est.secondes - ecoule) : null;
-      el.innerHTML = `<div class="carte"><h2>${esc(j.message)}</h2>
+      if (!$('#gen-suivi')) {
+        el.innerHTML = '<div class="carte"><div id="gen-suivi"></div><div id="gen-arret"></div></div>';
+        if (!j.annule) boutonArret($('#gen-arret'), P.id);
+      }
+      if (j.annule) { arretVu = true; $('#gen-arret').innerHTML = ''; }
+      $('#gen-suivi').innerHTML = j.annule ? '<h2>Arrêt en cours…</h2><p class="doux petit">Le calcul s’arrête dans quelques instants.</p>' : `<h2>${esc(j.message)}</h2>
         <div class="barre-prog" style="margin:.5rem 0 1rem"><div style="width:${(fait * 100).toFixed(1)}%"></div></div>
         <p class="doux petit">${Math.floor(ecoule / 60)} min ${ecoule % 60} s écoulées${reste != null ? ` · environ ${Math.ceil(reste / 60)} min restantes` : resteEst != null ? ` · environ ${Math.ceil(resteEst / 60)} min restantes (estimation)` : ''}.
         Le calcul se fait sur ton appareil ; les lignes déjà chantées avec les mêmes réglages sont reprises telles quelles.</p>
         ${window.CHORUS_SITE?.lenteur?.() ? `<p class="alerte petit">${esc(window.CHORUS_SITE.lenteur())}</p>` : ''}
-        ${lignes.map(([n, v]) => `<div class="prog-ligne"><span>${esc(n)}</span><div class="barre-prog"><div style="width:${v * 100}%"></div></div><span class="petit doux">${Math.round(v * 100)} %</span></div>`).join('')}
-      </div>`;
+        ${lignes.map(([n, v]) => `<div class="prog-ligne"><span>${esc(n)}</span><div class="barre-prog"><div style="width:${v * 100}%"></div></div><span class="petit doux">${Math.round(v * 100)} %</span></div>`).join('')}`;
       sondage = setTimeout(suivre, 1000);
       return;
     }

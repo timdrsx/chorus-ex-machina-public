@@ -93,7 +93,7 @@ def test_seulement_ma_voix_generation_les_autres_au_piano(tmp_path, monkeypatch)
     P.maj_reglages({'seulement': noms[0]})
     chantees = []
 
-    def synthese(taches, tmap, progres=None, coeurs=None):
+    def synthese(taches, tmap, progres=None, coeurs=None, arret=None):
         chantees.extend(t['nom'] for t in taches)
         return {t['nom']: (t['cle'], np.full(int(tmap.total * chant.SR) + 10, 0.1, np.float32)) for t in taches}
     ecrits = {}

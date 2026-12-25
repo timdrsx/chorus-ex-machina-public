@@ -35,6 +35,10 @@ class LectureArretee(BaseException):
     du moteur ne doivent pas la rattraper."""
 
 
+class GenerationArretee(BaseException):
+    """La génération des pistes vient d'être annulée (api.annule_generation) ; pas une Exception, comme LectureArretee."""
+
+
 ARRET = [None]  # f() lève LectureArretee si la lecture en cours doit s'arrêter ; posé par api.lance_lecture
 
 

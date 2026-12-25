@@ -120,10 +120,11 @@ def ligne_chantee(P, cle):
 _STEMS = [None]
 
 
-def synthese_site(taches, tmap, progres=None, coeurs=None):
+def synthese_site(taches, tmap, progres=None, coeurs=None, arret=None):
     """projet.synthese sans processus : mêmes phrases (une phrase commune à deux lignes de même voix n'est rendue
     qu'une fois), mêmes banques (projet._rend_phrase), mais ligne par ligne, et chaque ligne finie est écrite dans
-    stems/ (projet.generer ne les écrit qu'à la fin de toutes) pour la reprise après fermeture de l'onglet."""
+    stems/ (projet.generer ne les écrit qu'à la fin de toutes) pour la reprise après fermeture de l'onglet.
+    Génération annulée : progres lève GenerationArretee à la fin de la phrase en cours ; les lignes finies restent."""
     rendus, out = {}, {}
     for t in taches:
         phs = chant.phrases_ligne(t['evts'], t['syl'], tmap, t['p'])

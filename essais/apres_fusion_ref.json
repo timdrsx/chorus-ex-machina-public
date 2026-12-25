@@ -5,7 +5,7 @@
     "controle.voix": 0.8463722627737227
    },
    "fichiers": {},
-   "secondes": 58
+   "secondes": 67
   },
   "arbitre_reglage": {
    "chiffres": {
@@ -42,7 +42,7 @@
     "e04caac53d69": 0.8355,
     "e5542007438e": 0.893
    },
-   "secondes": 25
+   "secondes": 30
   },
   "attaques": {
    "chiffres": {
@@ -189,7 +189,7 @@
     "fea7c670f3a7": 1.0,
     "ffd54a716635": 1.0
    },
-   "secondes": 71
+   "secondes": 81
   },
   "attaques_rapide": {
    "chiffres": {
@@ -287,20 +287,20 @@
     "vrais.relues": 0.3119266055045872
    },
    "fichiers": {},
-   "secondes": 25
+   "secondes": 30
   },
   "etiquettes_controle": {
    "chiffres": {
     "controle.arbitre": 0.9222483082447176,
     "controle.audiveris": 0.8085899737605303,
-    "controle.noms": 0.7843137254901961
+    "controle.noms": 0.759493670886076
    },
    "fichiers": {},
-   "secondes": 68
+   "secondes": 78
   },
   "etiquettes_reglage": {
    "chiffres": {
-    "reglage.arbitre": 0.9246924134854849,
+    "reglage.arbitre": 0.9259562130617404,
     "reglage.audiveris": 0.8134780507750065,
     "reglage.noms": 0.8227848101265823
    },
@@ -325,7 +325,7 @@
     "220a8c395510": 0.9875,
     "257f137357de": 0.6459,
     "2b0464c59fe1": 1.0,
-    "2b1d4504d9b6": 0.6972,
+    "2b1d4504d9b6": 0.8327,
     "2c3809996116": 0.9463,
     "2cebc5c90964": 1.0,
     "2e55c2748498": 0.9845,
@@ -441,7 +441,7 @@
     "fccf831418b8": 0.6077,
     "ff437eba1921": 1.0
    },
-   "secondes": 95
+   "secondes": 97
   },
   "greffe_controle": {
    "chiffres": {
@@ -450,16 +450,16 @@
     "controle.utile": 0.9594669244579478
    },
    "fichiers": {},
-   "secondes": 58
+   "secondes": 66
   },
   "greffe_reglage": {
    "chiffres": {
     "reglage.debordent": 35,
     "reglage.syllabes": 0.5143821596581319,
-    "reglage.utile": 0.9176046494519238
+    "reglage.utile": 0.917825351283749
    },
    "fichiers": {},
-   "secondes": 85
+   "secondes": 90
   },
   "langue": {
    "chiffres": {
@@ -467,11 +467,11 @@
     "controle.insere": 0.6975,
     "controle.pieces": 0.9851000000000001,
     "reglage.desaccord": 0.0,
-    "reglage.insere": 0.7293999999999999,
+    "reglage.insere": 0.7295,
     "reglage.pieces": 0.9765999999999999
    },
    "fichiers": {},
-   "secondes": 166
+   "secondes": 184
   },
   "navigateur": {
    "chiffres": {
@@ -480,7 +480,7 @@
     "onde": 0.000521
    },
    "fichiers": {},
-   "secondes": 144
+   "secondes": 161
   },
   "paroles_controle": {
    "chiffres": {
@@ -489,7 +489,7 @@
     "controle.traits": 0.955
    },
    "fichiers": {},
-   "secondes": 56
+   "secondes": 62
   },
   "paroles_reglage": {
    "chiffres": {
@@ -498,7 +498,7 @@
     "reglage.traits": 0.96
    },
    "fichiers": {},
-   "secondes": 103
+   "secondes": 118
   },
   "parties": {
    "chiffres": {
@@ -512,7 +512,7 @@
     "86050406a3b5": 4,
     "b14b8841a7c8": 7
    },
-   "secondes": 93
+   "secondes": 107
   },
   "parties_rapide": {
    "chiffres": {
@@ -532,7 +532,7 @@
    "chiffres": {
     "controle.lisibles": 73,
     "controle.paroles": 17046,
-    "controle.pdf_98": 66,
+    "controle.pdf_98": 67,
     "controle.pm_fausses": 46,
     "reglage.lisibles": 237,
     "reglage.paroles": 60604,
@@ -788,19 +788,19 @@
     "fe028c1d3ee2": 1.0,
     "ff04b152dea3": 0.9706
    },
-   "secondes": 172
+   "secondes": 205
   },
   "prononciation": {
    "chiffres": {
-    "controle.abandons": 0.0007226477814713109,
-    "controle.changees": 0.0702,
+    "controle.abandons": 0.0007248477819657872,
+    "controle.changees": 0.06559999999999999,
     "controle.erreurs": 0,
-    "reglage.abandons": 0.007575757575757576,
-    "reglage.changees": 0.0701,
+    "reglage.abandons": 0.007593386405388855,
+    "reglage.changees": 0.0697,
     "reglage.erreurs": 0
    },
    "fichiers": {},
-   "secondes": 84
+   "secondes": 97
   },
   "tempo_pdf": {
    "chiffres": {
@@ -815,15 +815,15 @@
     "reglage.justes": 1.0
    },
    "fichiers": {},
-   "secondes": 19
+   "secondes": 22
   },
   "tests": {
    "chiffres": {
     "echecs": 0,
-    "reussis": 791
+    "reussis": 946
    },
    "fichiers": {},
-   "secondes": 165
+   "secondes": 230
   },
   "vrais_scans": {
    "chiffres": {
@@ -839,9 +839,9 @@
     "49b916e84a62": 0.978,
     "f55af849bcb8": 0.7657
    },
-   "secondes": 65
+   "secondes": 70
   }
  },
- "date": "2026-12-24 18:26",
- "revision": "e81e67f"
+ "date": "2026-12-25 18:42",
+ "revision": "ca82856"
 }

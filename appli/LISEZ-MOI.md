@@ -53,11 +53,11 @@ un PC x64. Options : `--port N`, `--sans-navigateur`,
      Suppr, N, +, L, Ctrl+Z, ← →, Espace pour écouter d'ici). Une version corrigée envoyée sert de point de départ à
      l'édition. **Éditeur de notes** (bouton « ⤢ Éditeur de notes », ouvert par défaut sauf sur un écran de téléphone, retenu dans le navigateur ; « ⤡ Quitter l'éditeur » pour revenir à la page) : l'éditeur
      occupe la fenêtre, barre d'outils, mesure en grand, partition et palette tiennent sans défilement de la page, la
-     palette passe à droite au-delà de 1100 px de large. **Vue « Relecture »** (défaut, bouton de la barre) : dès
-     qu'une mesure est choisie (D, « Suivante », clic), seuls la mesure du scan et la même mesure lue, sans les voisines,
-     restent, en grand, l'un au-dessus de l'autre ou côte à côte selon la forme du système, la note choisie entourée,
-     les outils à droite ; Échap ou ✕ ramène la partition entière. Sans extrait du scan (PDF numérique), l'original et
-     la lecture entiers restent côte à côte. **Vue « Partition »** : toujours l'original et la lecture entiers. Clic : la note sous le pointeur, sinon la plus proche dans un
+     palette passe à droite au-delà de 1100 px de large. **Vue « Mesure par mesure »** (défaut, bouton de la barre) :
+     dès qu'une mesure est choisie (D, « Suivante », clic), seules la mesure d'origine (à gauche) et la même mesure lue (à
+     droite) restent, en grand, la note choisie entourée, les outils à droite ; Échap ou « ✕ Fermer » ramène la partition
+     entière. Place inconnue sur l'original : la ligne la plus proche. **Vue « Partition entière »** : l'original et la
+     lecture entiers, la mesure choisie encadrée des deux côtés, défilement lié mesure par mesure. Clic : la note sous le pointeur, sinon la plus proche dans un
      rayon de 16 à 28 px (anneau bleu pointillé au survol, anneau rouge sur la note choisie, qui reste visible par
      défilement automatique). **Glisser** une note vers le haut ou le bas change sa hauteur : elle bouge en direct dans
      la partition et dans la mesure en grand, une bulle donne la note visée et on l'entend ; la correction part au

@@ -725,8 +725,8 @@ async function vueCorrection() {
       ${pages ? '<label class="case"><input type="checkbox" id="ed-lie" checked>Défilement lié</label>' : ''}
       <label class="case" id="ed-acc-l" hidden><input type="checkbox" id="ed-acc">Accompagnement</label>
       <label id="ed-couplet-l" hidden title="Paroles écrites sur la partition lue : un couplet à la fois se lit mieux">Paroles <select id="ed-couplet"></select></label>
-      <span class="at-vue" role="group" title="Relecture : seulement l'extrait du scan et la mesure lue, en grand, à côté des outils. Partition : l'original et la lecture entiers.">Vue
-        <button class="mini ${vueRelecture() ? 'actif' : ''}" id="ed-vue-r">Relecture</button><button class="mini ${vueRelecture() ? '' : 'actif'}" id="ed-vue-p">Partition</button></span>
+      <span class="at-vue" role="group" title="Mesure par mesure : la mesure d'origine et la mesure lue côte à côte, en grand. Partition entière : les pages d'origine et toute la lecture.">Vue
+        <button class="mini ${vueRelecture() ? 'actif' : ''}" id="ed-vue-r">Mesure par mesure</button><button class="mini ${vueRelecture() ? '' : 'actif'}" id="ed-vue-p">Partition entière</button></span>
       <label title="Taille de la partition lue">Taille <input type="range" class="at-zoom" id="ed-zoom" min="25" max="60" value="${+preference('zoom', '38') || 38}"></label>
       <details class="at-plus"><summary>Fichier</summary><div class="at-aide-corps">
         <a class="bouton mini" href="/api/projets/${P.id}/edition.musicxml">Télécharger (MusicXML)</a>
@@ -794,9 +794,8 @@ async function vueCorrection() {
   try { ed.index = await api.get(`/api/projets/${P.id}/edition/index`); }
   catch (e) { $('#v-lu').innerHTML = blocErreur(e.message, e.detail); return; }
   if (ed.seuil == null || !(ed.index.niveaux || [ed.seuil]).includes(ed.seuil)) ed.seuil = ed.index.seuil;
-  // place de chaque mesure sur les pages du scan (extrait montré à côté de la mesure choisie)
-  // (PDF lu exactement : seulement sur téléphone, l'ordinateur montre les deux partitions entières côte à côte)
-  ed.pages = petitEcran() || !/lecture exacte/i.test(P.source || '') ? pages : 0; ed.nbPlaces = null; ed.placesLues = !ed.pages;
+  // place de chaque mesure sur les pages de l'original (extrait montré à côté de la mesure choisie)
+  ed.pages = pages; ed.nbPlaces = null; ed.placesLues = !ed.pages;
   majPlaces();
   // portées non chantées (accompagnement) : masquées, sauf si on demande à les voir ; seulement quand les
   // parties du fichier lu correspondent une à une aux portées de la structure
@@ -825,7 +824,7 @@ function majPlaces() {
   ed.nbPlaces = n;
   const id = etat.id;
   api.get(`/api/projets/${id}/edition/places`).then(r => { if (etat.id === id) ed.places = r; }).catch(() => {})
-    .then(() => { if (etat.id === id) { ed.placesLues = true; panneauDoute(); } });
+    .then(() => { if (etat.id === id) { ed.placesLues = true; panneauDoute(); cadreOriginal(); } });
 }
 
 function indexe() {
@@ -960,11 +959,11 @@ function ouvreMesure(mi, defile = true) {
   // mesure par mesure (téléphone) : aucune note choisie d'office, les outils cacheraient la moitié de l'écran
   ed.sel = n && !mesureParMesure() ? n.id : null;
   ed.mesure = `m${pi}-${mi}`;
-  marque(); palette(); panneauDoute(); barreDoutes();
+  marque(); palette(); panneauDoute(); barreDoutes(); cadreOriginal();
   if (defile) {
     const g = gMesure(mi);
     if (g) g.scrollIntoView({ block: 'center', inline: 'nearest' });
-    $('#doute-panneau')?.scrollIntoView({ block: petitEcran() ? 'start' : 'nearest' });
+    $('#doute-panneau')?.scrollIntoView({ block: petitEcran() || $('#atelier').classList.contains('relecture') ? 'start' : 'nearest' });
   }
 }
 
@@ -1010,10 +1009,19 @@ function extraitScan(pl, mi, largeur = null, hauteur = null) {
   let h = hauteur ?? hauteurDetail(), l = h * ratio;
   if (l > largeur) { l = largeur; h = l / ratio; }
   const pos = (a, c) => c >= 1 ? 0 : a / (1 - c) * 100;
-  return `<div class="dp-scan" title="Scan : la mesure est encadrée" style="width:${l.toFixed(0)}px;height:${h.toFixed(0)}px;
+  return `<div class="dp-scan" title="${pl.ligne ? 'Original : la ligne où la mesure devrait se trouver' : 'Original : la mesure est encadrée'}" style="width:${l.toFixed(0)}px;height:${h.toFixed(0)}px;
     background-image:url('/api/projets/${encodeURIComponent(etat.id)}/pages/${pl.page}.png');background-size:${(100 / cw).toFixed(3)}% auto;
     background-position:${pos(cx0, cw).toFixed(3)}% ${pos(pl.y0, ch).toFixed(3)}%">
-    <div class="dp-cadre" style="left:${((pl.x0 - cx0) / cw * 100).toFixed(2)}%;width:${(w / cw * 100).toFixed(2)}%"></div></div>`;
+    ${pl.ligne ? '' : `<div class="dp-cadre" style="left:${((pl.x0 - cx0) / cw * 100).toFixed(2)}%;width:${(w / cw * 100).toFixed(2)}%"></div>`}</div>`;
+}
+
+// place d'une mesure sur l'original ; sans place connue (mesure ajoutée, barre mal lue), sur ordinateur : toute la ligne
+// de la mesure la plus proche qui en a une ({ligne: true})
+function placeMesure(mi) {
+  const pl = ed.places?.[mi];
+  if (pl || petitEcran()) return pl;
+  const proche = Object.keys(ed.places || {}).map(Number).filter(m => ed.places[m]).sort((a, b) => Math.abs(a - mi) - Math.abs(b - mi) || a - b)[0];
+  return proche == null ? null : { ...ed.places[proche], x0: 0, x1: 1, ligne: true };
 }
 
 // panneau de la mesure choisie : extrait du scan, raisons du doute, compte des temps de chaque voix
@@ -1025,60 +1033,55 @@ function panneauDoute() {
   const us = doutesVus().filter(d => d.rang === mi);
   const justes = new Set(ed.index.justes || []);
   const vues = partiesVues();
-  const pl = ed.places?.[mi];
+  const pl = placeMesure(mi);
   const num = (listeMesures().find(([m]) => m === mi) || [, mi + 1])[1];
   const parts = ed.index.portees.map((_, pi) => pi).filter(pi => vues[pi] && comptes(pi, mi).length);
-  // vue « relecture » : l'extrait du scan au-dessus de la mesure lue, en grand, à la place des partitions entières ;
+  // vue « mesure par mesure » : la mesure d'origine à côté de la mesure lue, en grand, à la place des partitions entières ;
   // vue « partition » : seulement les raisons du doute, au-dessus de l'original et de la lecture entiers
-  // (sans extrait du scan, mais avec l'original : on garde l'original et la lecture entiers, côte à côte)
+  // (aucune place connue sur l'original : on garde l'original et la lecture entiers, côte à côte)
   // téléphone : une mesure à la fois, même celle qui n'a pas d'extrait (ajoutée à la main), dès que d'autres en ont un
   const seule = mesureParMesure() && (!$('#v-orig') || !ed.placesLues || Object.keys(ed.places || {}).length > 0);
-  const detail = seule || vueRelecture() && (!!pl || !$('#v-orig'));
+  const detail = seule || vueRelecture() && (!!pl || !$('#v-orig') || !ed.placesLues);
   $('#atelier')?.classList.toggle('seule', seule);
   $('#atelier')?.classList.toggle('relecture', detail);
   if (seule) return panneauMesure(el, { mi, us, pl, parts, justes });
   $('#atelier')?.style.setProperty('--h-detail-max', `${hauteurDetail()}px`);
+  const ms = mesuresDouteuses().map(([m]) => m), rang = ms.indexOf(mi), n = listeMesures().length;
+  // « à relire » : les flèches passent par les mesures douteuses ; « toutes » : par la mesure voisine
+  const toutes = !!ed.toutes || !ms.length;
+  const va = d => { envoieHauteur(); if (toutes) ouvreMesure(mi + d); else allerDoute(d); };
+  const raisons = us.length ? `<ul class="dp-raisons">${us.map(d => `<li><b>${esc(nomPartie(d.part))}</b> : ${d.raisons.length ? d.raisons.map(r => esc(r.replace(/\bvoix (\d+)\b/g, (_, v) => nomVoix(d.part, v)))).join(' ; ') : 'plusieurs petits signes'}</li>`).join('')}</ul>` : '';
+  // compte des temps : seulement les pupitres où il est faux
+  const faux = parts.filter(pi => comptes(pi, mi).some(x => x.ecart));
   el.innerHTML = `
-    ${detail ? `<div class="dp-vues">
-      ${pl ? `<div class="dp-extrait dp-ex-scan"><span class="dp-legende">Scan (la mesure est encadrée)</span><div class="dp-place"></div></div>` : ''}
-      <div class="dp-extrait"><span class="dp-legende">Lecture : choisis une note, glisse-la pour changer sa hauteur</span><div id="dp-lu" class="dp-lu"></div></div>
-    </div>` : ''}
     <div class="dp-info">
-      <div class="dp-tete"><b>Mesure ${esc(num)}</b>
-        ${us.length ? '<span class="pastille attention">douteuse</span>' : parts.every(pi => justes.has(`${pi}-${mi}`)) && parts.length ? '<span class="pastille ok">marquée juste</span>' : ''}
+      <div class="dp-tete">
+        <button class="mini" id="dp-prec" ${toutes && mi <= 0 ? 'disabled' : ''} title="${toutes ? 'Mesure précédente' : 'Mesure à relire précédente (Maj+D)'}">◀ Précédente</button>
+        <b class="dp-ou">Mesure ${esc(num)}${toutes || rang < 0 ? '' : ` <span class="doux">· ${rang + 1} sur ${ms.length} à relire</span>`}</b>
+        <button class="mini principal" id="dp-suiv" ${toutes && mi >= n - 1 ? 'disabled' : ''} title="${toutes ? 'Mesure suivante' : 'Mesure à relire suivante (D)'}">Suivante ▶</button>
+        ${us.length ? '<button class="mini" id="dp-juste" title="La mesure est juste : retirer le doute et passer à la suivante (J)">✓ Juste</button>' : parts.length && parts.every(pi => justes.has(`${pi}-${mi}`)) ? '<span class="pastille ok">marquée juste</span>' : ''}
+        <button class="mini" id="dp-ecoute" title="Écouter la mesure au piano (M)">♪ Écouter</button>
         <span class="espace"></span>
-        <button class="mini" id="dp-ecoute" title="Écouter la mesure au piano (M)">▶ Écouter</button>
-        ${us.length ? '<button class="mini principal" id="dp-juste" title="La mesure est juste : retirer le doute et passer à la suivante (J)">✓ Juste</button>' : ''}
-        <button class="mini" id="dp-suiv" title="Mesure douteuse suivante (D)">Suivante ▶</button>
-        ${detail ? '<button class="mini" id="dp-ferme" title="Fermer la mesure et revenir à la partition entière (Échap)">✕</button>' : ''}</div>
-      ${us.length ? `<ul class="dp-raisons">${us.map(d => `<li><b>${esc(nomPartie(d.part))}</b> : ${d.raisons.length ? d.raisons.map(r => esc(r.replace(/\bvoix (\d+)\b/g, (_, v) => nomVoix(d.part, v)))).join(' ; ') : 'plusieurs petits signes'}</li>`).join('')}</ul>` : ''}
-      <div class="dp-comptes">${parts.map(pi => `<div><b>${esc(nomPartie(pi))}</b> ${compteHtml(pi, mi)}</div>`).join('')}</div>
-      ${pl ? '' : `<p class="doux petit">${SCAN(etat.P) ? `Pas d'extrait du scan pour cette mesure : compare avec la page d'origine, ${petitEcran() ? 'plus bas' : 'à gauche'}.` : ''}</p>`}
-    </div>`;
+        <span class="at-vue" role="group" aria-label="Mesures à parcourir"><button class="mini ${toutes ? '' : 'actif'}" id="dp-relire" aria-pressed="${!toutes}" ${ms.length ? '' : 'disabled'}>À relire (${ms.length})</button><button class="mini ${toutes ? 'actif' : ''}" id="dp-toutes" aria-pressed="${toutes}">Toutes (${n})</button></span>
+        ${detail ? '<button class="mini" id="dp-ferme" title="Fermer la mesure et revenir à la partition entière (Échap)">✕ Fermer</button>' : ''}</div>
+      ${raisons}
+      ${faux.length ? `<div class="dp-comptes">${faux.map(pi => `<div><b>${esc(nomPartie(pi))}</b> ${compteHtml(pi, mi)}</div>`).join('')}</div>` : ''}
+      ${!detail && !pl && $('#v-orig') && ed.placesLues ? '<p class="doux petit">La place de cette mesure sur l\'original n\'est pas connue : compare avec la page d\'origine.</p>' : ''}
+    </div>
+    ${detail ? `<div class="dp-vues">
+      ${$('#v-orig') ? `<div class="dp-extrait dp-ex-scan"><span class="dp-legende">${pl?.ligne ? 'Original : place exacte inconnue, voici la ligne' : 'Original'}</span><div class="dp-place">${pl ? '' : '<p class="doux petit">Extrait de l\'original en préparation…</p>'}</div></div>` : ''}
+      <div class="dp-extrait"><span class="dp-legende">Lu par l'appli : clique une note pour la corriger</span><div id="dp-lu" class="dp-lu"></div></div>
+    </div>` : ''}`;
+  $('#dp-prec').onclick = () => va(-1);
+  $('#dp-suiv').onclick = () => va(1);
   $('#dp-ecoute').onclick = () => ecouteMesure(mi);
   if ($('#dp-juste')) $('#dp-juste').onclick = () => marqueJuste();
-  $('#dp-suiv').onclick = () => allerDoute(1);
+  $('#dp-relire').onclick = () => { envoieHauteur(); ed.toutes = false; if (rang < 0) allerDoute(1); else panneauDoute(); };
+  $('#dp-toutes').onclick = () => { ed.toutes = true; panneauDoute(); };
   if ($('#dp-ferme')) $('#dp-ferme').onclick = () => { envoieHauteur(); ed.sel = null; ed.mesure = null; marque(); palette(); panneauDoute(); barreDoutes(); };
-  if (!detail) return;
-  // place libre pour les deux extraits : toute la zone de la partition en plein écran, sinon les trois quarts de la fenêtre
-  const zone = $('.at-centre'), plein = $('#atelier')?.classList.contains('plein');
-  const largeur = Math.max(200, (zone?.clientWidth || 800) - 30);
-  // téléphone : la moitié haute de l'écran, au-dessus de la palette et sous la barre des étapes (55 px)
-  const haut = (plein ? zone.clientHeight : petitEcran() ? innerHeight * 0.5 - 15 : innerHeight * 0.8) - ($('.dp-info', el)?.offsetHeight || 0) - 70;
-  // l'un au-dessus de l'autre (systèmes larges) ou côte à côte (systèmes hauts, beaucoup de portées) : le plus grand
-  const r = pl ? cadreScan(pl, mi).ratio : 3;
-  const hDessus = Math.min(haut / 2, largeur / r), hCote = Math.min(haut, (largeur - 20) / 2 / r);
-  const cote = pl && hCote > hDessus;
-  $('.dp-vues', el).classList.toggle('cote-a-cote', !!cote);
-  const h = Math.max(petitEcran() ? 85 : 110, pl ? (cote ? haut : haut / 2) : haut);
-  const l = cote ? (largeur - 20) / 2 : largeur;
-  el.style.setProperty('--h-detail', `${Math.round(h)}px`);
-  el.style.setProperty('--l-detail', `${Math.round(l)}px`);
-  el.style.setProperty('--l-total', `${Math.round(largeur)}px`);
-  if (pl) $('.dp-place', el).outerHTML = extraitScan(pl, mi, l, h);
-  dessineMesure(mi);
-  // téléphone : la mesure qui s'ouvre vient sous la barre des étapes (la palette couvre le bas de l'écran)
-  if (petitEcran() && !plein && ed.mesureMontree !== mi) requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
+  if (detail) poseMesure(mi);
+  // hors plein écran, la mesure qui s'ouvre vient sous la barre des étapes
+  if (detail && !$('#atelier').classList.contains('plein') && ed.mesureMontree !== mi) requestAnimationFrame(() => el.scrollIntoView({ block: 'start' }));
   ed.mesureMontree = mi;
 }
 
@@ -1155,6 +1158,7 @@ async function poseMesure(mi) {
   let g = null;
   try { g = ed.xmlAffiche ? await svgMesure(mi) : null; } catch (e) { if ($('#dp-lu') === lu) lu.innerHTML = `<p class="erreur petit">${esc(e.message)}</p>`; return; }
   if ($('#dp-lu') !== lu || rangCourant() !== mi) return;  // une autre mesure a été choisie entre-temps
+  if (!$('#atelier').classList.contains('seule')) return poseCote(el, lu, g, mi);
   const vues = $('.dp-vues', el), pl = ed.places?.[mi], LEGENDE = 20, ENTRE = 8;
   // place libre : l'écran moins la barre des étapes et ce qui entoure les extraits ; la palette ouverte en prend la moitié
   const largeur = Math.max(200, el.clientWidth - 20);
@@ -1169,7 +1173,38 @@ async function poseMesure(mi) {
   vues.classList.toggle('cote-a-cote', cote);
   if (pl) $('.dp-place, .dp-scan', el).outerHTML = extraitScan(pl, mi, largeur, cote ? hCote : hs);
   if (!g) return;
-  const h = Math.min(cote ? hCote : hl, g.H * 5);
+  poseLu(lu, g, Math.min(cote ? hCote : hl, g.H * 5));
+}
+
+// ordinateur : l'original à gauche, la lecture à droite, dans la place libre de la fenêtre. Chacun a la moitié de la
+// largeur ; ce que l'un n'utilise pas (mesure étroite) va à l'autre. Une ligne entière (place inconnue) passe au-dessus.
+function poseCote(el, lu, g, mi) {
+  const vues = $('.dp-vues', el), pl = placeMesure(mi), ENTRE = 20, plein = $('#atelier').classList.contains('plein');
+  const largeur = Math.max(200, vues.clientWidth - 4), pal = $('#palette');
+  // palette sous la mesure (fenêtre étroite) : elle reste collée en bas, la mesure tient au-dessus
+  const dessous = !plein && !pal.hidden && innerWidth < 1100 ? Math.min(pal.offsetHeight, innerHeight * 0.42) + 10 : 0;
+  const haut = Math.max(150, (plein ? $('.at-centre').clientHeight : innerHeight - $('.barre').offsetHeight - 16 - dessous) - $('.dp-info', el).offsetHeight - 56);
+  const rs = pl ? cadreScan(pl, mi).ratio : 0, rl = g ? g.W / g.H : 1.5;
+  const cote = !pl?.ligne;
+  const hMax = Math.min(haut, g ? g.H * 3 : haut);
+  let hs, hl;
+  if (!pl) { hs = 0; hl = Math.min(hMax, largeur / rl); }
+  else if (cote) {
+    const moitie = (largeur - ENTRE) / 2;
+    hs = Math.min(haut, moitie / rs); hl = Math.min(hMax, moitie / rl);
+    hs = Math.min(haut, (largeur - ENTRE - Math.min(moitie, hl * rl)) / rs);
+    hl = Math.min(hMax, (largeur - ENTRE - hs * rs) / rl);
+  } else {
+    hs = Math.min(haut * 0.45, largeur / rs); hl = Math.min(hMax, haut - hs - 24, largeur / rl);
+  }
+  vues.classList.toggle('cote-a-cote', cote);
+  if (pl) $('.dp-place, .dp-scan', el).outerHTML = extraitScan(pl, mi, largeur, hs);
+  if (g) poseLu(lu, g, hl);
+}
+
+// la mesure lue, à la hauteur h ; un clic y choisit une note
+function poseLu(lu, g, h) {
+  const rl = g.W / g.H;
   lu.innerHTML = g.svg;
   const s = $(':scope > svg', lu);
   s.setAttribute('viewBox', `0 0 ${g.W} ${g.H}`);
@@ -1216,27 +1251,7 @@ async function svgMesure(mi) {
 // identifiants des notes sont les mêmes que dans la partition entière, un clic choisit la note)
 let tk2 = null;
 async function dessineMesure(mi) {
-  const el = $('#dp-lu'); if (!el || !ed.xmlAffiche) return;
-  if ($('#atelier').classList.contains('seule')) return poseMesure(mi);
-  try {
-    const { svg } = await svgMesure(mi);
-    if ($('#dp-lu') !== el || rangCourant() !== mi) return;  // une autre mesure a été choisie entre-temps
-    el.innerHTML = svg;
-    // en relecture, la mesure remplit la place libre (au plus deux fois et demie sa taille de base)
-    const s = $(':scope > svg', el), W = parseFloat(s?.getAttribute('width')), H = parseFloat(s?.getAttribute('height'));
-    // côte à côte, la mesure lue prend aussi la largeur que l'extrait du scan (limité par la hauteur) laisse libre
-    const scan = $('.dp-vues.cote-a-cote .dp-scan');
-    const l = scan ? parseFloat(getComputedStyle(el).getPropertyValue('--l-total')) - scan.offsetWidth - 24
-      : parseFloat(getComputedStyle(el).getPropertyValue('--l-detail')), h = parseFloat(getComputedStyle(el).getPropertyValue('--h-detail'));
-    if (s && W && H && l && h) {
-      const k = Math.min(l / W, h / H, 5);
-      s.setAttribute('viewBox', `0 0 ${W} ${H}`);
-      s.setAttribute('width', `${Math.floor(W * k)}px`); s.setAttribute('height', `${Math.floor(H * k)}px`);
-    }
-    ed.cibles = null;
-    brancheSouris(el);
-    marqueDans('#dp-lu');
-  } catch (e) { el.innerHTML = `<p class="erreur petit">${esc(e.message)}</p>`; }
+  if ($('#dp-lu') && ed.xmlAffiche) return poseMesure(mi);
 }
 
 // la mesure choisie est juste : son doute disparaît (une étape d'annulation), puis on passe à la suivante
@@ -1271,7 +1286,7 @@ async function dessineLu(garderPosition = true) {
   montreSel();
 }
 
-function marque() { marqueDans('#v-lu'); marqueDans('#dp-lu'); $('#pal-vide') && ($('#pal-vide').hidden = !!(ed.sel || ed.mesure || ed.passage)); }
+function marque() { marqueDans('#v-lu'); marqueDans('#dp-lu'); cadreOriginal(); $('#pal-vide') && ($('#pal-vide').hidden = !!(ed.sel || ed.mesure || ed.passage)); }
 
 // note choisie, portées douteuses et mesure courante surlignées dans une vue de la partition
 function marqueDans(racine) {
@@ -2170,21 +2185,54 @@ function raccourcis(e) {
   if (fait) e.preventDefault();
 }
 
-// défilement lié : la même page de l'original et de la lecture restent face à face
+// défilement lié : la même mesure de l'original et de la lecture restent face à face ; sans place connue des mesures sur
+// l'original, la même page
 function bornes(vol) {
   // [haut, hauteur] de chaque page dans un volet
   return $$(vol.id === 'v-orig' ? '.page-orig' : '.page-lue', vol).map(p => [p.offsetTop, p.offsetHeight]);
 }
 
+// [y sur l'original, y sur la lecture] de chaque mesure placée, gardés tant que les deux volets ne changent pas
+function reperes() {
+  const g = $('#v-orig'), d = $('#v-lu'), svg = $('svg', d);
+  const cle = [g.clientWidth, g.scrollHeight, d.clientWidth, d.scrollHeight].join();
+  if (ed.reperes?.cle === cle && ed.reperes.svg === svg && ed.reperes.places === ed.places) return ed.reperes.liste;
+  const r0 = d.getBoundingClientRect().top - d.scrollTop, liste = [];
+  for (const [mi] of listeMesures()) {
+    const pl = ed.places?.[mi], img = pl && $(`.page-orig[data-page="${pl.page}"]`, g), m = img && gMesure(mi);
+    if (m) liste.push([img.offsetTop + pl.y0 * img.offsetHeight, m.getBoundingClientRect().top - r0]);
+  }
+  ed.reperes = { cle, svg, places: ed.places, liste };
+  return liste;
+}
+
+// position dans l'autre volet : entre les deux lignes de musique qui encadrent « y » (de = 0 : original, 1 : lecture)
+function faceA(liste, de, y, actuel) {
+  const lignes = [];
+  for (const p of liste) if (!lignes.length || Math.abs(p[de] - lignes.at(-1)[de]) > 25) lignes.push(p);
+  // un passage repris est écrit deux fois dans la lecture : la place la plus proche de ce qui est montré
+  let k = -1;
+  lignes.forEach((p, i) => {
+    if (p[de] > y + 1) return;
+    const m = lignes[k];
+    if (!m || p[de] > m[de] + 25 || (p[de] > m[de] - 25 && Math.abs(p[1 - de] - actuel) < Math.abs(m[1 - de] - actuel))) k = i;
+  });
+  if (k < 0) return lignes[0][1 - de] * y / Math.max(1, lignes[0][de]);
+  const a = lignes[k], b = lignes[k + 1];
+  if (!b || b[de] <= a[de] || b[1 - de] <= a[1 - de]) return a[1 - de] + y - a[de];
+  return a[1 - de] + (y - a[de]) / (b[de] - a[de]) * (b[1 - de] - a[1 - de]);
+}
+
 function lieDefilement() {
   const g = $('#v-orig'), d = $('#v-lu');
   if (!g || !d) return;
-  let pilote = null;
+  let pilote = null, t = null;
   const suit = (src, dst) => () => {
-    if (!ed.lie || (pilote && pilote !== src)) return;
-    pilote = src; clearTimeout(suit.t); suit.t = setTimeout(() => pilote = null, 150);
+    if (!ed.lie || ed.saut > Date.now() || (pilote && pilote !== src)) return;
+    pilote = src; clearTimeout(t); t = setTimeout(() => pilote = null, 150);
+    const top = src.scrollTop, liste = reperes();
+    if (liste.length > 1) { dst.scrollTop = faceA(liste, src === g ? 0 : 1, top, dst.scrollTop); return; }
     const a = bornes(src), b = bornes(dst);
-    const top = src.scrollTop;
     const i = a.findIndex(([h, l]) => h + l > top);
     if (i < 0 || !b[i]) return;
     const frac = (top - a[i][0]) / Math.max(1, a[i][1]);
@@ -2192,6 +2240,26 @@ function lieDefilement() {
   };
   g.onscroll = suit(g, d);
   d.onscroll = suit(d, g);
+  $$('.page-orig', g).forEach(i => { if (!i.complete) i.addEventListener('load', () => cadreOriginal(), { once: true }); });
+}
+
+// partition entière : la mesure choisie est encadrée sur l'original aussi, et amenée à l'écran quand elle change
+function cadreOriginal() {
+  const g = $('#v-orig'); if (!g) return;
+  $(':scope > .dp-cadre', g)?.remove();
+  const mi = rangCourant(), pl = mi != null && ed.places?.[mi];
+  const img = pl && g.clientHeight && $(`.page-orig[data-page="${pl.page}"]`, g);
+  if (!img || !img.offsetHeight) { ed.cadree = null; return; }
+  const c = document.createElement('div'), haut = img.offsetTop + pl.y0 * img.offsetHeight, h = (pl.y1 - pl.y0) * img.offsetHeight;
+  c.className = 'dp-cadre';
+  Object.assign(c.style, { left: `${pl.x0 * img.offsetWidth}px`, width: `${(pl.x1 - pl.x0) * img.offsetWidth}px`, top: `${haut}px`, height: `${h}px`, bottom: 'auto' });
+  g.appendChild(c);
+  if (ed.cadree === mi) return;
+  ed.cadree = mi;
+  if (haut < g.scrollTop || haut + h > g.scrollTop + g.clientHeight) {
+    ed.saut = Date.now() + 700;  // le volet de la lecture se place de son côté sur la même mesure
+    g.scrollTop = haut - Math.max(10, (g.clientHeight - h) / 2);
+  }
 }
 
 // écoute de la partition lue à partir d'une note (synthèse simple, notes surlignées)

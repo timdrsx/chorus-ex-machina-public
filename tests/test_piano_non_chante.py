@@ -78,3 +78,20 @@ def test_changer_les_pupitres_n_ecrit_pas_la_partition_de_controle(tmp_path, mon
     r = api.controle(P.id)  # demandée : refaite avec les nouveaux pupitres
     texte = r.corps().decode('utf-8')
     assert 'Contralto' in texte and 'Contralto' not in avant and nom in avant
+
+
+def test_remarques_du_piano_pas_a_verifier(tmp_path, monkeypatch):
+    """« 134 points à vérifier », tous sur le piano : une portée non chantée ne donne rien à relire."""
+    from moteur import projet
+    monkeypatch.setattr(projet, 'RACINE', tmp_path)
+    P = projet.Projet.creer('c.pdf', b'%PDF-')
+    P._part = _partition([(0, 1), (1, 2), (2, 3)])
+    P._part['alertes'].append({'mesure': None, 'portee': None, 'texte': 'générale'})
+    P.etat.update(statut='pret', structure=[{'index': k, 'chante': k < 2} for k in range(4)])
+    monkeypatch.setattr(projet.Projet, '_resume_lignes', lambda self: {})
+    monkeypatch.setattr(projet.chant, 'banques', lambda: [])
+    monkeypatch.setattr(projet.mcouplets, 'passages', lambda part: [])
+    monkeypatch.setattr(projet.mparties, 'ecrites', lambda part: [])
+    for m in P._part['mesures']:
+        m['passage'] = 1
+    assert [a['portee'] for a in P.resume()['alertes']] == [1, None]

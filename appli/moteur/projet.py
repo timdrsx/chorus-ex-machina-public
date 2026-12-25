@@ -638,7 +638,9 @@ class Projet:
         e['mesures_info'] = [{'n': m['n'], 'num': m['num'], 'ts': m['ts'], 'passage': m['passage']}
                              for m in part['mesures']]
         e['reprises'] = part.get('reprises', False)
-        e['alertes'] = part['alertes'][:200]
+        # une remarque sur une portée non chantée (piano, orgue) ne change aucune piste : rien à y vérifier
+        muettes = {s['index'] for s in self.etat.get('structure') or [] if not s.get('chante', True)}
+        e['alertes'] = [a for a in part['alertes'] if a.get('portee') not in muettes][:200]
         e['couplets'] = sorted({k for p in part['portees'] for n in p['notes'] for k in n['paroles']})
         # passages à couplets superposés sans reprise : déroulés (forme « passage ») ou trouvables
         e['passages_couplets'] = part.get('couplets_passages') or [

@@ -460,6 +460,11 @@ select { max-width: 100%; }
   .atelier.seule .dp-lu { touch-action: pan-y; }
   .atelier.seule .dp-lu > svg { flex: none; }
   body:has(#palette:not([hidden])) .atelier.seule :is(.dp-actions, .dp-info) { display: none; }  /* place pour la mesure et les outils */
+  .dp-choix { display: flex; gap: .3rem; }
+  .dp-choix button { flex: 1; padding: .3rem; }
+  .dp-choix button.actif { border-color: var(--accent); color: var(--accent); font-weight: 600; }
+  .dp-rien { text-align: center; padding: 1.2rem .6rem; }
+  .dp-rien p { margin: .3rem 0; }
   .dp-nav { display: flex; gap: .4rem; }
   .dp-nav button { min-width: 4rem; font-size: 1.1rem; }
   .dp-nav select { flex: 1; min-width: 0; text-align: center; font-weight: 600; }

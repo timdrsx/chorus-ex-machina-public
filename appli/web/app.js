@@ -294,7 +294,7 @@ async function vueVerif() {
       <span class="pastille">${P.mesures} mesures</span>
       ${P.reprises ? '<span class="pastille ok">reprises développées</span>' : ''}
       ${P.points_orgue ? `<span class="pastille">${P.points_orgue} point${P.points_orgue > 1 ? 's' : ''} d'orgue</span>` : ''}
-      ${al.length ? `<span class="pastille attention">${al.length} point${al.length > 1 ? 's' : ''} à vérifier</span>` : '<span class="pastille ok">aucune anomalie détectée</span>'}
+      <span id="pastille-doutes">${al.length ? `<span class="pastille attention">${al.length} point${al.length > 1 ? 's' : ''} à vérifier</span>` : '<span class="pastille ok">aucune anomalie détectée</span>'}</span>
       ${P.edition ? '<span class="pastille">corrigée à la main</span>' : ''}
     </p>
     ${SITE && SCAN(P) && /optique/i.test(P.source || '') ? '<div class="carte alerte-scan" id="rappel-scan" role="note" hidden></div>' : ''}
@@ -330,8 +330,7 @@ async function vueVerif() {
   $('#vers3').onclick = async () => { await relireSiBesoin(); va(3); };
   if ($('#supprimer')) $('#supprimer').onclick = () => supprimePartition(P, `Supprimer « ${P.titre} »${(P.parties || []).length ? ' et ses parties' : ''}, ses corrections et ses pistes ? Enregistre d'abord le projet pour le garder.`);
   // téléphone : comparer l'original et la lecture d'abord, le reste dessous (l'avertissement d'un scan reste en tête)
-  if (petitEcran()) ($('#rappel-scan') || $('h1', vue())).after($('#carte-lecture'));
-  if (petitEcran() && $('#rappel-scan')) $('h1', vue()).after($('#rappel-scan'));
+  if (petitEcran()) $('h1', vue()).after(...[$('#rappel-scan'), $('#carte-lecture')].filter(Boolean));
   dessineStructure(P);
   brancheParties(P);
   const ong = $$('.onglets button');
@@ -346,7 +345,9 @@ async function vueVerif() {
       await enCours?.catch(() => {});
       if (!ed.index || !$('#v-lu')) await (enCours = vueCorrection());
       $('#onglet')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      if (doutes) allerDoute(1);
+      if (!doutes) return;
+      if (!mesureParMesure()) return allerDoute(1);
+      ed.toutes = false; ouvreMesure(premiereMesure());  // téléphone : la première est déjà choisie, allerDoute la sauterait
     };
     if ($('#rs-doutes')) $('#rs-doutes').onclick = () => editeur(true);
     if ($('#rs-editeur')) $('#rs-editeur').onclick = () => editeur(false);
@@ -716,7 +717,7 @@ async function vueCorrection() {
   const choisisVue = r => {
     preference('vue', null, r ? 'relecture' : 'partition');
     $('#ed-vue-r').classList.toggle('actif', r); $('#ed-vue-p').classList.toggle('actif', !r);
-    if (r && mesureParMesure() && rangCourant() == null) return ouvreMesure(0);
+    if (r && mesureParMesure() && rangCourant() == null) return ouvreMesure(premiereMesure());
     const mi = rangCourant();
     if (!r && petitEcran() && !ed.sel) ed.mesure = null;  // rien de choisi : la partition entière, sans outils ouverts
     palette(); panneauDoute(); barreDoutes();
@@ -764,8 +765,8 @@ async function vueCorrection() {
   ed.coupletVu = null;
   majCoupletVu();
   $('#ed-couplet').onchange = e => { ed.coupletVu = e.target.value; if (e.target.value !== 'tous') ed.couplet = e.target.value; ed.svgMesure = null; dessineLu(true); palette(); };
-  // téléphone : une mesure à la fois, dès l'ouverture
-  if (mesureParMesure() && listeMesures().length) { ed.mesure = `m${Math.max(0, partiesVues().indexOf(true))}-0`; ed.mesureMontree = 0; panneauDoute(); }
+  // téléphone : une mesure à la fois, dès l'ouverture, et seulement celles à relire
+  if (mesureParMesure() && listeMesures().length) { ed.toutes = false; ed.aRelu = false; const m = premiereMesure(); ed.mesure = `m${Math.max(0, partiesVues().indexOf(true))}-${m}`; ed.mesureMontree = m; panneauDoute(); }
   await dessineLu();
   lieDefilement();
   document.onkeydown = raccourcis;
@@ -821,7 +822,8 @@ function alertesVues(vues) {
   for (const a of al) {
     const mi = rang.get(String(a.mesure ?? ''));
     if (mi == null) continue;
-    const pi = a.portee != null && vues[a.portee] ? a.portee : vues.indexOf(true);
+    if (a.portee != null && !vues[a.portee]) continue;  // portée masquée (piano) : pas un doute sur la première voix
+    const pi = a.portee ?? vues.indexOf(true);
     if (pi < 0 || justes.has(`${pi}-${mi}`) || deja.has(`${pi}-${mi}`)) continue;
     // une remarque sur le nombre de temps ne tient plus quand toutes les voix tombent juste
     if (/temps|dur[ée]e|mesure/i.test(a.texte || '') && comptes(pi, mi).length && comptes(pi, mi).every(x => !x.ecart)) continue;
@@ -838,6 +840,7 @@ function mesuresDouteuses() {
   return [...m.entries()].sort((a, b) => a[0] - b[0]);
 }
 
+const premiereMesure = () => (ed.toutes ? null : mesuresDouteuses()[0]?.[0]) ?? 0;
 const rangCourant = () => ed.mesure ? +ed.mesure.split('-')[1] : null;
 // nom d'une portée : ses pupitres quand la structure les connaît (« Soprano / Alto »), sinon le nom lu
 const nomPartie = pi => {
@@ -870,6 +873,8 @@ function staffRendu(g, part, staff = 1) {
 function barreDoutes() {
   const el = $('#doutes'); if (!el) return;
   const ms = mesuresDouteuses();
+  const past = $('#pastille-doutes');
+  if (past) past.innerHTML = ms.length ? `<span class="pastille attention">${ms.length} mesure${ms.length > 1 ? 's' : ''} à relire</span>` : '<span class="pastille ok">aucune mesure à relire</span>';
   const ici = rangCourant();
   const i = ici == null ? -1 : ms.findIndex(([mi]) => mi === ici);
   el.innerHTML = `<div class="barre-doutes ${ms.length ? '' : 'rien'}">
@@ -1033,23 +1038,41 @@ function panneauDoute() {
 }
 
 // téléphone : une mesure à la fois, l'original au-dessus de la lecture (ou à côté quand le système est haut), le tout
-// dans l'écran sans défiler ; les flèches, la liste ou un glissement du doigt passent à la mesure voisine
+// dans l'écran sans défiler ; les flèches, la liste ou un glissement du doigt passent à la mesure voisine : parmi celles à
+// relire (au départ), ou parmi toutes (ed.toutes)
 function panneauMesure(el, { mi, us, pl, parts, justes }) {
-  const ms = listeMesures(), n = ms.length, rang = ms.findIndex(([m]) => m === mi);
+  const toutes = listeMesures(), n = toutes.length;
   const douteuses = new Set(mesuresDouteuses().map(([m]) => m));
+  if (douteuses.size) ed.aRelu = true;
+  // la mesure ouverte reste dans la liste même quand son doute vient de disparaître (corrigée)
+  const ms = ed.toutes ? toutes : toutes.filter(([m]) => douteuses.has(m) || m === mi);
+  const rang = ms.findIndex(([m]) => m === mi);
   const va = d => { const c = ms[rang + d]; if (c) { envoieHauteur(); ouvreMesure(c[0]); } };
+  const choix = `<div class="dp-choix" role="group" aria-label="Mesures à parcourir">
+      <button class="mini ${ed.toutes ? '' : 'actif'}" id="dp-relire" aria-pressed="${!ed.toutes}">À relire (${douteuses.size})</button>
+      <button class="mini ${ed.toutes ? 'actif' : ''}" id="dp-toutes" aria-pressed="${!!ed.toutes}">Toutes (${n})</button></div>`;
+  const brancheChoix = () => {
+    $('#dp-relire').onclick = () => { envoieHauteur(); ed.toutes = false; ed.sel = null; ouvreMesure(douteuses.has(mi) ? mi : premiereMesure()); };
+    $('#dp-toutes').onclick = () => { envoieHauteur(); ed.toutes = true; ouvreMesure(mi); };
+  };
+  if (!ed.toutes && !douteuses.size && !ed.sel) {
+    el.innerHTML = `${choix}<div class="dp-rien" role="status"><p><b>${ed.aRelu ? '✓ Tout est relu' : '✓ Rien à relire'}</b></p>
+      <p class="doux">${ed.aRelu ? 'Il ne reste aucune mesure douteuse.' : 'L\'appli n\'a repéré aucune mesure douteuse dans les voix chantées.'} Tu peux passer aux réglages des voix.</p></div>`;
+    brancheChoix();
+    ed.mesureMontree = null;
+    return;
+  }
   const faux = parts.some(pi => comptes(pi, mi).some(x => x.ecart));
   const original = $('#v-orig');
-  el.innerHTML = `
+  el.innerHTML = `${choix}
     <div class="dp-nav">
       <button id="dp-avant" aria-label="Mesure précédente" ${rang <= 0 ? 'disabled' : ''}>◀</button>
-      <select id="dp-aller" aria-label="Aller à la mesure">${ms.map(([m, num]) => `<option value="${m}" ${m === mi ? 'selected' : ''}>Mesure ${esc(num)}${m !== mi ? '' : +num === rang + 1 ? ` sur ${n}` : ` (${rang + 1}/${n})`}${douteuses.has(m) ? ' ⚠' : ''}</option>`).join('')}</select>
-      <button id="dp-apres" class="principal" aria-label="Mesure suivante" ${rang >= n - 1 ? 'disabled' : ''}>▶</button></div>
+      <select id="dp-aller" aria-label="Aller à la mesure">${ms.map(([m, num]) => `<option value="${m}" ${m === mi ? 'selected' : ''}>Mesure ${esc(num)}${m !== mi ? '' : !ed.toutes ? (douteuses.has(m) ? ` · ${[...douteuses].indexOf(m) + 1} sur ${douteuses.size}` : ' ✓') : +num === rang + 1 ? ` sur ${n}` : ` (${rang + 1}/${n})`}${ed.toutes && douteuses.has(m) ? ' ⚠' : ''}</option>`).join('')}</select>
+      <button id="dp-apres" class="principal" aria-label="Mesure suivante" ${rang >= ms.length - 1 ? 'disabled' : ''}>▶</button></div>
     <div class="dp-actions">
       <button class="mini" id="dp-ecoute">♪ Écouter</button>
       ${us.length ? '<button class="mini" id="dp-juste">✓ Juste</button>' : ''}
-      ${douteuses.size ? `<button class="mini" id="dp-suiv" aria-label="Mesure douteuse suivante">⚠ Suivante (${douteuses.size})</button>` : ''}
-      <button class="mini" id="dp-entiere">Tout voir</button></div>
+      <button class="mini" id="dp-entiere">Partition entière</button></div>
     <div class="dp-vues">
       ${original ? `<div class="dp-extrait dp-ex-scan"><span class="dp-legende">Original</span><div class="dp-place">${pl ? '' : `<p class="doux petit">${ed.placesLues ? 'Cette mesure n\'a pas d\'extrait de l\'original.' : 'Extrait de l\'original en préparation…'}</p>`}</div></div>` : ''}
       <div class="dp-extrait"><span class="dp-legende">Lu par l'appli</span><div id="dp-lu" class="dp-lu"></div></div>
@@ -1059,12 +1082,12 @@ function panneauMesure(el, { mi, us, pl, parts, justes }) {
       ${faux ? `<div class="dp-comptes">${parts.map(pi => `<div><b>${esc(nomPartie(pi))}</b> ${compteHtml(pi, mi)}</div>`).join('')}</div>` : ''}
       <p class="doux petit">${parts.length && parts.every(pi => justes.has(`${pi}-${mi}`)) ? '✓ Marquée juste. ' : ''}Touche une note pour la corriger.</p>
     </div>`;
+  brancheChoix();
   $('#dp-avant').onclick = () => va(-1);
   $('#dp-apres').onclick = () => va(1);
   $('#dp-aller').onchange = e => { envoieHauteur(); ouvreMesure(+e.target.value); };
   $('#dp-ecoute').onclick = () => ecouteMesure(mi);
   if ($('#dp-juste')) $('#dp-juste').onclick = () => marqueJuste();
-  if ($('#dp-suiv')) $('#dp-suiv').onclick = () => { envoieHauteur(); allerDoute(1); };
   $('#dp-entiere').onclick = () => $('#ed-vue-p').click();
   const vues = $('.dp-vues', el);
   let doigt = null;
@@ -1090,7 +1113,7 @@ async function poseMesure(mi) {
   const vues = $('.dp-vues', el), pl = ed.places?.[mi], LEGENDE = 20, ENTRE = 8;
   // place libre : l'écran moins la barre des étapes et ce qui entoure les extraits ; la palette ouverte en prend la moitié
   const largeur = Math.max(200, el.clientWidth - 20);
-  const autour = $('.dp-nav', el).offsetHeight + $('.dp-actions', el).offsetHeight + 40;
+  const autour = $('.dp-choix', el).offsetHeight + $('.dp-nav', el).offsetHeight + $('.dp-actions', el).offsetHeight + 45;
   const bas = !$('#palette').hidden ? innerHeight * 0.5 : ($('.actions.suite')?.offsetHeight || 0) + Math.min(70, $('.dp-info', el).offsetHeight);
   const haut = Math.max(180, innerHeight - 55 - autour - bas);
   const rs = pl ? cadreScan(pl, mi).ratio : 0, rl = g ? g.W / g.H : rs || 1.5;

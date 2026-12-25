@@ -93,7 +93,10 @@ try {
     dit(`outils au-dessus de la partition : ${Math.round(haut)} px`);
     if (haut > 330) manque(`correction : ${Math.round(haut)} px d'outils avant la partition`);
     // une mesure à la fois : l'original et la lecture ensemble à l'écran, sans défiler, à chaque mesure
-    await page.waitForFunction(() => window.eval('ed.placesLues') && document.querySelector('.atelier.seule #dp-lu svg'), { timeout: 60_000 });
+    await page.waitForFunction(() => ed.placesLues && document.querySelector('.atelier.seule #dp-toutes'), { timeout: 60_000 });
+    await page.tap('#dp-toutes');  // au départ, seulement les mesures à relire (relecture_mobile.mjs)
+    await page.evaluate(() => { const s = document.querySelector('#dp-aller'); s.value = '0'; s.dispatchEvent(new Event('change')); });
+    await page.waitForSelector('.atelier.seule #dp-lu svg', { timeout: 60_000 });
     const etatMesure = () => page.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect(), v = r('.dp-vues');
       return { mesure: +document.querySelector('#dp-aller').value, haut: Math.round(v.top - r('.barre').bottom), bas: Math.round(r('.actions.suite').top - v.bottom),
         scan: Math.round(r('.dp-scan')?.height ?? 0), lu: Math.round(r('#dp-lu svg').height), large: Math.round(Math.max(r('.dp-scan')?.right ?? 0, r('#dp-lu').right) - innerWidth),
@@ -154,7 +157,7 @@ try {
     if (await page.$('#d-suiv:not([disabled])')) {
       // scan : la mesure douteuse ouverte (extrait et lecture) tient au-dessus de la palette, sous la barre des étapes
       for (const nom of ['douteuse-1', 'douteuse-2']) {
-        await page.evaluate((s) => document.querySelector(s).click(), nom === 'douteuse-1' ? '#d-suiv' : '#dp-suiv');
+        await page.evaluate((s) => document.querySelector(s).click(), nom === 'douteuse-1' ? '#d-suiv' : '#dp-apres:not([disabled]), #dp-avant');
         await page.waitForSelector('#dp-lu svg', { timeout: 20_000 });
         await new Promise((ok) => setTimeout(ok, 1200));
         const p = await page.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect();

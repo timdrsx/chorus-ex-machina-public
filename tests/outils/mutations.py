@@ -746,6 +746,8 @@ MUTATIONS = [
     ('places_homr_branche', "Place des mesures (homr seul) : positions de homr sans livre d'Audiveris",
      'appli/moteur/doute.py', "    if not ctx.livre and ctx.positions:\n        return places_homr(ctx, premiere_page)",
      "    if False:\n        return places_homr(ctx, premiere_page)"),
+    ('piano_remarques', "Remarques sur le piano non chanté : rien à relire", 'appli/moteur/projet.py',
+     "if a.get('portee') not in muettes][:200]", "][:200]"),
     ('arret_lecture', "Partition supprimée pendant sa lecture : la lecture s'arrête", 'appli/moteur/projet.py',
      "        if self.etat.get('supprimee'):\n            raise", "        if False:\n            raise"),
     ('arret_avale', "L'arrêt d'une lecture n'est pas rattrapé par les « au pire » du moteur", 'appli/moteur/cession.py',

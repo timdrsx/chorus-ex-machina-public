@@ -12,7 +12,7 @@
 // modèles téléchargés tout de suite, progression par dit) depuis une lecture déjà en cours, et Python finit
 // l'installation lui-même (site_web._installe_scans) : on ne relance pas de code Python depuis ici pendant qu'une
 // tâche Python attend.
-import { copie, copies, liste } from './synthese.mjs';
+import { copie, copies, liste, unParUn } from './synthese.mjs';
 
 // Code principal de homr (chantier 07q : modèle 617, qui lit deux voix par portée et les clés octaviées, faux scans
 // « moins en trop » 72,0 -> 92,2 % au contrôle) ; copié de WSL dans appli/outils/homr617 (PROVENANCE.txt). Ses trois
@@ -152,8 +152,8 @@ export async function prepareHomr(py, { ep = 'webgpu', fils = 4, ort = null, dit
     const b = await octets(MODELES[genre], stats, avance);
     const t = performance.now();
     const e = genre === 'decodeur' ? 'wasm' : ep;
-    const s = await ort.InferenceSession.create(b, {
-      executionProviders: e === 'webgpu' ? ['webgpu', 'wasm'] : ['wasm'], graphOptimizationLevel: 'all' });
+    const s = await unParUn(() => ort.InferenceSession.create(b, {
+      executionProviders: e === 'webgpu' ? ['webgpu', 'wasm'] : ['wasm'], graphOptimizationLevel: 'all' }));
     stats.ouverture_s[genre] = secondes(t);
     return s;
   })());
@@ -188,7 +188,7 @@ export async function prepareHomr(py, { ep = 'webgpu', fils = 4, ort = null, dit
         const s = await session(genre);
         const t = performance.now();
         if (!noms.length) noms = [...s.outputNames];  // run(None, ...) d'un petit modèle
-        const out = await s.run(feeds, noms);
+        const out = await unParUn(() => s.run(feeds, noms));
         stats.calcul_s[genre] = +((stats.calcul_s[genre] ?? 0) + secondes(t)).toFixed(3);
         stats.appels[genre] = (stats.appels[genre] ?? 0) + 1;
         for (const p of utilisees) { gardes.get(p)?.dispose?.(); gardes.delete(p); }

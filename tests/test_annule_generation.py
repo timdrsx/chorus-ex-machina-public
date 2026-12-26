@@ -3,6 +3,7 @@ et les pistes d'avant restent tant que les nouvelles ne sont pas mixées."""
 import multiprocessing
 import subprocess
 import sys
+import threading
 import time
 
 import numpy as np
@@ -94,6 +95,75 @@ def test_annulee_avant_de_commencer(chant, monkeypatch):
     assert _annule(chant).statut == 200
     taches[0]()
     assert api.travail(chant) == {'etat': 'aucun'}
+
+
+def test_accueil_montre_la_generation(chant, monkeypatch):
+    """La page d'accueil suit les générations (GET /api/travaux) : en cours avec leur avancement, puis finies."""
+    vus = []
+
+    def synthese(taches, tmap, progres=None, coeurs=None, arret=None):
+        progres(taches[0]['nom'], 0.5)
+        vus.append(api.appelle('GET', '/api/travaux').json[chant])
+        return _chante(taches, tmap, progres)
+    _annule_au_chant(chant, monkeypatch)
+    assert chant not in api.appelle('GET', '/api/travaux').json  # annulée : plus rien à montrer
+    monkeypatch.setattr(projet, 'synthese', synthese)
+    _genere(chant)
+    assert vus == [{'etat': 'en cours', 'fait': 0.25, 'annule': False, 'attente': False}]  # une voix sur deux, à moitié
+    assert api.appelle('GET', '/api/travaux').json[chant]['etat'] == 'fini'
+
+
+@pytest.fixture
+def deux(chant, monkeypatch):
+    """Deux chants générés dans de vraies tâches ; le premier chante jusqu'à ce que `libre` soit levé."""
+    second = api.appelle('POST', '/api/projets', fichier=('Second.musicxml', _xml({'Soprano': _levee_reprise('C')}))).json['id']
+    libre, ensemble, actifs = threading.Event(), [], []
+
+    def synthese(taches, tmap, progres=None, coeurs=None, arret=None):
+        actifs.append(1)
+        ensemble.append(len(actifs))
+        assert libre.wait(20)
+        actifs.pop()
+        return _chante(taches, tmap, progres)
+    monkeypatch.setattr(projet, 'synthese', synthese)
+    monkeypatch.setattr(api, 'TACHE', api._fil)
+    yield chant, second, libre, ensemble
+    libre.set()
+    _jusqu_a(lambda: not api._FILE_GENERATIONS)
+    projet.TRAVAUX.pop(second, None)
+
+
+def _jusqu_a(f):
+    fin = time.monotonic() + 20
+    while not f():
+        assert time.monotonic() < fin
+        time.sleep(0.02)
+
+
+def test_un_second_chant_attend_son_tour(deux):
+    premier, second, libre, ensemble = deux
+    _genere(premier)
+    _genere(second)
+    _jusqu_a(lambda: api.travaux()[second]['attente'])
+    assert not api.travaux()[premier]['attente'] and api.travail(second)['etat'] == 'en cours'
+    assert api.appelle('POST', f'/api/projets/{second}/generer').statut == 409
+    projet.Projet(second).maj_reglages({'qpm': 77})  # changés pendant l'attente : gardés
+    libre.set()
+    _jusqu_a(lambda: api.travail(second)['etat'] == 'fini')
+    assert api.travail(premier)['etat'] == 'fini' and ensemble == [1, 1]
+    assert projet.Projet(second).etat['reglages']['qpm'] == 77
+
+
+def test_annulee_pendant_l_attente(deux):
+    premier, second, libre, ensemble = deux
+    _genere(premier)
+    _genere(second)
+    _jusqu_a(lambda: api.travaux()[second]['attente'])
+    assert _annule(second).statut == 200
+    _jusqu_a(lambda: api.travail(second)['etat'] == 'aucun')
+    libre.set()
+    _jusqu_a(lambda: api.travail(premier)['etat'] == 'fini')  # le premier n'en souffre pas
+    assert ensemble == [1]
 
 
 def test_rien_a_annuler(chant):

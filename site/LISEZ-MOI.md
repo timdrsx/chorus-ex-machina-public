@@ -50,6 +50,7 @@ lui-même, sans Google Fonts ni jsDelivr.
 | Vérification sur ordinateur (~1 min, site déjà assemblé) | `node site/essais/relecture_pc.mjs --pdf <partition numérique> [--dossier site/dist]` (original et lecture côte à côte, jamais recouverts) |
 | Mise à jour (~1 min, site déjà assemblé) | `node site/essais/maj_site.mjs [--dossier site/dist]` ; à lancer avant de publier quand `site.mjs` ou `sw.js` change |
 | Place sur l'appareil (~1 min, site déjà assemblé) | `node site/essais/place_site.mjs [--dossier site/dist]` (tailles affichées, pistes effacées, partitions supprimées, vérifiées dans l'OPFS) |
+| Génération en cours sur l'accueil (~1 min, site déjà assemblé) | `node site/essais/accueil_generation.mjs [--dossier site/dist]` (avancement à côté du nom, second chant qui attend son tour, extrait écouté pendant le chant, fin annoncée) |
 | Onglet quitté pendant son chargement (~20 s, site déjà assemblé) | `node site/essais/quitte_onglet.mjs [--dossier site/dist]` (« Écouter chaque voix » et « Corriger la lecture », réponse du moteur retardée) |
 | Piano des pistes et de l'éditeur (~2 min, site déjà assemblé) | `node site/essais/piano_site.mjs [--dossier site/dist]` (sons de la page comparés au calcul natif) |
 | **Banc complet** (~5 à 10 min) | `node site/essais/hors_ligne.mjs --dossier site/dist-web --sortie livraisons/07-beta/hors_ligne_web.json` (interface complète par défaut : un PDF du réglage lu, gravé et chanté en ligne puis hors ligne) |

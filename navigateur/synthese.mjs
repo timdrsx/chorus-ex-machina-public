@@ -45,6 +45,17 @@ const FICHIERS_VOIX = (f) => /^configs\/(dsconfig\.yaml|character\.yaml|dsvocode
   || /^configs\/dspitch\/(dsconfig\.yaml|embeds\/.*\.emb)$/.test(f)
   || /^files\/(phonemes|languages)\.json$/.test(f);
 
+// onnxruntime-web n'exécute qu'un calcul à la fois, toutes sessions comprises : deux tâches qui se croisent (un chant et
+// un aperçu, un chant et la lecture d'un scan…) échouent ensemble (« Session already started », puis « null
+// function »). Chaque calcul, ouverture ou fermeture de session attend donc la fin du précédent. Ne jamais appeler
+// unParUn depuis f : elle s'attendrait elle-même.
+let dernier = Promise.resolve();
+export function unParUn(f) {
+  const p = dernier.then(f);
+  dernier = p.catch(() => {});
+  return p;
+}
+
 const secondes = (t) => +((performance.now() - t) / 1000).toFixed(2);
 
 async function octetsModele(nom, stats) {
@@ -105,12 +116,12 @@ async function vocodeParMorceaux(session, feeds) {
     const b = Math.min(T, a + MORCEAU);
     const s = Math.max(0, a - MARGE), e = Math.min(T, b + MARGE);
     const ph = Float32Array.from(phases, (u, h) => { const x = (u + (h + 1) * depart[s]) % 1; return x < 0 ? x + 1 : x; });
-    const y = (await session.run({
+    const y = (await unParUn(() => session.run({
       mel: new ort.Tensor('float32', mel.slice(s * 128, e * 128), [1, e - s, 128]),
       f0: new ort.Tensor('float32', f0.slice(s, e), [1, e - s]),
       [PHASES]: new ort.Tensor('float32', ph, [1, 1, 9]),
       [BRUIT]: new ort.Tensor('float32', bruit.slice(s * HOP * 9, e * HOP * 9), [1, (e - s) * HOP, 9]),
-    })).waveform.data;
+    }))).waveform.data;
     onde.set(y.subarray((a - s) * HOP, (b - s) * HOP), a * HOP);
   }
   return { data: onde, dims: [1, T * HOP] };
@@ -129,8 +140,9 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
   const webgpu = cache ? { name: 'webgpu', storageBufferCacheMode: cache } : 'webgpu';
   const session = async (nom, e) => {
     const t = performance.now();
-    const s = await ort.InferenceSession.create(await octetsModele(nom, stats), {
-      executionProviders: e === 'webgpu' ? [webgpu, 'wasm'] : ['wasm'], graphOptimizationLevel: 'all' });
+    const o = await octetsModele(nom, stats);  // hors de l'attente : un téléchargement n'arrête pas les autres calculs
+    const s = await unParUn(() => ort.InferenceSession.create(o, {
+      executionProviders: e === 'webgpu' ? [webgpu, 'wasm'] : ['wasm'], graphOptimizationLevel: 'all' }));
     stats.ouverture_s[nom] = secondes(t);
     return s;
   };
@@ -161,7 +173,7 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
       const e = voc === 'auto' ? ep : voc;
       [s, vocodeur[e]] = [vocodeur[e], undefined];
     }
-    Promise.resolve(s).then((x) => Promise.all([x].flat().filter(Boolean).map((y) => y.release())))
+    Promise.resolve(s).then((x) => Promise.all([x].flat().filter(Boolean).map((y) => unParUn(() => y.release()))))
       .catch(() => {});
     stats.sessions_refaites = (stats.sessions_refaites ?? 0) + 1;
   };
@@ -173,7 +185,7 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
       oublie(genre, banque);
       throw e;
     } finally {
-      if (recycle) vide(GARDE_TAMPONS);
+      if (recycle) await unParUn(() => vide(GARDE_TAMPONS));
     }
   }
 
@@ -183,21 +195,21 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
     if (genre === 'linguistique') {
       hauteur.l ??= session('linguistique.onnx', 'wasm');
       const s = await hauteur.l;
-      sortie = (await s.run(choisis(feeds, s))).encoder_out;
+      sortie = (await unParUn(() => s.run(choisis(feeds, s)))).encoder_out;
     } else if (genre === 'hauteur') {
       hauteur.h ??= session('hauteur.onnx', eph);
       const s = await hauteur.h;
-      sortie = (await s.run(choisis(feeds, s))).pitch_pred;
+      sortie = (await unParUn(() => s.run(choisis(feeds, s)))).pitch_pred;
     } else if (genre === 'acoustique') {
       const [avant, diffusion] = await sessionsVoix(banque);
-      const { condition } = await avant.run(choisis(feeds, avant));
-      sortie = (await diffusion.run(choisis({ ...feeds, condition }, diffusion))).mel;
+      const { condition } = await unParUn(() => avant.run(choisis(feeds, avant)));
+      sortie = (await unParUn(() => diffusion.run(choisis({ ...feeds, condition }, diffusion)))).mel;
     } else {
       const e = voc === 'auto' ? ep : voc;
       vocodeur[e] ??= session('vocoder.onnx', e);
       const s = await vocodeur[e];
       if (feeds.f0.dims[1] <= VOCODEUR_TRAMES_MAX[e]) {
-        sortie = (await s.run(feeds)).waveform;
+        sortie = (await unParUn(() => s.run(feeds))).waveform;
       } else {
         sortie = await vocodeParMorceaux(s, feeds);
         stats.vocodeur_morceaux += 1;
@@ -317,14 +329,14 @@ export async function installeOcr(py) {
       const entree = new ort.Tensor('float32', b.data.slice(), b.shape);
       b.release();
       const t = performance.now();
-      session ??= octetsModele('ppocr.onnx', stats).then((o) => ort.InferenceSession.create(o,
-        { executionProviders: ['wasm'], graphOptimizationLevel: 'all' })).then((s) => {
+      session ??= octetsModele('ppocr.onnx', stats).then((o) => unParUn(() => ort.InferenceSession.create(o,
+        { executionProviders: ['wasm'], graphOptimizationLevel: 'all' }))).then((s) => {
         stats.ouverture_s['ppocr.onnx'] = secondes(t);
         return s;
       });
       const s = await session;
       const t2 = performance.now();
-      const y = (await s.run({ x: entree }))[s.outputNames[0]];
+      const y = (await unParUn(() => s.run({ x: entree })))[s.outputNames[0]];
       stats.calcul_s = +(stats.calcul_s + secondes(t2)).toFixed(3);
       stats.appels += 1;
       if (stats.detail.length < 200) stats.detail.push([entree.dims[3], secondes(t2)]);  // [largeur, secondes]

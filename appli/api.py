@@ -45,6 +45,7 @@ _verrou_apercu = threading.Lock()
 _verrou_lecture = threading.Lock()  # une lecture à la fois : une reconnaissance optique prend plus d'un Go
 LECTURES = {}  # id -> début de la lecture en cours dans ce processus
 _LUES = {}  # id -> Projet que lit une tâche de lance_lecture (la suppression l'arrête)
+_FILE_GENERATIONS = []  # ids, dans l'ordre des demandes : la première est chantée, les autres attendent leur tour
 _verrou_suivi = threading.Lock()  # vérifier puis inscrire dans LECTURES d'un seul geste
 EN_LECTURE = "La partition est déjà en cours de lecture : attends qu'elle soit terminée."
 IMPREVU = "un cas imprévu s'est produit. Réessaie ; si cela recommence, relance l'appli."
@@ -657,12 +658,41 @@ def _lance_generation(P):
         raise
 
     def tache():
-        P.generer()
+        try:
+            if _attend_son_tour(P.id):
+                # relue : partition ou réglages ont pu changer pendant l'attente
+                (relit_si_besoin(charge_lu(P.id)) if TRAVAUX[P.id].get('attendu') else P).generer()
+        except Erreur as e:
+            TRAVAUX[P.id].update(etat='erreur', message=str(e.detail))
+        finally:
+            _FILE_GENERATIONS.remove(P.id)
         if REPRISE:
             Q = Projet(P.id)  # generer() a pu réécrire l'état (dernière génération)
             Q.etat.pop('generation_demandee', None)
             Q.sauve()
-    TACHE(tache)
+    _FILE_GENERATIONS.append(P.id)
+    try:
+        TACHE(tache)
+    except BaseException:
+        _FILE_GENERATIONS.remove(P.id)
+        TRAVAUX.pop(P.id, None)
+        raise
+
+
+def _attend_son_tour(ident):
+    """Une génération à la fois : sur le site, deux chants ensemble échouaient tous les deux (un seul moteur de calcul
+    dans la page) ; dans l'appli, chacun demande plusieurs Go. Faux si elle est annulée pendant l'attente."""
+    job = TRAVAUX[ident]
+    while _FILE_GENERATIONS[0] != ident:
+        P = _ou_none(_FILE_GENERATIONS[0])
+        job.update(attente=True, attendu=True, message='En attente : la génération de '
+                   + (f"« {P.etat.get('titre')} »" if P else "l'autre partition") + " doit finir d'abord.")
+        if job.get('annule'):
+            job.update(etat='annule', attente=False)
+            return False
+        DORT(0.5)
+    job['attente'] = False
+    return True
 
 
 def annule_generation(ident):
@@ -694,6 +724,18 @@ def travail(ident):
         message, detail = garde.pour_choriste(j.get('message'), 'La génération', garde.GENERATION)
         return en_json({**j, 'message': message, 'detail': detail})
     return en_json(j)
+
+
+def travaux():
+    """Générations lancées depuis l'ouverture de l'appli, pour la page d'accueil : {id: {etat, fait (0 à 1), annule, attente}}.
+    Tout est en mémoire : aucun projet n'est chargé (sur le site, il faudrait les recopier depuis l'OPFS)."""
+    out = {}
+    for ident, j in list(TRAVAUX.items()):
+        if j.get('etat') in ('en cours', 'fini', 'erreur'):
+            faits = list(j.get('lignes', {}).values())
+            out[ident] = {'etat': j['etat'], 'fait': round(sum(faits) / len(faits), 3) if faits else 0,
+                          'annule': bool(j.get('annule')), 'attente': bool(j.get('attente'))}
+    return en_json(out)
 
 
 def _ligne_chantee(P, cle):
@@ -984,6 +1026,7 @@ ROUTES = [
     ('GET', r'/api/voix', voix, None),
     ('GET', r'/api/place', place, None),
     ('GET', r'/api/piano/(\d{1,3})\.wav', lambda h: touche_piano(int(h)), None),
+    ('GET', r'/api/travaux', travaux, None),
     ('GET', r'/api/projets', projets, None),
     ('POST', r'/api/projets', depose, 'fichier'),
     ('POST', r'/api/projets/ouvrir', ouvre, 'fichier'),

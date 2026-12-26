@@ -189,8 +189,38 @@ async function vueAccueil() {
   Object.values(enfants).forEach(l => l.sort((a, b) => a.id.localeCompare(b.id, 'fr', { numeric: true })));
   const ordre = liste.filter(p => !p.parent || !ids.has(p.parent)).flatMap(p => [p, ...(enfants[p.id] || [])]);
   boite.innerHTML = ordre.length ? ordre.map(p => `
-    <a href="#/p/${p.id}/${p.statut === 'pret' ? 2 : 1}" class="${p.parent && ids.has(p.parent) ? 'partie' : ''}"><span>${esc(p.titre)} ${p.parent ? '' : `<span class="petit doux">${esc(p.fichier)}</span>`}</span>
+    <a data-id="${esc(p.id)}" href="#/p/${p.id}/${p.statut === 'pret' ? 2 : 1}" class="${p.parent && ids.has(p.parent) ? 'partie' : ''}"><span>${esc(p.titre)} ${p.parent ? '' : `<span class="petit doux">${esc(p.fichier)}</span>`} <span class="gen-etat"></span></span>
     <span class="petit doux">${p.parent ? '' : esc(p.cree)} ${p.statut === 'erreur' ? '<span class="pastille attention">illisible</span>' : ''}</span></a>`).join('') : '';
+  if (ordre.length) suisGenerations(boite);
+}
+
+// Accueil : les générations en cours, à côté du nom de leur partition ; le lien mène alors droit aux pistes. Une
+// génération qui finit pendant que la page est affichée le dit aussi (celles d'avant, non : rien de neuf à signaler).
+function etiquetteGeneration(t, suivie) {
+  if (t?.etat === 'en cours') return { texte: t.annule ? 'arrêt en cours' : t.attente ? 'en attente de son tour' : t.fait >= 1 ? 'mixage des pistes' : `génération en cours · ${Math.floor(t.fait * 100)} %`, classe: 'encours' };
+  if (suivie && t?.etat === 'fini') return { texte: 'pistes prêtes', classe: 'ok' };
+  if (suivie && t?.etat === 'erreur') return { texte: 'génération échouée', classe: 'attention' };
+  return null;
+}
+async function suisGenerations(boite) {
+  const suivies = new Set();
+  const pas = async () => {
+    let r = null;
+    try { r = await api.get('/api/travaux'); } catch { /* coupure passagère : on garde l'affichage */ }
+    if (!boite.isConnected) return;
+    if (r) for (const a of $$('a[data-id]', boite)) {
+      const { id } = a.dataset, t = r[id];
+      if (t?.etat === 'en cours') suivies.add(id);
+      const e = etiquetteGeneration(t, suivies.has(id)), el = $('.gen-etat', a);
+      if (el.textContent !== (e?.texte || '')) {
+        el.textContent = e?.texte || '';
+        el.className = `gen-etat${e ? ` pastille ${e.classe}` : ''}`;
+      }
+      if (e) a.setAttribute('href', `#/p/${id}/4`);
+    }
+    sondage = setTimeout(pas, 2000);
+  };
+  await pas();
 }
 
 // --- place prise sur l'appareil : chaque partition, ses pistes, suppression de plusieurs à la fois ---------------------
@@ -2946,7 +2976,8 @@ async function vuePistes() {
         if (!j.annule) boutonArret($('#gen-arret'), P.id);
       }
       if (j.annule) { arretVu = true; $('#gen-arret').innerHTML = ''; }
-      $('#gen-suivi').innerHTML = j.annule ? '<h2>Arrêt en cours…</h2><p class="doux petit">Le calcul s’arrête dans quelques instants.</p>' : `<h2>${esc(j.message)}</h2>
+      $('#gen-suivi').innerHTML = j.annule ? '<h2>Arrêt en cours…</h2><p class="doux petit">Le calcul s’arrête dans quelques instants.</p>' : j.attente ? `<h2>En attente</h2><p>${esc(j.message.replace(/^En attente : l/, 'L'))}</p>
+        <p class="doux petit">Une seule génération à la fois : celle-ci commencera toute seule. Garde cette page ouverte ; tu peux aller voir une autre partition pendant ce temps.</p>` : `<h2>${esc(j.message)}</h2>
         <div class="barre-prog" style="margin:.5rem 0 1rem"><div style="width:${(fait * 100).toFixed(1)}%"></div></div>
         <p class="doux petit">${Math.floor(ecoule / 60)} min ${ecoule % 60} s écoulées${reste != null ? ` · environ ${Math.ceil(reste / 60)} min restantes` : resteEst != null ? ` · environ ${Math.ceil(resteEst / 60)} min restantes (estimation)` : ''}.
         Le calcul se fait sur ton appareil ; les lignes déjà chantées avec les mêmes réglages sont reprises telles quelles.</p>

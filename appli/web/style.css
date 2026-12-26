@@ -86,6 +86,7 @@ label.case { display: inline-flex; align-items: center; gap: .35rem; margin-righ
 .erreur { color: var(--erreur); }
 .pastille { display: inline-block; padding: .05rem .5rem; border-radius: 99px; background: var(--ligne); font-size: .8rem; }
 .pastille.ok { background: color-mix(in srgb, var(--ok) 18%, transparent); color: var(--ok); }
+.pastille.encours { background: var(--accent-doux); color: var(--accent); white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pastille.attention { background: var(--alerte-fond); color: var(--alerte); }
 .onglets { display: flex; gap: .3rem; border-bottom: 1px solid var(--ligne); margin-bottom: 1rem; }
 .onglets button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--doux); }

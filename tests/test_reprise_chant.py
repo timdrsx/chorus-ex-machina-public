@@ -94,7 +94,7 @@ class _Arret(Exception):
     pass
 
 
-def test_un_moteur_neuf_par_voix_reprend_les_phrases_deja_chantees(banc, monkeypatch, tmp_path):
+def test_iphone_garde_chaque_phrase_et_chante_dans_un_seul_moteur(banc, monkeypatch, tmp_path):
     """iPhone : chaque phrase est gardée dès qu'elle est chantée ; la voix suivante, ou une page tombée, ne la rechante pas, et
     le son est celui d'un chant d'une traite."""
     import numpy as np
@@ -117,9 +117,8 @@ def test_un_moteur_neuf_par_voix_reprend_les_phrases_deja_chantees(banc, monkeyp
     for n in ('chargeStem', 'oublieStems', 'chante'):
         setattr(banc.js, n, lambda *a: None)
 
-    def moteur_neuf():
-        raise _Arret
-    monkeypatch.setattr(site, '_moteur_neuf', moteur_neuf)
+    neufs = []
+    monkeypatch.setattr(site, '_moteur_neuf', lambda: neufs.append(1))
     monkeypatch.setattr(site, '_STEMS', [None])
     tmap = types.SimpleNamespace(total=20)
     taches = [{'nom': n, 'cle': n, 'evts': e, 'syl': None, 'p': {}, 'banque': 'albus', 'style': ''}
@@ -129,12 +128,9 @@ def test_un_moteur_neuf_par_voix_reprend_les_phrases_deja_chantees(banc, monkeyp
     banc.js.modeChant, site._STEMS[0] = True, stems
     stems.mkdir()
     (stems / (site.PHRASE + 'abime.npy')).write_bytes(b'')
-    moteurs = 0
-    while reste := [t for t in taches if not (stems / f"{t['cle']}.npy").exists()]:
-        moteurs += 1
-        with pytest.raises(_Arret):
-            site.synthese_site(reste, tmap)
-    assert chantees == ['a', 'b', 'c'] and moteurs == 2  # S2 n'a rien à chanter : même moteur que A
+    with pytest.raises(site._AuMixage):  # tout est chanté : la génération repart de là pour mixer
+        site.synthese_site(taches, tmap)
+    assert chantees == ['a', 'b', 'c'] and not neufs
     for t in taches:
         assert np.array_equal(np.load(stems / f"{t['cle']}.npy"), attendu[t['nom']][1])
     # page tombée pendant la seconde phrase : la première est gardée ; un fichier coupé est rechanté

@@ -45,9 +45,9 @@
   let w = null;
 
   // Trace du chant sur iPhone (travail_site.mjs) : iOS ferme la page sans prévenir ni laisser d'erreur. La dernière trace dit à
-  // l'ouverture suivante si la page est tombée (elle n'a pas été quittée) et où ; si c'était avec la carte graphique,
-  // ce chant finit sur le processeur : plus lent, moitié moins de mémoire. Le suivant réessaie la carte graphique.
-  const TRACE = 'chorus-trace', PROCESSEUR = 'chorus-chant-processeur-3', CHUTES = 'chorus-chutes';
+  // l'ouverture suivante si la page est tombée (elle n'a pas été quittée) et où. Jamais de secours sur le processeur : sur un
+  // téléphone, plus de 30 min et un appareil brûlant (iPhone 17) ; le chant reprend à la phrase en cours, une fois.
+  const TRACE = 'chorus-trace', CHUTES = 'chorus-chutes';
   const memo = (cle, x) => {
     try {
       if (x === undefined) return JSON.parse(localStorage.getItem(cle));
@@ -57,7 +57,6 @@
   };
   const tombee = memo(TRACE);
   memo(TRACE, null);
-  if (tombee?.calcul === 'webgpu') memo(PROCESSEUR, 1);
   if (tombee) memo(CHUTES, [...(memo(CHUTES) ?? []), tombee].slice(-5));
   // rouverte dans les dix minutes : le temps écoulé affiché compte depuis la demande (site_web.reprend_generation)
   const deSuite = !!tombee && Date.now() - Date.parse(tombee.quand) < 600_000;
@@ -70,7 +69,7 @@
   // chutes de la page pendant le chant de ce projet, gardées jusqu'à la génération suivante
   window.CHORUS_SITE.trace = (projet) => (memo(CHUTES) ?? []).filter((t) => t.projet === projet)
     .map((t) => `La page est tombée : ${JSON.stringify(t)}`).join('\n') || null;
-  window.CHORUS_SITE.nouveauChant = () => { memo(CHUTES, null); memo(PROCESSEUR, null); };
+  window.CHORUS_SITE.nouveauChant = () => memo(CHUTES, null);
 
   async function demarreMoteur() {
     // site public (site/assemble.mjs) : pret() de site/web/site.mjs d'abord (fichiers lourds en cache, avec
@@ -108,14 +107,13 @@
       if (m.methode === 'GET') moteurPret.then(() => auMoteur(m)).then(ok, (e) => ok(enPanne(e)));
       else ok(m.type === 'api' ? enPanne(new Error('Le moteur du site redémarrait : réessaie.')) : {});
     }
-    await new Promise((ok) => setTimeout(ok, 1000));  // le temps que Safari rende la mémoire de l'ancien
+    await new Promise((ok) => setTimeout(ok, 3000));  // Safari rend la mémoire de l'ancien avec retard
     lanceWorker(chant);
   }
 
   function lanceWorker(chant = false) {
     const requete = new URLSearchParams(location.search);
     if (chant) requete.set('chant', '1');
-    if (chant && memo(PROCESSEUR)) requete.set('ep', 'wasm');
     if (deSuite) requete.set('tombee', '1');
     calcul = null;
     w = new Worker(`${new URL('travail_site.mjs', ICI).pathname}?${requete}`, { type: 'module' });

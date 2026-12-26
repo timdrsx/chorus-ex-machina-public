@@ -240,6 +240,14 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
     stats.sessions_refaites = (stats.sessions_refaites ?? 0) + 1;
   };
 
+  // Tous les modèles hors de la mémoire (carte graphique comprise) ; le calcul suivant les rouvre. iPhone, avant le mixage.
+  async function libere() {
+    const s = (await Promise.all([...Object.values(voix), ...Object.values(vocodeur), ...Object.values(hauteur)])).flat().filter(Boolean);
+    for (const x of [voix, vocodeur, hauteur]) for (const k of Object.keys(x)) delete x[k];
+    for (const x of new Set(s)) await unParUn(() => x.release());
+    if (recycle) await unParUn(() => vide(0));
+  }
+
   async function calcule(genre, banque, feeds) {
     globalThis.chorus.trace?.({ etape: genre, trames: (feeds.f0 ?? feeds.pitch ?? feeds.tokens)?.dims[1], calcul: ep,
       onnx_mo: Math.round((memoirePartagee.memoire?.buffer.byteLength ?? 0) / 2 ** 20), gpu_mo: gpuPic() });
@@ -308,6 +316,7 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
   const encodeur = await createMp3Encoder();
 
   globalThis.chorus = {
+    libere,
     // appelé par Python : les tableaux numpy sont copiés tout de suite (avant toute attente), car Pyodide
     // libère ses mandataires au retour de l'appel
     onnx(genre, banque, noms, tableaux) {

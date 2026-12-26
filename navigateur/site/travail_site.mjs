@@ -15,8 +15,8 @@ const q = new URLSearchParams(self.location.search);
 const dit = (texte) => postMessage({ type: 'etat', texte });
 const signale = (ou) => (e) => console.error(ou, e?.errno !== undefined ? `ErrnoError ${e.errno}` : e, e?.stack ?? '');
 const taches = new Set();
-// mode chant (iPhone, site_web._moteur_neuf) : ce Worker chante ou mixe, sans la lecture des PDF ; la page en lance un neuf
-// à chaque étape, puis un ordinaire quand les pistes sont faites
+// mode chant (iPhone, site_web._moteur_neuf) : ce Worker chante puis mixe, sans la lecture des PDF ; la page en lance un
+// ordinaire quand les pistes sont faites
 const CHANT = q.has('chant');
 let chantFini = false;
 // où en est le chant et ce qu'il tient en mémoire : gardé par la page, pour savoir ce qui l'a fait tomber (api.js)
@@ -85,6 +85,7 @@ self.chorusSite = {
   chante: (projet, voix) => Object.assign(contexte, { projet, voix }),
   tombee: q.has('tombee'),
   renouvelle,
+  libereModeles: () => self.chorus.libere(),
   finChant: () => { chantFini = CHANT; },
   chargeStem: (ident, nom) => stockage.chargeStem(ident, nom),
   oublieStems: (ident) => stockage.oublieStems(ident),

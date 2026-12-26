@@ -124,7 +124,9 @@ def _dans_stems(ident, nom):
 # --- iPhone, iPad : un moteur neuf par étape -----------------------------------------------------------------------
 # Une mémoire WebAssembly ne rétrécit jamais : la lecture des PDF, le calcul du chant puis le mixage s'y empilaient et
 # iOS fermait la page (rapport 29). Là où la mémoire est comptée (peuDeMemoire), le chant se fait dans un Worker neuf
-# sans la lecture des PDF (« mode chant »), et le mixage dans un autre, sans les modèles de voix. Tout passe par l'OPFS.
+# sans la lecture des PDF (« mode chant »), et le mixage dans le même, une fois les modèles rendus. Tout passe par l'OPFS.
+# Un seul Worker pour toutes les voix : Safari rend la mémoire d'un Worker arrêté avec retard, et la page est tombée 8 s
+# après un remplacement entre deux voix, avec 460 Mo comptés dans le nouveau (iPhone 17, 2026-12-26).
 SUITE = 'suite.txt'  # dans le projet : la génération continue dans le Worker suivant (page non tombée)
 
 
@@ -160,8 +162,7 @@ REPRISES = 'reprises.txt'  # dans le projet : générations relancées d'elles-m
 def reprend_generation(P):
     """Relancer de lui-même le chant coupé par la fermeture de la page (api.REPREND_GENERATION) ? Une fois au plus sans
     qu'une ligne de plus soit finie : si c'est le chant qui a fait tomber la page, elle retomberait à chaque ouverture et
-    le site ne s'ouvrirait plus. Le compte part dans l'OPFS avant le premier calcul. Sur iPhone, cette reprise se fait sur
-    le processeur, avec bien moins de mémoire (api.js, tombee)."""
+    le site ne s'ouvrirait plus. Le compte part dans l'OPFS avant le premier calcul."""
     suite = P.dir / SUITE
     if suite.exists():
         debut = float(suite.read_text())  # celui de la demande : temps écoulé et restant de la page
@@ -186,14 +187,14 @@ PHRASE = 'phrase-'  # stems/phrase-<empreinte>.npy : phrases déjà chantées, l
 
 
 def _phrase(c, t):
-    """La phrase c de la ligne t sur iPhone : gardée dans l'OPFS dès qu'elle est chantée. Une voix suivante la reprend dans un
-    moteur neuf, et une page tombée ne perd que la phrase en cours. Renvoie ((t0, son), chantée ici)."""
+    """La phrase c de la ligne t sur iPhone, (t0, son) : gardée dans l'OPFS dès qu'elle est chantée. Une voix suivante la
+    reprend, et une page tombée ne perd que la phrase en cours."""
     f = _STEMS[0] / f'{PHRASE}{hashlib.sha1(repr(c).encode()).hexdigest()[:20]}.npy'
     ident = f.parent.parent.name
     if _dans_stems(ident, f.name):
         try:
             x = _lit_stem(ident, f)
-            return (float(np.frombuffer(x[:2].tobytes(), np.float64)[0]), x[2:]), False
+            return (float(np.frombuffer(x[:2].tobytes(), np.float64)[0]), x[2:])
         except (ValueError, EOFError):  # page tombée pendant son écriture : rechantée
             pass
     t0, son = projet._rend_phrase((t['banque'], t['style'], t['notes'], t['gap'], t['p']))
@@ -202,7 +203,11 @@ def _phrase(c, t):
     np.save(f, np.concatenate([np.frombuffer(np.float64(t0).tobytes(), np.float32), son]))  # t0 exact, puis le son
     _attend(_js().synchronise())
     _attend(_js().oublieStems(ident))
-    return (t0, son), True
+    return t0, son
+
+
+class _AuMixage(BaseException):
+    """iPhone : toutes les lignes sont chantées et gardées dans l'OPFS ; la génération repart de là, sans les modèles."""
 
 
 def synthese_site(taches, tmap, progres=None, coeurs=None, arret=None):
@@ -217,13 +222,11 @@ def synthese_site(taches, tmap, progres=None, coeurs=None, arret=None):
     derniere = {(t['banque'], t['style'], k): i for i, (t, phs) in enumerate(zip(taches, phrases)) for k, _, _ in phs}
     for i, (t, phs) in enumerate(zip(taches, phrases)):
         cles = [((t['banque'], t['style'], k), k) for k, _, _ in phs]
-        neuves = 0
         if chant_seul:
             _js().chante(_STEMS[0].parent.name, t['nom'])
         for n, ((c, _), (k, gap, notes)) in enumerate(zip(cles, phs)):
             if c not in rendus and chant_seul:
-                rendus[c], neuve = _phrase(c, {**t, 'notes': notes, 'gap': gap})
-                neuves += neuve
+                rendus[c] = _phrase(c, {**t, 'notes': notes, 'gap': gap})
             elif c not in rendus:
                 t0, son = projet._rend_phrase((t['banque'], t['style'], notes, gap, t['p']))
                 rendus[c] = t0, son.astype(np.float32)  # assemble le fait aussi ; en 64 bits, le double de place
@@ -242,14 +245,12 @@ def synthese_site(taches, tmap, progres=None, coeurs=None, arret=None):
             del rendus[c]
         if chant_seul:
             _attend(_js().oublieStems(_STEMS[0].parent.name))
-            if neuves or i == len(taches) - 1:  # la voix suivante se chante dans un moteur neuf, et le mixage aussi
-                del audio
-                rendus.clear()
-                _moteur_neuf()
-            rendus.clear()
+            rendus.clear()  # les phrases communes se relisent dans l'OPFS
         else:
             out[t['nom']] = (t['cle'], audio)
         del audio
+    if chant_seul:
+        raise _AuMixage
     return out
 
 
@@ -261,7 +262,12 @@ def _generer_site(generer):
         if _js().modeChant:
             _js().chante(self.id, None)
         try:
-            r = generer(self)
+            while True:
+                try:
+                    r = generer(self)
+                    break
+                except _AuMixage:  # lignes finies : la passe suivante les lit une à une et mixe
+                    _attend(_js().libereModeles())
             # pistes faites : la page lance « chorus:pistes » (compteur anonyme du site public, nombre de MP3 seul)
             job = projet.TRAVAUX.get(self.id) or {}
             if job.get('etat') == 'fini':

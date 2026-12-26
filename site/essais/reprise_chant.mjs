@@ -1,7 +1,7 @@
 // Page tombée pendant le chant, puis rouverte, dans Chrome (~1 min 30) :
 //   node site/essais/reprise_chant.mjs [--dossier site/dist] [--donnees <racine des données>] [--port 8676]
-// 1. appareil qui refuse la mémoire partagée de 4 Go (iPhone) : le chant repart seul, cette fois sur le processeur (moitié moins
-//    de mémoire), et mène aux pistes ;
+// 1. appareil qui refuse la mémoire partagée de 4 Go (iPhone) : le chant repart seul à la phrase en cours, sur la carte
+//    graphique, et mène aux pistes ;
 // 2. ordinateur : le chant repart seul une fois ; retombé sans une ligne de plus, il ne repart plus.
 // Code de sortie : 0 tout juste, 1 un critère manqué.
 import fs from 'node:fs';
@@ -78,7 +78,7 @@ await essai(true, async ({ id, ouvre, travail }) => {
     t = await travail(page, id);
     if (t.etat !== 'en cours') break;
   }
-  critere('iPhone : cette fois sur le processeur', ep === 'wasm', ep);
+  critere('iPhone : toujours sur la carte graphique', ep === 'webgpu', ep);
   critere('iPhone : et mène aux pistes', t.etat === 'fini' && t.fichiers.length > 0, t);
   const trace = await page.evaluate((i) => window.CHORUS_SITE.trace(i), id);
   critere('iPhone : la chute reste notée (voix, étape, mémoire)', /webgpu/.test(trace) && /"voix":"[^"]+"/.test(trace) && /moteur_s/.test(trace), trace);
@@ -94,7 +94,7 @@ await essai(true, async ({ id, ouvre, travail }) => {
   critere('la chute est dite sur la page des pistes', !!await page.$('#gen-chutes'));
   if (arg('--capture')) { await (await page.$('#rep-partition')).scrollIntoView(); await page.screenshot({ path: arg('--capture') }); }
   await page.evaluate(() => window.CHORUS_SITE.nouveauChant());
-  critere('une nouvelle génération repart sur la carte graphique', await page.evaluate(() => !Object.keys(localStorage).some((k) => /processeur-3|chutes/.test(k))));
+  critere('une nouvelle génération oublie les chutes d’avant', await page.evaluate(() => !Object.keys(localStorage).some((k) => /chutes/.test(k))));
 });
 await essai(false, async ({ id, ouvre, travail, coupe }) => {
   const page = await ouvre();

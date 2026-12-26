@@ -57,6 +57,7 @@ Le prototype :
 | Essai | Commande (depuis la racine) |
 |---|---|
 | **Banc d'identité en une commande** (PDF lu et chanté en natif et dans Chrome, même bruit ; code 1 si écart, 2 si impossible ici) | `.venv/Scripts/python.exe -X utf8 navigateur/essais/banc_navigateur.py [--json f] [--ep webgpu\|wasm] [<PDF> ...]` |
+| Python sur iPhone (`appels_python.mjs` : appels rapides, tâche qui rend la main) | `node navigateur/essais/appels_ios.mjs` (~15 s, sans navigateur) |
 | Projets du banc (PDF du réglage lus par l'appli) | `.venv/Scripts/python.exe -X utf8 navigateur/essais/projets_essai.py "<PDF>" ...` |
 | Banc complet : 2 rendus Python, rendu « même bruit », navigateur WebGPU (et WASM), comparaison | `node navigateur/serveur.mjs --depot`, puis `node navigateur/essais/banc.mjs [--wasm id,id] <projet> ...` |
 | Un rendu Python | `.venv/Scripts/python.exe -X utf8 navigateur/essais/rendu_python.py <projet> python\|meme_bruit [graine] [fils] [nom]` |

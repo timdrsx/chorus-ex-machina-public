@@ -21,7 +21,7 @@ onnxruntime-web). Hébergement prévu : Cloudflare Pages (`*.pages.dev`). **Rien
 | `essais/serveur_site.mjs` | faux Cloudflare Pages local (fichiers, `_headers`, redirections, Function sur SQLite) |
 | `essais/compteur_essai.mjs` | essai du compteur (~1 s) |
 | `essais/hors_ligne.mjs` | banc complet dans Chrome, en une commande |
-| `essais/lecture_fluide.mjs` | gel du moteur pendant la lecture de PDF numériques (délai des réponses ; chantier 07b, rapport interne) |
+| `essais/lecture_fluide.mjs` | gel du moteur pendant la lecture de PDF numériques (délai des réponses ; chantier 07b, rapport interne) ; `--iphone` : par les chemins que Pyodide réserve à iOS (`28-lecture-iphone.md`) |
 | `essais/captures_mobile.mjs` | captures de chaque écran à la taille d'un téléphone (ou d'un ordinateur : `--largeur 1280 --hauteur 800`) ; échoue si un fichier peut être déposé avant que le site soit prêt, si un écran déborde ou si la page fait une erreur |
 | `essais/maj_site.mjs` | passage d'une version du site à la suivante (bandeau « Recharger », deux publications de suite, requête restée en suspens, version prête à l'ouverture) |
 | `essais/duree_chant.mjs`, `essais/etalonne_duree.mjs` | durée réelle de la génération contre la durée annoncée (WebGPU ou `--sans-webgpu`), et étalonnage des coefficients de `navigateur/site/api.js` (chantier 07b) |

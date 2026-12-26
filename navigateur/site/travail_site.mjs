@@ -14,6 +14,18 @@ const q = new URLSearchParams(self.location.search);
 const dit = (texte) => postMessage({ type: 'etat', texte });
 const signale = (ou) => (e) => console.error(ou, e?.errno !== undefined ? `ErrnoError ${e.errno}` : e, e?.stack ?? '');
 const taches = new Set();
+// Python arrêté net (erreur fatale de Pyodide : plus aucun appel n'aboutit) : la page le dit au lieu d'attendre sans fin
+let mort = null;
+const ARRET = "Le moteur du site s'est arrêté. Recharge la page : ce qui était déjà fait est gardé.";
+function verifieMort(e) {
+  if (mort || !e?.pyodide_fatal_error) return;
+  mort = e;
+  postMessage({ type: 'mort', texte: ARRET });
+  for (const id of enCours.keys()) postMessage({ id, ...erreurMoteur(ARRET, e) });
+  enCours.clear();
+}
+const erreurMoteur = (detail, e) => ({ statut: 500, entetes: { 'content-type': 'application/json' },
+  corps: new TextEncoder().encode(JSON.stringify({ detail, detail_technique: String(e?.message ?? e) })) });
 const FILS = Number(q.get('fils') ?? 4);
 // lecture des scans par homr : en WASM par défaut (chantier 07h : plus rapide et moitié moins de mémoire que WebGPU
 // sur le portable de mesure, ~42 s par page) ; ?scans=webgpu pour essayer
@@ -40,7 +52,7 @@ self.chorusSite = {
     // (« memory access out of bounds », Pyodide 0.29, Chrome 158 ; reproduit dans un Worker minimal)
     const p = new Promise((ok) => setTimeout(ok, 0))
       .then(() => f.callPromising())
-      .catch((e) => console.error('tâche', e))
+      .catch((e) => { console.error('tâche', e); verifieMort(e); })
       .finally(() => { f.destroy(); taches.delete(p); stockage.synchronise().catch(signale('synchronise')); });
     taches.add(p);
   },
@@ -132,6 +144,7 @@ onmessage = async ({ data: m }) => {
     return;
   }
   if (m.type !== 'api') return;
+  if (mort) { postMessage({ id: m.id, ...erreurMoteur(ARRET, mort) }); return; }
   enCours.set(m.id, [`${m.methode} ${m.chemin}`, Date.now()]);
   let rep;
   try {
@@ -139,10 +152,10 @@ onmessage = async ({ data: m }) => {
     rep = await requete(m);
   } catch (e) {
     console.error(e);
-    rep = { statut: 500, entetes: { 'content-type': 'application/json' },
-            corps: new TextEncoder().encode(JSON.stringify({ detail: "Le moteur du site a rencontré un problème inattendu. Recharge la page (F5) ; si cela recommence, signale-le.",
-                                                              detail_technique: String(e?.message ?? e) })) };
+    verifieMort(e);
+    rep = erreurMoteur("Le moteur du site a rencontré un problème inattendu. Recharge la page (F5) ; si cela recommence, signale-le.", e);
   }
+  if (!enCours.has(m.id)) return;  // déjà répondu : Python s'est arrêté pendant la requête
   enCours.delete(m.id);
   postMessage({ id: m.id, ...rep }, [rep.corps.buffer]);
   stockage?.synchronise().catch(signale('synchronise'));

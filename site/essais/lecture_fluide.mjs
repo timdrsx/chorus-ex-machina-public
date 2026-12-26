@@ -2,6 +2,10 @@
 // profil jetable) :
 //   node site/essais/lecture_fluide.mjs [--sans-assembler] [--dossier site/dist-fluide] [--port 8658]
 //                                       [--sortie livraisons/07b/lecture_fluide.json] [--seuil 2] [pdf…]
+//                                       [--iphone] [--donnees <racine des données>] [--limite 1200]
+// --iphone : Chrome se présente comme un iPhone (Workers compris) ; Pyodide prend alors les chemins qu'il réserve à iOS
+//   (navigateur/appels_python.mjs). Ce n'est pas Safari : seuls ces chemins sont essayés, pas le moteur de WebKit.
+// --limite : lecture abandonnée au bout de ce nombre de secondes.
 // Le site est assemblé avec l'interface complète, puis chaque PDF (par défaut : quatre PDF du réglage, du plus long
 // à lire au plus court) est déposé par l'API (POST /api/projets) depuis la page ; pendant sa lecture, la page
 // demande sans arrêt GET /api/projets/<id> (une requête dès que la précédente a répondu, après 50 ms) et chronomètre
@@ -17,14 +21,17 @@ import { demarre } from './serveur_site.mjs';
 
 const puppeteer = createRequire(path.resolve('navigateur/package.json'))('puppeteer-core');
 
-const options = new Set(['--dossier', '--port', '--sortie', '--seuil']);
+const options = new Set(['--dossier', '--port', '--sortie', '--seuil', '--donnees', '--limite']);
 const arg = (nom, d = null) => (process.argv.includes(nom) ? process.argv[process.argv.indexOf(nom) + 1] : d);
 const DOSSIER = arg('--dossier', 'site/dist-fluide');
 const PORT = Number(arg('--port', 8658));
 const SORTIE = arg('--sortie', 'livraisons/07b/lecture_fluide.json');
 const SEUIL = Number(arg('--seuil', 2));
+const LIMITE = Number(arg('--limite', 1200));
+const DONNEES = arg('--donnees', '.');
+const IPHONE = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.0 Mobile/15E148 Safari/604.1';
 const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
-const B = 'base/';
+const B = path.join(DONNEES, 'base') + '/';
 const libres = process.argv.slice(2).filter((a, i, l) => !a.startsWith('--') && !options.has(l[i - 1]));
 // réglage (essais/jeux.py), lus justes par eval_vect : messe à parties, MuseScore 4 long, autres logiciels
 const PDFS = libres;  // PDF à donner en arguments (quatre PDF numériques lus justes, dont une messe à parties)
@@ -39,7 +46,7 @@ for (const f of PDFS) if (!fs.existsSync(f)) { console.error(`Introuvable : ${f}
 
 if (!process.argv.includes('--sans-assembler')) {
   dit('Assemblage du site (interface complète)…');
-  execFileSync(process.execPath, ['site/assemble.mjs', '--sortie', DOSSIER, '--appli', 'web', '--sans-compteur'],
+  execFileSync(process.execPath, ['site/assemble.mjs', '--sortie', DOSSIER, '--appli', 'web', '--sans-compteur', '--donnees', DONNEES],
     { stdio: ['ignore', 'ignore', 'inherit'] });
 }
 const resume = JSON.parse(fs.readFileSync(path.join(DOSSIER, 'resume.json'), 'utf8'));
@@ -50,7 +57,8 @@ const res = { version: resume.version, seuil_s: SEUIL, pdfs: [] };
 const navigateur = await puppeteer.launch({
   executablePath: CHROME, headless: 'new', userDataDir: PROFIL, protocolTimeout: 3600_000,
   args: ['--no-first-run', '--no-default-browser-check', '--enable-unsafe-webgpu', '--enable-features=Vulkan',
-         '--disable-background-networking', '--disable-component-update', '--disable-sync'],
+         '--disable-background-networking', '--disable-component-update', '--disable-sync',
+         ...(process.argv.includes('--iphone') ? [`--user-agent=${IPHONE}`] : [])],
 });
 let code = 0;
 try {
@@ -72,7 +80,7 @@ try {
   for (const f of PDFS) {
     const octets = fs.readFileSync(f).toString('base64');
     dit(`Lecture de ${path.basename(f)}…`);
-    const r = await page.evaluate(async (nom, b64) => {
+    const r = await page.evaluate(async (nom, b64, limite) => {
       const bin = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
       const fd = new FormData();
       fd.append('fichier', new File([bin], nom, { type: 'application/pdf' }));
@@ -93,7 +101,14 @@ try {
           sondes.push([(a - t0) / 1000, (performance.now() - a) / 1000]);
         }
       })();
-      const rend = async (x) => { fini = true; await sonde; return { ...x, sondes }; };
+      // empreinte de ce qui a été lu (voix, paroles, partition), pour comparer deux passes (--iphone ou non) ; music21 tire ses id au hasard
+      const lu = async (id) => {
+        const t = await Promise.all(['lignes', 'edition.musicxml'].map(async (x) => (await fetch(`/api/projets/${id}/${x}`)).text()));
+        const h = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t.join('\n').replaceAll(id, '')
+          .replace(/<encoding-date>[^<]*/g, '').replace(/\bid="[^"]*"/g, '')));
+        return { octets: t.map((x) => x.length), sha: [...new Uint8Array(h)].slice(0, 8).map((o) => o.toString(16).padStart(2, '0')).join('') };
+      };
+      const rend = async (x) => { fini = true; await sonde; return { ...x, lu: x.statut === 'pret' ? await lu(x.id) : null, sondes }; };
       let stable = null;
       for (;;) {
         await new Promise((ok) => setTimeout(ok, 50));
@@ -104,15 +119,15 @@ try {
         if (e.statut === 'lecture') stable = null;
         else if (stable == null) stable = b;
         else if (b - stable > 3000) return rend({ id, depot_s, statut: e.statut, erreur: e.erreur ?? null, delais });
-        if ((b - t0) > 1_200_000) return rend({ id, depot_s, statut: 'trop long', delais });
+        if ((b - t0) > limite * 1000) return rend({ id, depot_s, statut: 'trop long', delais });
       }
-    }, path.basename(f), octets);
+    }, path.basename(f), octets, LIMITE);
     const d = r.delais;
     const pire = d.reduce((m, x) => (x[1] > m[1] ? x : m), [0, 0]);
     const pireW = r.sondes.reduce((m, x) => (x[1] > m[1] ? x : m), [0, 0]);
     // fin de la lecture : première réponse qui ne dit plus « lecture » (parties comprises)
     const fin = d[d.findLastIndex((x) => x[2] === 'lecture') + 1] ?? d[0];
-    const info = { pdf: f, id: r.id, statut: r.statut, erreur: r.erreur, depot_s: +r.depot_s.toFixed(2),
+    const info = { pdf: f, id: r.id, statut: r.statut, erreur: r.erreur, lu: r.lu, depot_s: +r.depot_s.toFixed(2),
                    lecture_s: +(fin[0] + fin[1]).toFixed(1), requetes: d.length,
                    gel_max_s: +Math.max(r.depot_s, pire[1]).toFixed(2), gel_max_a_s: +pire[0].toFixed(1),
                    gel_max_progres: pire[3],

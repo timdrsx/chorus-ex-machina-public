@@ -18,6 +18,7 @@ import { loadPyodide } from '/node_modules/pyodide/pyodide.mjs';
 import { createMp3Encoder } from '/node_modules/wasm-media-encoders/dist/esnext/index.mjs';
 import EspeakModule from '/node_modules/@echogarden/espeak-ng-emscripten/espeak-ng.js';
 import { installeRecyclage, vide } from './tampons_gpu.mjs';
+import { appelsRapides } from './appels_python.mjs';
 
 const MODELES = '/livraisons/modeles/web/';
 const CACHE = 'chorus-modeles-v3';  // à changer quand un modèle change
@@ -282,6 +283,7 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
 export async function pythonMoteur({ dit = () => {} } = {}) {
   dit('Chargement de Python (Pyodide)…');
   const py = await loadPyodide({ indexURL: '/node_modules/pyodide/' });
+  appelsRapides(py);
   await py.loadPackage(['micropip', 'numpy', 'pyyaml'], { messageCallback: () => {} });
   const roues = await (await fetch('/paquets/liste.json')).json();
   await py.pyimport('micropip').install(roues.filter((r) => !/pymupdf/.test(r)).map((r) => location.origin + '/paquets/' + r));

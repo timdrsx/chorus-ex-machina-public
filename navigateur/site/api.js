@@ -70,6 +70,7 @@
     w.onmessage = ({ data: m }) => {
       if (m.type === 'etat') return dit(m.texte);
       if (m.type === 'pret') { window.CHORUS_SITE.stats = m.stats; bandeau.remove(); resoudPret(); return undefined; }
+      if (m.type === 'mort') { dit(m.texte); return undefined; }  // Python arrêté : rien n'aboutira avant un rechargement
       if (m.type === 'panne') { rejettePret(new Error(m.texte)); return undefined; }
       // pistes faites (compteur anonyme du site public, chantier 07c : il ne reçoit que ce nombre)
       if (m.type === 'pistes') { dispatchEvent(new CustomEvent('chorus:pistes', { detail: { n: m.n } })); return undefined; }

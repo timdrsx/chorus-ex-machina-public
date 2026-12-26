@@ -174,7 +174,7 @@ if (APPLI === 'prototype') {
   h = remplace(h, '<script type="module" src="index.mjs"></script>', '<script type="module" src="/site/entree-prototype.mjs"></script>');
   h = remplace(h, '</body>', PIED + '\n</body>');
   ajoute(coquille, '/chanter/', Buffer.from(h));
-  for (const f of ['index.mjs', 'moteur_page.mjs', 'travail.mjs', 'synthese.mjs', 'tampons_gpu.mjs']) ajoute(coquille, '/chanter/' + f, path.join(NAV, f));
+  for (const f of ['index.mjs', 'moteur_page.mjs', 'travail.mjs', 'synthese.mjs', 'tampons_gpu.mjs', 'appels_python.mjs']) ajoute(coquille, '/chanter/' + f, path.join(NAV, f));
 } else if (APPLI === 'web') {
   const W = path.join(RACINE, 'appli', 'web');
   let h = lit(path.join(W, 'index.html'));
@@ -192,6 +192,7 @@ if (APPLI === 'prototype') {
   for (const f of ['api.js', 'travail_site.mjs', 'stockage.mjs']) ajoute(coquille, '/chanter/' + f, path.join(SW07a, f));
   ajoute(coquille, '/chanter/synthese.mjs', path.join(NAV, 'synthese.mjs'));
   ajoute(coquille, '/chanter/tampons_gpu.mjs', path.join(NAV, 'tampons_gpu.mjs'));  // importé par synthese.mjs (07b)
+  ajoute(coquille, '/chanter/appels_python.mjs', path.join(NAV, 'appels_python.mjs'));  // importé par synthese.mjs
   ajoute(coquille, '/chanter/homr_page.mjs', path.join(NAV, 'homr_page.mjs'));  // lecture des scans (07h), au premier scan
   // homr : paquets Python purs et les modèles que nomme homr_page.mjs (dossier HOMR de homr_page.mjs : code principal
   // de homr depuis le chantier 07q, appli/outils/homr617), à la demande (pas au premier chargement)

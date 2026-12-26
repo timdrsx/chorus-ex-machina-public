@@ -21,6 +21,18 @@ RACINE = Path(__file__).resolve().parents[2]
 
 # (nom, règle, fichier relatif à la racine, texte d'origine, texte cassé)
 MUTATIONS = [
+    ('quartz_lettres', 'Lettres posées une par une (macOS) : réunies avant d\'être jugées', 'appli/moteur/lettres.py',
+     '    return _reunit_lettres(out)\n',
+     '    return out\n'),
+    ('quartz_tirets', 'Traits d\'union dessinés : ils réunissent les syllabes en mots', 'appli/moteur/lettres.py',
+     'for tx, ty in texte_pdf.petits_traits(page):',
+     'for tx, ty in ():'),
+    ('quartz_copies', 'Une copie de la police par page : mêmes dessins, même police', 'appli/moteur/lettres.py',
+     'if m == nom and len(traces & d.keys())',
+     'if False and len(traces & d.keys())'),
+    ('quartz_autre_police', 'Même nom, autres dessins : une autre police', 'appli/moteur/lettres.py',
+     '>= max(2, min(len(traces), len(d)) / 3)), None)',
+     '>= 0), None)'),
     ('pause_pendue', 'Pause de mesure entière gravée en demi-pause pendue (MuseScore 4.6)', 'appli/moteur/vectoriel.py',
      "            if o.get('pend') and not",
      '            if False and not'),

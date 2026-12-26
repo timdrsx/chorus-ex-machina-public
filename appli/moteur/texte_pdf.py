@@ -312,6 +312,21 @@ def _reunis(portees):
     return sorted(out, key=lambda st: st.top)
 
 
+def petits_traits(page, contours=False):
+    """Petits traits horizontaux dessinés, à la taille d'un trait d'union : [(x du milieu, y)]. contours : le texte de la
+    page est lui-même dessiné, les formes pleines sont alors ses lettres."""
+    out = []
+    for d in traces(page):
+        if contours and d.get('fill') is not None:
+            continue
+        for it in d['items']:
+            if it[0] == 'l' and abs(it[1].y - it[2].y) < 0.3 and 1.5 < abs(it[1].x - it[2].x) < 9:
+                out.append(((it[1].x + it[2].x) / 2, it[1].y))
+            elif it[0] == 're' and it[1].height < 1.2 and 1.5 < it[1].width < 9:
+                out.append(((it[1].x0 + it[1].x1) / 2, (it[1].y0 + it[1].y1) / 2))
+    return out
+
+
 def syllabes_page(page, exclues=(), invisibles=True):
     """Syllabes de texte (hors polices musicales) : [{t, x (centre), y (ligne de base), lie}]. Sans « invisibles »,
     le texte invisible (mode de rendu 3, couche de reconnaissance de caractères d'un scanner) est écarté."""
@@ -399,14 +414,7 @@ def syllabes_page(page, exclues=(), invisibles=True):
         out += [dict(x, t=x['t'].translate(LIGATURES)) for x in syl_c]
         tirets += [(x, y, False) for x, y in tirets_c]
     # traits d'union isolés : caractère à part, ou petit trait dessiné sur la ligne de paroles
-    for d in traces(page):
-        if contours and d.get('fill') is not None:
-            continue
-        for it in d['items']:
-            if it[0] == 'l' and abs(it[1].y - it[2].y) < 0.3 and 1.5 < abs(it[1].x - it[2].x) < 9:
-                tirets.append(((it[1].x + it[2].x) / 2, it[1].y, True))
-            elif it[0] == 're' and it[1].height < 1.2 and 1.5 < it[1].width < 9:
-                tirets.append(((it[1].x0 + it[1].x1) / 2, (it[1].y0 + it[1].y1) / 2, True))
+    tirets += [(x, y, True) for x, y in petits_traits(page, contours)]
     # deux-points ou accolade détachés (« B : », « T. { ») : rattaché au mot qui le précède, pour reconnaître les étiquettes
     for x in out:
         if x['t'] in (':', '{'):

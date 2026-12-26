@@ -16,6 +16,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import cession
+
 REF = Path(__file__).with_name('lettres_ref.npz')
 LETTRES = ("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ"
            "àâäáãåçéèêëíìîïñóòôöõúùûüýÿœæÀÂÄÁÇÉÈÊËÍÎÏÑÓÔÖÚÙÛÜŒÆß"
@@ -444,20 +446,19 @@ def _lignes_de_lettres(page, garder, illisible, police_de, tables, tol=1.0, coll
     accepte, rangé par ligne de base puis de gauche à droite ; un jeton s'arrête à un blanc ou à un écart (deux
     polices côte à côte font un seul mot : « â » sans table de caractères et « me » lisible). -> {police : lignes},
     un caractère de la police étant son numéro de glyphe, un autre sa lettre (la plus ressemblante s'il est
-    illisible), None si inconnue. police_de : {origine arrondie d'un caractère illisible : sa police}."""
+    illisible), None si inconnue. police_de : {origine arrondie d'un caractère illisible : (police, glyphe)}. Un trait d'union dessiné (MuseScore, Finale : un petit trait, pas un caractère) y est
+    un « - » : sans lui, « e - lei - son » fait trois mots, et rien ne dit que « fei » est faux."""
     from . import texte_pdf
     cars = []
     for t in texte_pdf.trace_texte(page):
         if not garder(t['font']):
             continue
         for c in t['chars']:
-            xref = police_de.get((round(c[2][0], 1), round(c[2][1], 1)))
+            g = police_de.get((round(c[2][0], 1), round(c[2][1], 1)))
             if not illisible(c[0]):
                 x = chr(c[0])
-            elif xref is None or not tables[xref].get(c[1]):
-                x = None if xref is None else ' '
             else:
-                x = (xref, c[1])
+                x = g if g is None or tables[g[0]].get(g[1]) else ' '
             cars.append((c[2][1], c[3][0], c[3][2], t['size'], x))
     lignes = []
     for y, x0, x1, taille, x in sorted(cars, key=lambda v: (v[0], v[1])):
@@ -465,6 +466,13 @@ def _lignes_de_lettres(page, garder, illisible, police_de, tables, tol=1.0, coll
             lignes[-1][1].append((x0, x1, taille, x))
         else:
             lignes.append((y, [(x0, x1, taille, x)]))
+    for tx, ty in texte_pdf.petits_traits(page):
+        # à mi-hauteur des minuscules, entre deux caractères de la ligne (plus bas : trait de mélisme)
+        for y, ligne in lignes:
+            if (any(v[1] <= tx + 1 and 0.12 * v[2] <= y - ty <= 0.5 * v[2] for v in ligne)
+                    and any(v[0] >= tx - 1 for v in ligne)):
+                ligne.append((tx, tx, ligne[0][2], '-'))
+                break
     out = {}
     for xref in tables:
         def lettre(x):
@@ -758,25 +766,41 @@ def _illisible(u):
     return u == 0xFFFD or u < 32
 
 
-def dechiffre(page, garder, tous=False):
-    """Caractères illisibles de la page (code sans correspondance Unicode), dans les polices que garder(nom)
-    accepte -> {(x, y) de l'origine, arrondis : lettre reconnue}. Vide (et rapide) sans caractère illisible.
-    tous : chaque caractère tenu pour illisible (banc d'essai, essais/banc_lettres.py)."""
+def _reunit_lettres(spans, colle=0.15):
+    """Lettres d'un mot posées une par une (PDF imprimé par macOS, Quartz : un bloc de texte par lettre) remises dans
+    un seul bloc : jugée seule, une lettre n'a ni langue ni voisines (« l » à pied lu « f », « D » lu « 9 »). Deux
+    blocs de plusieurs lettres restent deux blocs (« son, » et « Chri » posés sans espace)."""
+    out, seul = [], False
+    for t, xref in spans:
+        c, avant, seul = t['chars'][0], seul, len(t['chars']) == 1
+        if out and out[-1][1] == xref and avant and seul:
+            a = out[-1][0]['chars'][-1]
+            if (abs(a[2][1] - c[2][1]) < 0.1 * t['size'] and a[2][0] < c[2][0]
+                    and c[3][0] - a[3][2] <= colle * t['size']):
+                out[-1] = (dict(out[-1][0], chars=[*out[-1][0]['chars'], c]), xref)
+                continue
+        out.append((t, xref))
+    return out
+
+
+def _spans(page, garder, illisible, ouvertes):
+    """Blocs de texte de la page qui ont des caractères illisibles, dans une police intégrée qui leur correspond ->
+    [(bloc, numéro de la police)]. ouvertes : {numéro : police ouverte}, complété."""
     from . import texte_pdf
-    illisible = (lambda u: True) if tous else _illisible
     spans = [t for t in texte_pdf.trace_texte(page) if garder(t['font']) and any(illisible(c[0]) for c in t['chars'])]
     if not spans:
-        return {}
+        return []
     doc = page.parent
     polices = []
     for fx in page.get_fonts():
-        try:
-            P = Police(doc.extract_font(fx[0])[3])
-        except Exception:  # noqa: BLE001  (police non intégrée, Type 3…)
-            continue
-        polices.append((_nom(doc, fx[0], fx[3]), fx[0], P, *_largeurs(doc, fx[0])))
-    if not polices:
-        return {}
+        if fx[0] not in ouvertes:
+            try:
+                P = Police(doc.extract_font(fx[0])[3])
+                ouvertes[fx[0]] = (_nom(doc, fx[0], fx[3]), fx[0], P, *_largeurs(doc, fx[0]))
+            except Exception:  # noqa: BLE001  (police non intégrée, Type 3…)
+                ouvertes[fx[0]] = None
+        if ouvertes[fx[0]] is not None:
+            polices.append(ouvertes[fx[0]])
 
     def ecart(pol, t):
         """Plusieurs polices peuvent porter le même nom : celle dont les glyphes existent et dont les largeurs
@@ -787,53 +811,121 @@ def dechiffre(page, garder, tous=False):
         ecarts = [abs((c[3][2] - c[3][0]) / t['size'] * 1000 - w) / max(w, 50)
                   for c in ch if (w := _avance(P, W, dw, c[1])) is not None]
         return absents, float(np.mean(ecarts)) if ecarts else 0.0
-    choix = []
+    out = []
     for t in spans:
         # (MuPDF tronque les noms longs dans le texte de la page : « MontserratUltraLightUltr »)
         meme = [pol for pol in polices if pol[0] == t['font']] or [pol for pol in polices if pol[0].startswith(t['font'])]
         e, pol = min(((ecart(pol, t), pol) for pol in meme), key=lambda v: v[0], default=((1, 0), None))
         # la police des caractères n'est pas intégrée, ou aucune ne colle : rien à reconnaître
-        choix.append(pol if e[0] == 0 and e[1] < 0.15 else None)
-    spans, choix = [t for t, p in zip(spans, choix) if p], [p for p in choix if p]
+        if pol and e[0] == 0 and e[1] < 0.15:
+            out.append((t, pol[1]))
+    return _reunit_lettres(out)
+
+
+def _mots_de(t, tab, illisible):
+    """(candidats de chaque caractère du bloc, bornes de ses mots) ; un glyphe sans dessin est une espace."""
+    cands = [tab.get(c[1], {}) if illisible(c[0]) else {chr(c[0]): 0.0} for c in t['chars']]
+    bornes, i = [], 0
+    while i < len(cands):
+        j = i
+        while j < len(cands) and cands[j] and not all(k.isspace() for k in cands[j]):
+            j += 1
+        if j > i:
+            bornes.append((i, j))
+        i = j + 1
+    return cands, bornes
+
+
+def _memes_polices(gids, ouvertes):
+    """gids : {police : ses glyphes}. Quartz (macOS) met dans chaque page une copie de la police, numérotée autrement :
+    deux polices de même nom qui ont des dessins identiques n'en font qu'une -> ({(police, glyphe) : (groupe, dessin)},
+    {groupe : {dessin : contours}})."""
+    groupes, ou = [], {}  # groupes : (nom, {contours : numéro du dessin})
+    for xref, gs in gids.items():
+        nom, _, P = ouvertes[xref][:3]
+        formes = {g: c and tuple(tuple((round(x, 3), round(y, 3)) for x, y in p) for p in c)
+                  for g in sorted(gs) for c in [P.contours(g)]}
+        traces = {c for c in formes.values() if c}
+        n = next((n for n, (m, d) in enumerate(groupes)
+                  if m == nom and len(traces & d.keys()) >= max(2, min(len(traces), len(d)) / 3)), None)
+        if n is None:
+            n = len(groupes)
+            groupes.append((nom, {}))
+        for g, c in formes.items():
+            # (un glyphe sans dessin, espace, n'a pas de numéro)
+            ou[xref, g] = (n, groupes[n][1].setdefault(c, len(groupes[n][1])) if c else None)
+    return ou, {n: {k: c for c, k in d.items()} for n, (_, d) in enumerate(groupes)}
+
+
+def _tables(doc, garder, illisible):
+    """{police : {glyphe : {lettre : score}}}, jugées sur toutes les pages du document : une police a les mêmes lettres
+    d'une page à l'autre, et une page qui a peu de mots (« tof-lis ») profite des autres (« e-lei-son »)."""
+    ouvertes, pages, gids = {}, [], {}
+    for page in doc:
+        cession.cede()
+        spans = _spans(page, garder, illisible, ouvertes)
+        if spans:
+            pages.append((page, spans))
+        for t, xref in spans:
+            gids.setdefault(xref, set()).update(c[1] for c in t['chars'] if illisible(c[0]))
+    ou, dessins = _memes_polices(gids, ouvertes)
     bib = bibliotheque()
     tables = {}
-    for xref in {p[1] for p in choix}:
-        P = next(p[2] for p in polices if p[1] == xref)
-        gids = {c[1] for t, p in zip(spans, choix) if p[1] == xref for c in t['chars'] if illisible(c[0])}
-        descs = {g: d for g in gids if (d := descripteur(P.contours(g))) is not None}
-        tables[xref] = ajuste_police(bib, descs)
-    # mots (glyphe sans dessin : espace) de chaque police, en (gid ou lettre lisible) pour le modèle de langue
-    mots = {}
-    decoupe = []
-    for t, p in zip(spans, choix):
-        tab = tables[p[1]]
-        cands = [tab.get(c[1], {}) if illisible(c[0]) else {chr(c[0]): 0.0} for c in t['chars']]
-        bornes, i = [], 0
-        while i < len(cands):
-            j = i
-            while j < len(cands) and cands[j] and not all(k.isspace() for k in cands[j]):
-                j += 1
-            if j > i:
-                bornes.append((i, j))
-                m = [c[1] if illisible(c[0]) else chr(c[0]) for c in t['chars'][i:j]]
-                mots.setdefault(p[1], []).append(m)
-            i = j + 1
-        decoupe.append((cands, bornes))
+    for n, ds in dessins.items():
+        cession.cede()
+        tables[n] = ajuste_police(bib, {k: d for k, c in ds.items() if (d := descripteur(c)) is not None})
+    par_police = {xref: {g: tables[ou[xref, g][0]].get(ou[xref, g][1], {}) for g in gs} for xref, gs in gids.items()}
     lg = langue()
-    if lg is not None:
-        police_de = {(round(c[2][0], 1), round(c[2][1], 1)): p[1] for t, p in zip(spans, choix) for c in t['chars']
-                     if illisible(c[0])}
-        lignes = _lignes_de_lettres(page, garder, illisible, police_de, tables)
-        for xref, ms in mots.items():
-            tab = tables[xref]
-            def tiret(x, tab=tab):
-                return x in '-–' if isinstance(x, str) else bool(tab.get(x)) and min(tab[x], key=tab[x].get) in '-–'
-            # (un mot dont une lettre est inconnue n'est pas jugé sur la liste de mots)
-            lies = [m for m in mots_lies(lignes[xref], lambda x: x is not None and tiret(x))
-                    if all(x is not None for s in m for x in s)]
-            _selon_la_langue(tab, ms, lg, lies=lies)
+    if lg is None:
+        return par_police
+    # mots de chaque police, en (dessin ou lettre lisible) pour le modèle de langue ; lignes, pour les mots entiers
+    mots, lignes = {}, {}
+    for page, spans in pages:
+        cession.cede()
+        police_de = {}
+        for t, xref in spans:
+            m = [ou[xref, c[1]][1] if illisible(c[0]) else chr(c[0]) for c in t['chars']]
+            groupe = next(ou[xref, c[1]][0] for c in t['chars'] if illisible(c[0]))
+            for i, j in _mots_de(t, par_police[xref], illisible)[1]:
+                mots.setdefault(groupe, []).append(m[i:j])
+            police_de.update({(round(c[2][0], 1), round(c[2][1], 1)): ou[xref, c[1]] for c in t['chars']
+                              if illisible(c[0])})
+        ici = {n for n, _ in police_de.values()}
+        for n, ls in _lignes_de_lettres(page, garder, illisible, police_de, {n: tables[n] for n in ici}).items():
+            lignes.setdefault(n, []).extend(ls)
+    for n, ms in mots.items():
+        cession.cede()
+        tab = tables[n]
+        def tiret(x, tab=tab):
+            return x in '-–' if isinstance(x, str) else bool(tab.get(x)) and min(tab[x], key=tab[x].get) in '-–'
+        # (un mot dont une lettre est inconnue n'est pas jugé sur la liste de mots)
+        lies = [m for m in mots_lies(lignes[n], lambda x: x is not None and tiret(x))
+                if all(x is not None for s in m for x in s)]
+        _selon_la_langue(tab, ms, lg, lies=lies)
+    return par_police
+
+
+def dechiffre(page, garder, tous=False):
+    """Caractères illisibles de la page (code sans correspondance Unicode), dans les polices que garder(nom)
+    accepte -> {(x, y) de l'origine, arrondis : lettre reconnue}. Vide (et rapide) sans caractère illisible.
+    tous : chaque caractère tenu pour illisible (banc d'essai, essais/banc_lettres.py)."""
+    illisible = (lambda u: True) if tous else _illisible
+    spans = _spans(page, garder, illisible, {})
+    if not spans:
+        return {}
+    # les polices du document, jugées une seule fois (par choix de polices : une page peut en écarter d'autres)
+    doc = page.parent
+    faites = getattr(doc, '_lettres', None)
+    if faites is None:
+        faites = doc._lettres = {}
+    noms = {_nom(doc, fx[0], fx[3]) for n in range(len(doc)) for fx in doc.get_page_fonts(n)}
+    cle = (tous, frozenset(n for n in noms if garder(n)))
+    if cle not in faites:
+        faites[cle] = _tables(doc, garder, illisible)
+    tables = faites[cle]
     out = {}
-    for t, (cands, bornes) in zip(spans, decoupe):
+    for t, xref in spans:
+        cands, bornes = _mots_de(t, tables[xref], illisible)
         lu = [' '] * len(cands)
         for i, j in bornes:
             lu[i:j] = mot(cands[i:j])

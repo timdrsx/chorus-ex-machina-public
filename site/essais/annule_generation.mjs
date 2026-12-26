@@ -2,6 +2,7 @@
 //   node site/essais/annule_generation.mjs [--dossier site/dist] [--port 8672] [--url http://127.0.0.1:8643/] [--sortie <dossier>]
 // --url : l'appli locale déjà lancée, ou le site en ligne (…/chanter/), au lieu du site assemblé. Critères : un appui seul n'arrête rien, « Non, continuer »
 // continue, « Oui, arrêter » arrête (délai mesuré), rien ne repart en rouvrant la page, et une nouvelle génération finit.
+// Sur le site : écran gardé allumé pendant la génération, même en allant voir une autre étape, puis rendu.
 // Code de sortie : 0 tout juste, 1 un critère manqué, 3 erreur.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -12,8 +13,11 @@ import { demarre } from './serveur_site.mjs';
 const arg = (nom, defaut) => (process.argv.includes(nom) ? process.argv[process.argv.indexOf(nom) + 1] : defaut);
 const puppeteer = createRequire(path.resolve('navigateur/package.json'))('puppeteer-core');
 const SORTIE = arg('--sortie', 'livraisons/annule_generation');
-const PARTITION = arg('--partition', 'site/essais/essai.musicxml');
 fs.mkdirSync(SORTIE, { recursive: true });
+// la partition d'essai, chantée en quelques secondes, est répétée pour qu'on ait le temps de changer d'étape
+const PARTITION = path.join(SORTIE, 'essai_long.musicxml');
+fs.writeFileSync(PARTITION, fs.readFileSync(arg('--partition', 'site/essais/essai.musicxml'), 'utf8').replace(/(<part id=[^>]*>)([\s\S]*?)(<\/part>)/g,
+  (_, debut, mesures, bout) => { let n = 0; return debut + mesures.repeat(Number(arg('--fois', 5))).replace(/(<measure[^>]*number=")[^"]*/g, (_m, a) => a + ++n) + bout; }));
 const t0 = Date.now();
 const dit = (s) => console.log(`[${((Date.now() - t0) / 1000).toFixed(0).padStart(4)} s] ${s}`);
 const dort = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -34,6 +38,13 @@ setTimeout(() => { dit('ÉCHEC  délai de 14 min dépassé'); fin(3); }, 840_000
 async function ouvre(ancre = '#/') {
   const page = await navigateur.newPage();
   await page.setViewport({ width: 390, height: 760, isMobile: true, hasTouch: true });
+  await page.evaluateOnNewDocument(() => {  // écran : demandes et rendus comptés, sans dépendre de la machine d'essai
+    window.ecranVu = { demandes: 0, rendus: 0 };
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => {
+      window.ecranVu.demandes++;
+      return { released: false, async release() { this.released = true; window.ecranVu.rendus++; } };
+    } } });
+  });
   page.on('pageerror', (e) => critere('erreur de la page', false, e.message));
   await page.goto(url + ancre, { waitUntil: 'domcontentloaded' });
   if (url.includes('/chanter/')) {  // site : premier chargement
@@ -47,6 +58,10 @@ async function ouvre(ancre = '#/') {
   return page;
 }
 
+const allume = (page) => page.evaluate(() => window.ecranVu.demandes - window.ecranVu.rendus);
+const SITE = url.includes('/chanter/');  // l'appli locale calcule sur le serveur : l'écran n'y est pas gardé
+const ecran = async (page, nom, voulu) => { if (SITE) { const n = await allume(page); critere(nom, n === voulu, { n }); } };
+
 try {
   let page = await ouvre();
   await page.waitForSelector('#fichier', { timeout: 120_000 });
@@ -59,10 +74,18 @@ try {
   const travail = () => api('GET', `${id}/travail`);
   await page.evaluate((i) => { location.hash = `#/p/${i}/4`; }, id);
   await page.waitForSelector('#gen');
+  await ecran(page, 'écran libre avant la génération', 0);
   await page.tap('#gen');
   await page.waitForSelector('#gen-annule', { timeout: 60_000 });
   await dort(2500);
   await page.screenshot({ path: path.join(SORTIE, '1-bouton.png') });
+  await ecran(page, 'écran gardé pendant la génération', 1);
+  await page.evaluate((i) => { location.hash = `#/p/${i}/2`; }, id);
+  await dort(5000);
+  if ((await travail()).etat === 'en cours') await ecran(page, 'écran gardé depuis une autre étape', 1);
+  else critere('génération encore en cours après le détour', false);
+  await page.evaluate((i) => { location.hash = `#/p/${i}/4`; }, id);
+  await page.waitForSelector('#gen-annule', { timeout: 60_000 });
   await page.tap('#gen-annule');
   await dort(2500);  // la question reste malgré la progression redessinée chaque seconde
   await page.screenshot({ path: path.join(SORTIE, '2-question.png') });
@@ -77,7 +100,8 @@ try {
   await page.waitForSelector('#gen', { timeout: 180_000 });
   critere('arrêtée', (await travail()).etat === 'aucun', { s: (Date.now() - t) / 1000 });
   await page.screenshot({ path: path.join(SORTIE, '3-annulee.png') });
-  await dort(1000);
+  await dort(5000);
+  await ecran(page, 'écran rendu après l’annulation', 0);
   await page.close();
   page = await ouvre(`#/p/${id}/4`);
   await page.waitForSelector('#gen', { timeout: 120_000 }).catch(() => null);
@@ -87,6 +111,8 @@ try {
   await page.waitForFunction(() => /fichiers prêts|a échoué/.test(document.querySelector('#pistes')?.textContent ?? ''), { timeout: 600_000, polling: 1000 });
   const j = await travail();
   critere('relancée jusqu’au bout', j.etat === 'fini', j.message);
+  await dort(5000);
+  await ecran(page, 'écran rendu à la fin', 0);
   await api('DELETE', id);
 } catch (e) { console.error(e); code = 3; }
 dit(code ? 'ÉCHEC' : 'tout juste');

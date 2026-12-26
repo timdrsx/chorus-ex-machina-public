@@ -1,5 +1,6 @@
-// Attente pendant la lecture d'un scan sur le site : écran gardé allumé, et temps restant d'après la vitesse mesurée sur
-// cet appareil (un téléphone peut être bien plus lent que le portable qui a donné la valeur de départ).
+// Attente pendant un long calcul sur le site : écran gardé allumé (lecture, génération des pistes), et temps restant
+// de la lecture d'un scan d'après la vitesse mesurée sur cet appareil (un téléphone peut être bien plus lent
+// que le portable qui a donné la valeur de départ).
 'use strict';
 
 const CLE_VITESSE = 'chorus-secondes-par-page';
@@ -44,19 +45,23 @@ class SuiviScan {
   coupe(t) { if (this.cours) { this.cours.debut = t; this.cours.entiere = false; } }
 }
 
-// Garde l'écran allumé tant qu'on le demande. Le navigateur retire ce droit dès que la page est cachée : il est redemandé
-// à son retour. Sans effet si le navigateur ne le permet pas (ou l'économie d'énergie).
+// Garde l'écran allumé tant qu'une raison au moins le demande (lecture, génération d'une partition). Le navigateur retire
+// ce droit dès que la page est cachée : il est redemandé à son retour. Sans effet si le navigateur ne le permet pas (ou l'économie d'énergie).
+// Safari n'accorde la première demande qu'à la suite d'un geste : refusée, elle est refaite au prochain appui.
 class EcranAllume {
   constructor(nav = navigator, doc = document) {
-    this.nav = nav; this.doc = doc; this.voulu = false; this.verrou = null; this.attente = null;
+    this.nav = nav; this.doc = doc; this.raisons = new Set(); this.verrou = null; this.attente = null;
     doc.addEventListener('visibilitychange', () => this.accorde());
+    doc.addEventListener('click', () => this.accorde());
   }
-  garde(voulu) { this.voulu = voulu; return this.accorde(); }
+  get voulu() { return this.raisons.size > 0; }
+  get allume() { return !!this.verrou && !this.verrou.released; }
+  garde(voulu, raison = 'lecture') { this.raisons[voulu ? 'add' : 'delete'](raison); return this.accorde(); }
   accorde() { return this.attente ??= this._accorde().finally(() => { this.attente = null; }); }
   async _accorde() {
     if (!this.voulu) { const v = this.verrou; this.verrou = null; await v?.release().catch(() => {}); return; }
-    if ((this.verrou && !this.verrou.released) || !this.nav.wakeLock || this.doc.visibilityState !== 'visible') return;
+    if (this.allume || !this.nav.wakeLock || this.doc.visibilityState !== 'visible') return;
     try { this.verrou = await this.nav.wakeLock.request('screen'); } catch { this.verrou = null; return; }
-    if (!this.voulu) await this._accorde();  // la lecture a fini pendant la demande
+    if (!this.voulu) await this._accorde();  // le calcul a fini pendant la demande
   }
 }

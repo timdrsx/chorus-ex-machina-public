@@ -284,12 +284,34 @@ const duree = s => s < 90 ? `${Math.max(10, Math.round(s / 10) * 10)} s` : `${Ma
 async function textesScans() { return (await SITE?.textes)?.scans || null; }
 let TS = null;  // les mêmes, une fois chargés (vues qui ne les attendent pas)
 textesScans().then(t => { TS = t; }).catch(() => {});
-// attente.js : vitesse de lecture mesurée sur cet appareil, écran gardé allumé pendant la lecture
+// attente.js : vitesse de lecture mesurée sur cet appareil, écran gardé allumé pendant la lecture et la génération
 let stockVitesse = null;
 try { stockVitesse = localStorage; } catch { /* stockage refusé */ }
 const suiviScan = SITE && new SuiviScan(SITE.secondesParPage || 45, stockVitesse);
 const ecran = SITE && new EcranAllume();
 if (SITE) document.addEventListener('visibilitychange', () => suiviScan.coupe(performance.now() / 1000));
+
+// Écran gardé allumé jusqu'à la fin de la génération, même si on va voir une autre étape ou l'accueil pendant ce temps.
+const generationsVeillees = new Set();
+async function veilleGeneration(id) {
+  if (!ecran || generationsVeillees.has(id)) return;
+  generationsVeillees.add(id);
+  ecran.garde(true, `génération ${id}`);
+  for (let enCours = true; enCours;) {
+    await new Promise(ok => setTimeout(ok, 3000));
+    try { enCours = (await api.get(`/api/projets/${id}/travail`)).etat === 'en cours'; } catch (e) { enCours = e.status !== 404; }
+  }
+  generationsVeillees.delete(id);
+  ecran.garde(false, `génération ${id}`);
+}
+
+// L'écran est demandé dès l'appui, avant toute attente : Safari le refuse sans geste récent.
+async function lanceGeneration(id, avant = null) {
+  ecran?.garde(true, 'lancement');
+  try { await avant?.(); await api.envoie('POST', `/api/projets/${id}/generer`, {}); veilleGeneration(id); }
+  catch (e) { toast(e.message, true); }
+  ecran?.garde(false, 'lancement');
+}
 
 // Vrai si le fichier doit être lu : ce n'est pas un scan, ou la personne a choisi de le lire quand même.
 async function alerteScan(f) {
@@ -2827,8 +2849,7 @@ function vueReglages() {
     sauveReglages({ sorties: r.sorties = s });
   });
   $('#lancer').onclick = async () => {
-    await sauveReglages(r, true);
-    try { await api.envoie('POST', `/api/projets/${etat.id}/generer`, {}); } catch (e) { toast(e.message, true); }
+    await lanceGeneration(etat.id, () => sauveReglages(r, true));
     va(4);
   };
 }
@@ -2907,12 +2928,13 @@ async function vuePistes() {
       el.innerHTML = `<div class="carte"><p>Aucune piste générée pour l'instant.</p>
         <div class="actions"><button data-va="3">← Réglages</button><button class="principal" id="gen">Générer les pistes</button></div></div>`;
       $('#gen').onclick = async () => {
-        try { await api.envoie('POST', `/api/projets/${P.id}/generer`, {}); } catch (e) { toast(e.message, true); }
+        await lanceGeneration(P.id);
         suivre();
       };
       return;
     }
     if (j.etat === 'en cours') {
+      veilleGeneration(P.id);  // génération retrouvée en rouvrant la page
       const lignes = Object.entries(j.lignes || {});
       const fait = lignes.length ? lignes.reduce((s, [, v]) => s + v, 0) / lignes.length : 0;
       const ecoule = Math.round(Date.now() / 1000 - j.debut);
@@ -2928,6 +2950,7 @@ async function vuePistes() {
         <div class="barre-prog" style="margin:.5rem 0 1rem"><div style="width:${(fait * 100).toFixed(1)}%"></div></div>
         <p class="doux petit">${Math.floor(ecoule / 60)} min ${ecoule % 60} s écoulées${reste != null ? ` · environ ${Math.ceil(reste / 60)} min restantes` : resteEst != null ? ` · environ ${Math.ceil(resteEst / 60)} min restantes (estimation)` : ''}.
         Le calcul se fait sur ton appareil ; les lignes déjà chantées avec les mêmes réglages sont reprises telles quelles.</p>
+        ${ecran ? `<p class="petit" id="gen-ecran">${ecran.allume ? 'L’écran reste allumé pendant le calcul.' : 'Ne laisse pas l’écran s’éteindre : le calcul se mettrait en pause.'} Garde cette page ouverte : si tu quittes le navigateur, le calcul peut s’arrêter.</p>` : ''}
         ${window.CHORUS_SITE?.lenteur?.() ? `<p class="alerte petit">${esc(window.CHORUS_SITE.lenteur())}</p>` : ''}
         ${lignes.map(([n, v]) => `<div class="prog-ligne"><span>${esc(n)}</span><div class="barre-prog"><div style="width:${v * 100}%"></div></div><span class="petit doux">${Math.round(v * 100)} %</span></div>`).join('')}`;
       sondage = setTimeout(suivre, 1000);
@@ -2962,7 +2985,7 @@ async function vuePistes() {
       repetition.ouvre();
     }
     if ($('#rep-prepare')) $('#rep-prepare').onclick = async () => {
-      try { await api.envoie('POST', `/api/projets/${P.id}/generer`, {}); } catch (e) { toast(e.message, true); }
+      await lanceGeneration(P.id);
       suivre();
     };
     $('#purge').onclick = async () => {

@@ -15,8 +15,8 @@ OUTILS = """
 const stock = { v: {}, getItem(k) { return this.v[k] ?? null; }, setItem(k, x) { this.v[k] = x; } };
 const page = (k, quoi = 'du scan') => `Lecture ${quoi} : page ${k} sur 4`;
 function faux(permis = true) {
-  const f = { demandes: 0, rendus: 0, ecoute: null };
-  f.doc = { visibilityState: 'visible', addEventListener: (_, g) => { f.ecoute = g; } };
+  const f = { demandes: 0, rendus: 0, ecoutes: {} };
+  f.doc = { visibilityState: 'visible', addEventListener: (quoi, g) => { f.ecoutes[quoi] = g; } };
   f.nav = { wakeLock: { request: async () => { f.demandes++; if (!permis) throw new Error('refusé');
     return f.verrou = { released: false, async release() { this.released = true; f.rendus++; } }; } } };
   return f;
@@ -63,7 +63,7 @@ def test_ecran_redemande_au_retour_puis_rendu():
     r = _js("""const f = faux(), e = new EcranAllume(f.nav, f.doc);
       await e.garde(true); await e.garde(true);
       const une = f.demandes;
-      f.verrou.released = true; f.doc.visibilityState = 'hidden'; await f.ecoute();
+      f.verrou.released = true; f.doc.visibilityState = 'hidden'; await f.ecoutes.visibilitychange();
       const cachee = f.demandes;
       f.doc.visibilityState = 'visible'; await e.accorde();
       const retour = f.demandes;
@@ -81,3 +81,20 @@ def test_ecran_lecture_finie_pendant_la_demande():
 def test_ecran_refuse_ou_absent_sans_erreur():
     assert _js("""const f = faux(false); await new EcranAllume(f.nav, f.doc).garde(true);
       await new EcranAllume({}, f.doc).garde(true); return 'ok';""") == 'ok'
+
+
+def test_ecran_garde_tant_qu_une_raison_reste():
+    assert _js("""const f = faux(), e = new EcranAllume(f.nav, f.doc);
+      await e.garde(true, 'génération a'); await e.garde(true, 'génération b');
+      await e.garde(false); await e.garde(false, 'génération a');   // la vue rend la lecture, une génération continue
+      const pendant = e.allume;
+      await e.garde(false, 'génération b');
+      return [f.demandes, pendant, e.allume, f.rendus];""") == [1, True, False, 1]
+
+
+def test_ecran_refuse_sans_geste_redemande_a_l_appui():
+    assert _js("""const f = faux(false), e = new EcranAllume(f.nav, f.doc), ok = faux();
+      await e.garde(true);
+      const avant = e.allume;
+      f.nav.wakeLock = ok.nav.wakeLock; await f.ecoutes.click();
+      return [avant, e.allume];""") == [False, True]

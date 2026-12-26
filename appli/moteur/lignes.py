@@ -251,10 +251,14 @@ def _sans_comblement(notes, couplet, entour=None):
     return out
 
 
-def _rattrape(line, emprunt, avec, couplet):
-    """Paroles reprises d'une autre portée de même rythme (_meme_rythme) : ses syllabes tombées pendant une note tenue
-    de cette voix. Elles vont à l'attaque suivante si elle n'a pas de syllabe (« Lord is » sur une blanche pointée et
-    une noire) ; sinon, la fin d'un mot est chantée en répétant la note tenue. avec : mesures aux paroles propres, où
+def _rattrape(line, emprunt, avec, couplet, meme=True):
+    """Paroles reprises d'une autre portée : ses syllabes tombées pendant une note de cette voix. Une note sans syllabe
+    prend celle qui tombe pendant elle (« nos cam-pagnes » : noire pointée, croche, blanche au-dessus de noire, noire,
+    blanche), ou la laisse à l'attaque suivante, sans syllabe elle aussi, si elle en est plus proche ; une
+    note qui entre après un silence prend celle que l'autre portée a commencée pendant ce silence. Sur une note qui a
+    déjà la sienne, la syllabe va à l'attaque suivante si elle est libre (« Lord is » sur une blanche pointée et une
+    noire) ; sinon, si les deux portées ont le même rythme (meme : _meme_rythme), la fin d'un mot est chantée en répétant
+    la note tenue. avec : mesures aux paroles propres, où
     seules les notes d'après la dernière syllabe, juste avant une mesure reprise, sont complétées. Une voix qui entre
     après un silence sur une fin de mot (« -ture », le mot de l'autre voix de la portée) quand l'autre portée commence un
     mot suit cette portée jusqu'à son prochain silence."""
@@ -290,15 +294,27 @@ def _rattrape(line, emprunt, avec, couplet):
         i0 = bisect.bisect_right(instants, e['t'])  # syllabes tombées pendant la note, bornes exclues
         perdues = [(t, syl[t][0]) for t in instants[i0:bisect.bisect_left(instants, e['t'] + e['dur'], i0)]
                    if reprise(t, syl[t][1], syl[t][0])]
-        if not perdues or not out[-1].get('texte') and not out[-1].get('slur'):
+        if not perdues:
+            # entrée après un silence, au milieu d'une syllabe de l'autre portée : c'est elle que la voix chante
+            muet = out[-2] if len(out) > 1 and out[-2]['pitch'] is None else None
+            k = bisect.bisect_left(instants, e['t']) - 1
+            if muet and k >= 0 and not out[-1].get('texte') and e['t'] not in syl and instants[k] >= muet['t'] \
+                    and reprise(instants[k], syl[instants[k]][1], syl[instants[k]][0]):
+                ly = syl[instants[k]][0]
+                out[-1] = dict(out[-1], texte=ly['texte'], syl=ly['syl'])
             continue
         suiv = line[i + 1] if i + 1 < len(line) else None
-        if len(perdues) == 1 and suiv and suiv['pitch'] is not None and not suiv.get('texte') \
-                and suiv['t'] not in syl and not suiv.get('fredonne'):
+        libre = suiv and suiv['pitch'] is not None and not suiv.get('texte') and suiv['t'] not in syl \
+            and not suiv.get('fredonne') and not suiv.get('propres')
+        if not out[-1].get('texte') and not (libre and len(perdues) == 1
+                                             and suiv['t'] - perdues[0][0] < perdues[0][0] - e['t']):
+            ly = perdues.pop(0)[1]
+            out[-1] = dict({k: v for k, v in out[-1].items() if k != 'slur'}, texte=ly['texte'], syl=ly['syl'])
+        if len(perdues) == 1 and libre:
             ly = perdues[0][1]
             line[i + 1] = dict({k: v for k, v in suiv.items() if k != 'slur'}, texte=ly['texte'], syl=ly['syl'])
             continue
-        for t, ly in perdues:
+        for t, ly in perdues if meme else ():
             if ly['syl'] in ('middle', 'end') and e['mesure'] not in avec:
                 fin = out[-1]['t'] + out[-1]['dur']
                 out[-1] = dict(out[-1], dur=t - out[-1]['t'])
@@ -339,8 +355,9 @@ def construit(portee, divisions, couplet='auto', emprunt=None):
                           for j in range(d)]
         for j, x in enumerate(choix):
             _ajoute(lignes[j], a, b, x, debut, couplet, externes)
-    if emprunt and _meme_rythme({'notes': ecrites}, {'notes': emprunt}):
-        lignes = [_rattrape(x, emprunt, avec, couplet) for x in lignes]
+    if emprunt:
+        meme = bool(_meme_rythme({'notes': ecrites}, {'notes': emprunt}))
+        lignes = [_rattrape(x, emprunt, avec, couplet, meme) for x in lignes]
     return lignes
 
 

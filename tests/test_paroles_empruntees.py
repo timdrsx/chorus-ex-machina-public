@@ -59,6 +59,43 @@ def test_syllabes_tombees_pendant_une_note_tenue():
     assert evts[4:9] == [(F(4), 50, 'Lord'), (F(7), 52, 'is'), (F(8), 50, 'hea'), (F(9), 50, 'ven'), (F(10), 48, 'and')]
 
 
+def test_debut_de_mot_tombe_entre_deux_notes():
+    # « nos cam-pagnes » sur noire pointée, croche, blanche ; l'autre voix, sans paroles
+    # écrites, chante noire, noire, blanche : « cam » va sur sa deuxième noire
+    haut = [note(t, 72, c1='la') for t in range(4)] + [note(4, 72, F(3, 2), c1='nos'), note(F(11, 2), 71, F(1, 2), c1='cam-'),
+            note(6, 72, 2, c1='-pagnes')] + [note(t, 72, c1='lo') for t in range(8, 12)]
+    bas = [note(t, 50) for t in range(4)] + [note(4, 50), note(5, 48), note(6, 47, 2)] + [note(t, 50) for t in range(8, 12)]
+    _, evts = chante(partition(haut, bas, 3))
+    assert evts[4:7] == [(F(4), 50, 'nos'), (F(5), 48, 'cam'), (F(6), 47, 'pagnes')]
+
+
+def test_syllabe_tombee_au_rythme_different_ailleurs():
+    # le reste de la partition est en rondes sous des noires (pas le même rythme) : la syllabe n'est pas perdue pour autant
+    haut = [note(t, 72, c1=f'h{t}') for t in range(16)] + [note(16, 72, F(3, 2), c1='nos'),
+            note(F(35, 2), 71, F(1, 2), c1='mon-'), note(18, 72, 2, c1='-tagnes')]
+    bas = [note(4 * k, 50 + k, 4) for k in range(4)] + [note(16, 50), note(17, 48), note(18, 47, 2)]
+    _, evts = chante(partition(haut, bas, 5))
+    assert [e[2] for e in evts] == ['h0', 'h4', 'h8', 'h12', 'nos', 'mon', 'tagnes']
+
+
+def test_syllabe_tombee_juste_avant_une_attaque_libre():
+    # « -ri- » une double croche avant l'attaque suivante, sans syllabe elle aussi : c'est elle qui la chante
+    haut = [note(0, 72, F(7, 4), c1='Glo-'), note(F(7, 4), 71, F(5, 4), c1='-ri-'), note(3, 72, c1='-a')] + [
+        note(t, 72, c1='lo') for t in range(4, 8)]
+    bas = [note(0, 50), note(1, 48), note(2, 47), note(3, 45)] + [note(t, 50) for t in range(4, 8)]
+    _, evts = chante(partition(haut, bas, 2))
+    assert [e[2] for e in evts[:4]] == ['Glo', None, 'ri', 'a']
+
+
+def test_entree_apres_un_silence_au_milieu_d_une_syllabe():
+    # « Re-garde » : les femmes commencent sur le temps, les hommes un temps plus tard, sur leur propre « Re- »
+    haut = [note(t, 72, c1='la') for t in range(4)] + [note(4, 72, 2, c1='Re-'), note(6, 71, c1='-gar-'),
+                                                       note(7, 72, c1='-de')]
+    bas = [note(t, 50) for t in range(4)] + [note(5, 50), note(6, 48), note(7, 47)]
+    _, evts = chante(partition(haut, bas, 2))
+    assert [e[2] for e in evts[4:]] == ['Re', 'gar', 'de']
+
+
 def test_melisme_d_un_couplet_non_comble_par_le_premier():
     # couplet 2 : « re-peat » avec un mélisme là où le couplet 1 a une syllabe ; le refrain (couplet 1 seul) reste
     haut = [note(0, 72, c1='hea-', c2='peat'), note(1, 71, c1='-ven'), note(2, 72, 2, c1='and', c2='the'),

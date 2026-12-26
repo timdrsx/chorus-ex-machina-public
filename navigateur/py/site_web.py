@@ -86,8 +86,8 @@ def prepare(ident):
     _attend(_js().assure(ident))
 
 
-def taille(ident):
-    return int(_attend(_js().taille(ident)))
+def taille(ident, *sous):
+    return int(_attend(_js().taille(ident, *sous)))
 
 
 def avant_generation(P):

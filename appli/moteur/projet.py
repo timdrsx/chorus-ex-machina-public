@@ -18,7 +18,7 @@ from pathlib import Path
 import numpy as np
 
 from . import (agogique, cession, chant, couplets as mcouplets, edition, langue as mlangue, lecture, lignes as mlignes,
-               metronome, mixage, paroles, parties as mparties, synthese_externe)
+               metronome, mixage, paroles, parties as mparties, separation, synthese_externe)
 
 RACINE = Path(__file__).resolve().parent.parent / 'projets'
 RACINE.mkdir(exist_ok=True)
@@ -136,11 +136,58 @@ class Projet:
                 base = pickle.loads((RACINE / self.etat['parent'] / 'partition_base.pkl').read_bytes())
                 part = mparties.decoupe(base, p['de'], p['a'], titre=self.etat['titre'])
         else:
-            # un scan corrigé dans l'éditeur reste une lecture d'image (mesures recalées sur le chiffrage)
+            # un scan corrigé dans l'éditeur reste une lecture d'image (mesures recalées sur le chiffrage), une partie de
+            # messe scannée aussi : sans cela, ses mesures trop longues décalaient la suite après la première correction
+            scan = lecture.est_scan(self.etat.get('source') or '')
             part = lecture.lire(src or self.source, self.dir, reprises=self.etat.get('reprises_auto', True),
                                 enchainer=1, progres=self._progres_lecture,
-                                source=self.etat.get('source') if src and self.etat.get('omr') else None)
+                                source=self.etat.get('source') if src and (self.etat.get('omr') or scan) else None)
         return part, self._forme(part)
+
+    def _separe(self, part, corrige=None):
+        """(partition, structure) avec une portée par pupitre. Un PDF lu exactement est séparé en mémoire ; pour un scan, un
+        MuseScore ou un MusicXML, le fichier que l'éditeur corrige l'est aussi (separe.musicxml), sinon rien ne l'est. Des
+        corrections faites dans l'éditeur gardent leurs portées."""
+        fait = Path(corrige or self.etat.get('lu_depuis') or '').name
+        separe = self.dir / 'separe.musicxml'
+        if fait == 'edition.musicxml' or not corrige and self.etat.get('a_relire') \
+                and (self.dir / 'edition.musicxml').exists():
+            return part, mlignes.structure_auto(part)
+        separe.unlink(missing_ok=True)
+        plan, auto = mlignes.plan_separation(part)
+        if plan is None:
+            return part, auto
+        if part.get('omr'):
+            self.etat['omr'] = part['omr']
+        src = self._musicxml_lu(corrige)
+        if src is not None:
+            try:
+                if not separation.separe_musicxml(src, separe, part, plan):
+                    return part, auto
+            except Exception:  # noqa: BLE001 - la partition reste lisible avec ses portées d'origine
+                traceback.print_exc()
+                separe.unlink(missing_ok=True)
+                return part, auto
+        return mlignes.separe(part, plan)
+
+    def _musicxml_lu(self, corrige=None):
+        """MusicXML d'où vient la partition lue, avant toute correction : la version corrigée envoyée d'abord. None : PDF lu
+        exactement."""
+        envoye = corrige or self.etat.get('lu_depuis') and self.dir / self.etat['lu_depuis']
+        entier = self._musicxml_parent() if self.etat.get('parent') else None
+        if envoye and Path(envoye).suffix.lower() in ('.musicxml', '.xml', '.mxl') and Path(envoye).exists():
+            return Path(envoye)
+        if entier is not None:  # une partie : ses mesures, extraites du MusicXML de la partition entière
+            src = self.dir / 'lu.musicxml'
+            mparties.extrait_musicxml(entier, src, self.etat['partie']['de'], self.etat['partie']['a'])
+            return src
+        if self.etat.get('omr'):
+            return self.dir / self.etat['omr']
+        if (self.dir / 'export_musescore.musicxml').exists():
+            return self.dir / 'export_musescore.musicxml'
+        if self.etat['ext'] in ('.musicxml', '.xml', '.mxl') and not self.etat.get('parent'):
+            return self.source
+        return None
 
     def _forme(self, part):
         """La partition à chanter : couplets enchaînés ou passage à couplets repris, selon le choix fait."""
@@ -194,6 +241,15 @@ class Projet:
             ancien = self.etat.get('structure'), self.etat.get('reglages')
             base, part = self._lit(corrige)
             cession.cede()  # site : la page reçoit ses réponses pendant la lecture (moteur.cession)
+            avant = part
+            part, auto = self._separe(part, corrige)
+            nouvelle_forme = part is not avant and not self.etat.get('separee')
+            if part is not avant:
+                self.etat['separee'] = True
+            if nouvelle_forme and not corrige:
+                # projet lu avant la séparation : copie jamais corrigée de l'ancienne lecture, aux anciennes portées
+                (self.dir / 'edition.musicxml').unlink(missing_ok=True)
+                shutil.rmtree(self.dir / 'historique', ignore_errors=True)
             (self.dir / 'partition.pkl').write_bytes(pickle.dumps(part))
             self._part = part
             if any(m.get('boite') for m in part['mesures']):
@@ -202,12 +258,12 @@ class Projet:
                 self.etat['lu_depuis'] = Path(corrige).name
             if not ancien[0] and part['titre'] and part['titre'] not in ('export_musescore', 'source', 'controle',
                                                                           'omr', 'corrige', 'fusion', 'lu',
-                                                                          'edition', 'homr_seul', 'assemble'):
+                                                                          'edition', 'homr_seul', 'assemble',
+                                                                          'separe'):
                 self.etat['titre'] = part['titre']
             self.etat['source'] = part['source'] if not corrige else self.etat.get('source', part['source'])
-            auto = mlignes.structure_auto(part)
             cession.cede()
-            if ancien[0] and len(ancien[0]) == len(auto):
+            if ancien[0] and len(ancien[0]) == len(auto) and not nouvelle_forme:
                 # relecture après correction : on garde les choix de l'utilisateur
                 self.etat['structure'] = ancien[0]
                 self.etat['reglages'] = ancien[1]
@@ -356,7 +412,7 @@ class Projet:
                     # autres bornes : les corrections et réglages faits dans l'ancienne partie ne valent plus
                     for k2 in ('lu_depuis', 'structure', 'reglages', 'a_relire'):
                         E.etat.pop(k2, None)
-                    for f in ('edition.musicxml', 'partition.pkl'):
+                    for f in ('edition.musicxml', 'edition_origine.musicxml', 'separe.musicxml', 'partition.pkl'):
                         (d / f).unlink(missing_ok=True)
                     shutil.rmtree(d / 'historique', ignore_errors=True)
                 E.etat['titre'] = titre
@@ -383,23 +439,17 @@ class Projet:
         (MusicXML) passe avant la lecture : c'est elle que l'appli chante, c'est donc elle qu'on corrige."""
         E = edition.Edition(self.dir)
         if not E.existe:
-            envoye = self.etat.get('lu_depuis') and self.dir / self.etat['lu_depuis']
-            entier = self._musicxml_parent() if self.etat.get('parent') else None
-            if envoye and envoye.suffix.lower() in ('.musicxml', '.xml', '.mxl') and envoye.exists():
-                src = envoye
-            elif entier is not None:  # une partie : ses mesures, extraites du MusicXML de la partition entière
-                src = self.dir / 'lu.musicxml'
-                mparties.extrait_musicxml(entier, src, self.etat['partie']['de'], self.etat['partie']['a'])
-            elif self.etat.get('omr'):
-                src = self.dir / self.etat['omr']
-            elif (self.dir / 'export_musescore.musicxml').exists():
-                src = self.dir / 'export_musescore.musicxml'
-            elif self.etat['ext'] in ('.musicxml', '.xml', '.mxl') and not self.etat.get('parent'):
-                src = self.source
-            else:
+            src, separe = self._musicxml_lu(), self.dir / 'separe.musicxml'
+            if src is None:
                 src = self.dir / 'lu.musicxml'
                 mlignes.musicxml_portees(self.partition, src)
-            E.cree(src)
+                E.cree(src)
+            elif self.etat.get('separee') and separe.exists():
+                E.cree(separe, origine=src)
+            else:
+                # partie tirée d'une partition entière corrigée, déjà séparée : le fichier d'origine est celui du parent
+                parent = self.etat.get('parent') and RACINE / self.etat['parent'] / 'edition_origine.musicxml'
+                E.cree(src, origine=parent if parent and parent.exists() else None, entier=True)
         self._contexte_doute(E)
         return E.charge()
 

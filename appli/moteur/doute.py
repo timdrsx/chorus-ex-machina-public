@@ -239,6 +239,7 @@ class Contexte:
         # scan lu par homr seul : place des notes et des portées sur chaque page (homr/pageNNN.positions.json)
         self.positions = positions or {}
         self.seul = seul  # lu par homr seul (sans Audiveris) : poids POIDS_HOMR
+        self.origine = None  # fichier d'avant la séparation des portées, si la partition corrigée est séparée
         self.vues = _ensemble(racine.get('vues'))
         self.justes = _ensemble(racine.get('justes'))
         self._rangs = rangs_corriges(racine)
@@ -804,6 +805,47 @@ RAISONS = {
 }
 
 
+_ORIGINE = {}  # signaux de la partition d'avant la séparation (elle ne change pas pendant qu'on corrige)
+PROPRES = ('duree', 'chiffrage', 'page_duree')  # signaux qui suivent les corrections : toujours sur les portées corrigées
+
+
+def _signaux_origine(ctx):
+    """{(portée lue, rang): signaux} de la partition telle que lue, avant qu'elle ait une portée par pupitre."""
+    cle = (str(ctx.origine), ctx.origine.stat().st_mtime_ns)
+    if cle not in _ORIGINE:
+        racine = ET.parse(ctx.origine).getroot()
+        dec = 0 if racine.get('entier') == '1' else ctx.decalage
+        avant = Contexte(racine, ctx.lecteurs, ctx.journal, dec, grille=ctx.grille, seul=ctx.seul)
+        _ORIGINE.clear()
+        _ORIGINE[cle] = {(u['portee'], u['mesure']): u['signaux'] for u in signaux(lit(racine), avant)}
+    return _ORIGINE[cle]
+
+
+def signaux_separes(racine, lu, ctx):
+    """signaux() d'une partition séparée en une portée par pupitre (separation.py). Les lecteurs du scan ont lu les portées
+    d'avant, et les poids sont appris sur elles : chaque mesure prend les signaux de la portée dont elle vient (attribut
+    « origine ») ; seul le compte des temps se fait sur les portées corrigées."""
+    if ctx.origine is None:
+        # partition séparée dont le fichier d'origine manque : ses portées ne sont pas celles des lecteurs
+        return signaux(lu, Contexte(racine, seul=ctx.seul) if racine.get('separee') == '1' else ctx)
+    avant = _signaux_origine(ctx)
+    parts = [p.findall('measure') for p in racine.findall('part')]
+    rangs = racine.get('rangs') == '1'
+    out = []
+    for u in signaux(lu, Contexte(racine, seul=ctx.seul)):
+        m = parts[u['part']][u['mesure']]
+        origines = (m.get('origine') or '').split()
+        try:
+            cle = int(origines[u['staff'] - 1]), int(m.get('lu')) if rangs else u['mesure']
+        except (IndexError, TypeError, ValueError):
+            cle = None  # mesure ajoutée dans l'éditeur
+        if cle is not None:
+            sig = {k: v for k, v in avant.get(cle, {}).items() if k not in PROPRES}
+            u = dict(u, signaux=dict(sig, **{k: v for k, v in u['signaux'].items() if k in PROPRES}))
+        out.append(u)
+    return out
+
+
 def doutes(racine, ctx=None, poids=None, seuil=None):
     """Mesures douteuses de la partition corrigée, dans l'ordre de la partition : [{'mesure' (id « m<partie>-<rang> »),
     'rang', 'num', 'part', 'staff', 'portee', 'indice', 'raisons', 'voix'}], indice ≥ seuil, sans les mesures marquées
@@ -813,7 +855,7 @@ def doutes(racine, ctx=None, poids=None, seuil=None):
     lu = lit(racine)
     poids = poids or poids_de(ctx)
     out = []
-    for u in signaux(lu, ctx):
+    for u in signaux_separes(racine, lu, ctx):
         cle = (u['part'], u['mesure'])
         if cle in ctx.justes:
             continue

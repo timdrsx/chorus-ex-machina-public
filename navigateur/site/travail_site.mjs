@@ -45,7 +45,7 @@ self.chorusSite = {
     taches.add(p);
   },
   assure: (ident) => stockage.assure(ident),
-  taille: (ident) => stockage.taille(ident),
+  taille: (ident, ...sous) => stockage.taille(ident, ...sous),
   chargeStems: (ident) => stockage.chargeStems(ident),
   stemsFinis: (ident) => { stockage.stemsFinis(ident).catch(signale('stemsFinis')); },
   synchronise: () => stockage.synchronise(),

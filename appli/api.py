@@ -9,7 +9,8 @@ Ce qui diffère entre les deux mondes passe par quelques crochets, que le Worker
   - TACHE(f) : lance un calcul long (lecture, chant) en arrière-plan ; un fil ici, une tâche coopérative de Pyodide
     dans le Worker ;
   - DORT(s) : attente qui laisse tourner les autres tâches (time.sleep ici) ;
-  - TAILLE(ident) : place prise par un projet (dossier sur le disque ici, OPFS dans le navigateur) ;
+  - TAILLE(ident, *sous) : place prise par un projet, ou par ces seuls sous-dossiers (dossier sur le disque ici, OPFS
+    dans le navigateur) ;
   - PREPARE(ident) : rend le projet (et sa famille : partition entière, parties) lisible sur le disque de Python
     (dans le navigateur, recopie depuis l'OPFS) ;
   - AVANT_GENERATION(P) : prépare ce que la génération relit (les lignes déjà chantées, gardées hors mémoire dans le
@@ -63,9 +64,10 @@ DORT = time.sleep
 REPRISE = False
 
 
-def _taille_dossier(ident):
+def _taille_dossier(ident, *sous):
     d = projet.RACINE / ident
-    return sum(f.stat().st_size for f in d.rglob('*') if f.is_file()) if d.exists() else 0
+    return sum(f.stat().st_size for x in ([d / s for s in sous] or [d]) if x.exists()
+               for f in x.rglob('*') if f.is_file())
 
 
 TAILLE = _taille_dossier
@@ -793,9 +795,13 @@ def _famille(P):
                              if re.fullmatch(re.escape(racine) + r'-p\d+', d.name))
 
 
+_PISTES = ('pistes', 'stems')  # ce qui se recalcule en générant à nouveau
+
+
 def place():
-    """Place prise par les partitions : en tout, et par partition entière (ses parties comprises)."""
-    par = {}
+    """Place prise par les partitions : en tout, et par partition entière (ses parties comprises) ; `pistes` : la part
+    des pistes et des lignes chantées, que purge_pistes efface."""
+    par, pistes = {}, {}
     for d in projet.RACINE.iterdir():
         if not d.is_dir():
             continue
@@ -804,7 +810,8 @@ def place():
         except (KeyError, ValueError, OSError):
             racine = d.name
         par[racine] = par.get(racine, 0) + TAILLE(d.name)
-    return {'total': sum(par.values()), 'projets': par}
+        pistes[racine] = pistes.get(racine, 0) + TAILLE(d.name, *_PISTES)
+    return {'total': sum(par.values()), 'projets': par, 'pistes': pistes}
 
 
 def purge_pistes(ident):
@@ -815,7 +822,7 @@ def purge_pistes(ident):
     avant = sum(TAILLE(x) for x in _famille(P))
     for x in _famille(P):
         Q = Projet(x)
-        for sous in ('pistes', 'stems'):
+        for sous in _PISTES:
             shutil.rmtree(Q.dir / sous, ignore_errors=True)
         if Q.etat.pop('derniere_generation', None) is not None:
             Q.sauve()
@@ -831,7 +838,7 @@ def purge_pistes(ident):
 
 FORMAT_PROJET = 'chorus-projet'
 VERSION_PROJET = 1
-_GARDES = re.compile(r'(etat\.json|source\.[\w]+|corrige\.[\w]+|edition\.musicxml|export_musescore\.musicxml|'
+_GARDES = re.compile(r'(etat\.json|source\.[\w]+|corrige\.[\w]+|edition(_origine)?\.musicxml|export_musescore\.musicxml|'
                      r'historique/\d+\.musicxml|omr/.+\.(musicxml|mxl|xml|json|txt))$')
 _RETIRES_ETAT = ('progres', 'erreur', 'derniere_generation', 'lecture_demandee', 'generation_demandee')
 OUVERT_MAX = 200 * 2**20  # contenu d'un fichier projet une fois décompressé

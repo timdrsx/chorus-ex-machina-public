@@ -67,6 +67,8 @@ const FORMATS_CORRIGE = SITE?.formatsCorrige || '.musicxml,.xml,.mxl,.mscz';
 // téléphone : l'éditeur ne s'ouvre pas de lui-même en plein écran, les réglages secondaires sont repliés
 const petitEcran = () => matchMedia('(max-width: 720px)').matches;
 const mo = n => `${(n / 1e6).toLocaleString('fr', { maximumFractionDigits: n < 1e7 ? 1 : 0 })} Mo`;
+// la même en Ko ou en Go quand il le faut (une partition sans pistes pèse souvent moins d'un Mo)
+const octets = n => !n ? '0 Ko' : n < 1e6 ? `${Math.max(1, Math.round(n / 1e3))} Ko` : n < 1e9 ? mo(n) : `${(n / 1e9).toLocaleString('fr', { maximumFractionDigits: 1 })} Go`;
 
 // --- navigation ---------------------------------------------------------------------
 
@@ -129,7 +131,7 @@ async function route() {
   if (vueMontree !== location.hash) { vueMontree = location.hash; scrollTo(0, 0); }
   // identifiant de projet : lettres accentuées comprises (« …-Église »), parfois encodées par le navigateur
   const m = location.hash.match(/^#\/p\/([^/]+)\/(\d)/);
-  if (!m) { ecran?.garde(false); etat.id = null; etat.etape = 1; majNav(); return sitePret ? vueAccueil() : vuePreparation(); }
+  if (!m) { ecran?.garde(false); etat.id = null; etat.etape = 1; majNav(); return !sitePret ? vuePreparation() : location.hash === '#/place' ? vuePlace() : vueAccueil(); }
   try { etat.id = decodeURIComponent(m[1]); } catch { etat.id = m[1]; }
   etat.etape = +m[2];
   majNav();
@@ -175,7 +177,7 @@ async function vueAccueil() {
   $('#ouvrir').onchange = e => e.target.files[0] && envoie(e.target.files[0], '/api/projets/ouvrir');
   // la page a pu changer pendant l'attente (alerte d'un scan déposé tout de suite) : on n'écrit que dans ses éléments
   const place = $('#place'), boite = $('#liste');
-  api.get('/api/place').then(r => { if (r.total && place.isConnected) place.textContent = `Partitions gardées : ${mo(r.total)}`; }).catch(() => {});
+  api.get('/api/place').then(r => { if (r.total && place.isConnected) place.innerHTML = `Partitions gardées : ${octets(r.total)} · <a href="#/place">Gérer la place</a>`; }).catch(() => {});
   let liste;
   try { liste = await api.get('/api/projets'); } catch (e) { if (boite.isConnected) boite.innerHTML = blocErreur(e.message); return; }
   if (!boite.isConnected) return;
@@ -189,6 +191,80 @@ async function vueAccueil() {
   boite.innerHTML = ordre.length ? ordre.map(p => `
     <a href="#/p/${p.id}/${p.statut === 'pret' ? 2 : 1}" class="${p.parent && ids.has(p.parent) ? 'partie' : ''}"><span>${esc(p.titre)} ${p.parent ? '' : `<span class="petit doux">${esc(p.fichier)}</span>`}</span>
     <span class="petit doux">${p.parent ? '' : esc(p.cree)} ${p.statut === 'erreur' ? '<span class="pastille attention">illisible</span>' : ''}</span></a>`).join('') : '';
+}
+
+// --- place prise sur l'appareil : chaque partition, ses pistes, suppression de plusieurs à la fois ---------------------
+
+async function vuePlace() {
+  vue().innerHTML = `<h1>Place sur l'appareil</h1><div id="pl"><div class="carte"><div class="spinner"></div><p style="text-align:center">Calcul de la place…</p></div></div>
+    <div class="actions"><a class="bouton" href="#/">← Retour à l'accueil</a></div>`;
+  const el = $('#pl');
+  let choix = new Set();  // gardé quand une suppression échoue, pour réessayer
+  const dessine = async () => {
+    let r, liste, est = null;
+    try {
+      [r, liste] = await Promise.all([api.get('/api/place'), api.get('/api/projets')]);
+      if (SITE) est = await navigator.storage?.estimate?.().catch(() => null);
+    } catch (e) { if (el.isConnected) el.innerHTML = `<div class="carte">${blocErreur(e.message, e.detail)}</div>`; return; }
+    if (!el.isConnected) return;
+    const ids = new Set(liste.map(p => p.id));
+    const parties = {};
+    liste.forEach(p => { if (p.parent) parties[p.parent] = (parties[p.parent] || 0) + 1; });
+    const lignes = liste.filter(p => !p.parent || !ids.has(p.parent))
+      .map(p => ({ ...p, taille: r.projets[p.id] || 0, pistes: r.pistes[p.id] || 0, parties: parties[p.id] || 0 })).sort((a, b) => b.taille - a.taille);
+    choix = new Set(lignes.filter(p => choix.has(p.id)).map(p => p.id));
+    const max = Math.max(1, ...lignes.map(p => p.taille));
+    const site = est?.usage ? Math.max(0, est.usage - r.total) : 0;
+    const libre = est?.quota ? Math.max(0, est.quota - est.usage) : 0;
+    el.innerHTML = `<div class="carte"><p style="margin:0"><b>Partitions : ${octets(r.total)}</b>${site ? ` · Voix et fichiers du site : environ ${octets(site)}` : ''}${libre ? ` · Encore disponible : environ ${octets(libre)}` : ''}</p>
+      <p class="petit doux" style="margin:.4rem 0 0">Les pistes prennent presque toute la place. Tu peux les effacer en gardant la partition et tes corrections : il suffira de les générer à nouveau.</p></div>
+      ${lignes.length ? `<div class="carte"><label class="case"><input type="checkbox" id="pl-tout"> Tout choisir</label>
+      <div class="liste-place">${lignes.map(p => `<label class="place-ligne"><input type="checkbox" value="${esc(p.id)}" ${choix.has(p.id) ? 'checked' : ''}>
+        <span class="place-nom">${esc(p.titre)}${p.statut === 'lecture' ? ' <span class="pastille">lecture en cours</span>' : p.statut === 'erreur' ? ' <span class="pastille attention">illisible</span>' : ''}
+          <span class="petit doux">${esc([p.cree, p.parties ? `${p.parties} partie${p.parties > 1 ? 's' : ''}` : '', p.pistes ? `dont pistes ${octets(p.pistes)}` : 'sans pistes'].filter(Boolean).join(' · '))}</span></span>
+        <b class="place-taille">${octets(p.taille)}</b>
+        <span class="barre-prog" aria-hidden="true"><span style="width:${(p.taille / max * 100).toFixed(1)}%"></span></span></label>`).join('')}</div>
+      <div class="actions"><span class="petit doux" id="pl-choix" role="status"></span><span class="espace"></span>
+        <button id="pl-pistes">Effacer les pistes</button><button class="principal" id="pl-supprime">Supprimer</button></div></div>`
+      : '<div class="carte"><p style="margin:0">Aucune partition gardée sur cet appareil.</p></div>'}`;
+    if (!lignes.length) return;
+    const cases = $$('.place-ligne input', el), tout = $('#pl-tout');
+    const pris = () => lignes.filter(p => choix.has(p.id));
+    const somme = (l, k) => l.reduce((s, p) => s + p[k], 0);
+    const maj = () => {
+      choix = new Set(cases.filter(c => c.checked).map(c => c.value));
+      const l = pris(), n = l.length;
+      tout.checked = n === lignes.length; tout.indeterminate = n > 0 && n < lignes.length;
+      $('#pl-choix').textContent = n ? `${n} partition${n > 1 ? 's' : ''} choisie${n > 1 ? 's' : ''} : ${octets(somme(l, 'taille'))}` : 'Choisis les partitions à alléger ou à supprimer.';
+      $('#pl-supprime').disabled = !n;
+      $('#pl-pistes').disabled = !somme(l, 'pistes');
+    };
+    cases.forEach(c => { c.onchange = maj; });
+    tout.onchange = () => { cases.forEach(c => { c.checked = tout.checked; }); maj(); };
+    maj();
+    // une partition après l'autre ; un refus (calcul en cours…) n'arrête pas les autres et reste choisi
+    const fait = async (l, chemin, bilan) => {
+      $$('button, input', el).forEach(b => { b.disabled = true; });
+      const refus = [];
+      for (const [i, p] of l.entries()) {
+        if (el.isConnected) $('#pl-choix').textContent = `${i + 1} sur ${l.length} : ${p.titre}…`;
+        try { await api.envoie('DELETE', chemin(p)); choix.delete(p.id); }
+        catch (e) { if (e.status === 404) choix.delete(p.id); else refus.push(`« ${p.titre} » : ${e.message}`); }
+      }
+      toast(refus.length ? refus.join(' ') : bilan, !!refus.length);
+      if (el.isConnected) await dessine();
+    };
+    const noms = l => l.length > 1 ? `ces ${l.length} partitions` : `« ${l[0].titre} »`;
+    $('#pl-pistes').onclick = () => {
+      const l = pris().filter(p => p.pistes);
+      if (confirm(`Effacer les pistes de ${noms(l)} (${octets(somme(l, 'pistes'))}) ? Il faudra les générer à nouveau pour les écouter.`)) fait(l, p => `/api/projets/${p.id}/pistes`, `Pistes effacées : ${octets(somme(l, 'pistes'))} libérés`);
+    };
+    $('#pl-supprime').onclick = () => {
+      const l = pris();
+      if (confirm(`Supprimer ${noms(l)} (${octets(somme(l, 'taille'))}), avec les corrections et les pistes ? C'est définitif.${l.length > 1 ? '\n\n' + l.slice(0, 12).map(p => '– ' + p.titre).join('\n') + (l.length > 12 ? `\n… et ${l.length - 12} autres` : '') : ''}`)) fait(l, p => `/api/projets/${p.id}`, `${l.length > 1 ? 'Partitions supprimées' : 'Partition supprimée'} : ${octets(somme(l, 'taille'))} libérés`);
+    };
+  };
+  await dessine();
 }
 
 async function envoie(f, adresse = '/api/projets') {
@@ -672,8 +748,9 @@ function tranche(doc, a, b) {
 
 // --- onglet « pistes séparées » : ce que chantera chaque piste, avec écoute de contrôle ---
 async function vueLignes() {
-  const P = etat.P;
-  $('#onglet').innerHTML = `
+  const P = etat.P, onglet = $('#onglet');
+  if (!onglet) return;  // écran quitté pendant la prise en compte des corrections
+  onglet.innerHTML = `
     <div class="lecteur">
       <select id="l-lignes" aria-label="Piste à écouter"></select>
       <label class="petit">depuis la mesure <input type="number" id="l-depuis" value="1" min="1" max="${P.mesures}"></label>
@@ -685,22 +762,24 @@ async function vueLignes() {
     <p class="doux petit">Chaque piste telle qu'elle sera chantée (pupitres et divisions séparés, paroles attribuées). Écoute de contrôle au son simple.</p>
     <div id="score" class="partition"><div class="spinner"></div></div>`;
   prepareLecteur(P);
+  const score = $('#score');  // gardé : l'écran a pu être quitté quand la réponse arrive
   try {
     const xml = await api.texte(`/api/projets/${P.id}/controle.musicxml?v=${Date.now()}`);
-    await rendXml($('#score'), xml);
-  } catch (e) { $('#score').innerHTML = `<p class="erreur">${esc(e.message)}</p>`; }
+    if (score.isConnected) await rendXml(score, xml);
+  } catch (e) { score.innerHTML = `<p class="erreur">${esc(e.message)}</p>`; }
 }
 
 // --- onglet « correction » : original à gauche, lecture à droite, palette d'édition -----
 const ed = { index: null, infos: {}, sel: null, mesure: null, modifie: false, lie: true, couplet: '1' };
 
 async function vueCorrection() {
-  const P = etat.P;
+  const P = etat.P, onglet = $('#onglet');
   const pages = SCAN(P) ? (P.nb_pages || 0) : 0;
   const plein = preference('atelier', petitEcran() ? '0' : '1') === '1';
   // projet lu d'un scan (site) : l'éditeur plein écran couvre le rappel de la page, il porte donc le sien
   const TR = SITE && SCAN(P) && /optique/i.test(P.source || '') ? await textesScans().catch(() => null) : null;
-  $('#onglet').innerHTML = `
+  if (!onglet?.isConnected) return;  // écran quitté entre-temps
+  onglet.innerHTML = `
     <div id="atelier" class="atelier ${plein ? 'plein' : ''}">
     <div class="at-barre petit">
       <b class="at-titre">${esc(P.titre)}</b>
@@ -789,10 +868,14 @@ async function vueCorrection() {
   $('#ed-paroles').onclick = () => ouvrePassage(ed.sel);
   ed.sel = null; ed.mesure = null; ed.passage = null; ed.places = {};
   ed.file = Promise.resolve(); ed.opsEnCours = 0; ed.attente = null; ed.glisse = null;
-  brancheSouris($('#v-lu'));
+  const lu = $('#v-lu');
+  brancheSouris(lu);
   surRedimension();
-  try { ed.index = await api.get(`/api/projets/${P.id}/edition/index`); }
-  catch (e) { $('#v-lu').innerHTML = blocErreur(e.message, e.detail); return; }
+  let index;
+  try { index = await api.get(`/api/projets/${P.id}/edition/index`); }
+  catch (e) { lu.innerHTML = blocErreur(e.message, e.detail); return; }
+  if (!lu.isConnected) return;  // écran ou onglet quitté : la réponse n'écrase pas l'éditeur ouvert depuis
+  ed.index = index;
   if (ed.seuil == null || !(ed.index.niveaux || [ed.seuil]).includes(ed.seuil)) ed.seuil = ed.index.seuil;
   // place de chaque mesure sur les pages de l'original (extrait montré à côté de la mesure choisie)
   ed.pages = pages; ed.nbPlaces = null; ed.placesLues = !ed.pages;
@@ -812,6 +895,7 @@ async function vueCorrection() {
   // téléphone : une mesure à la fois, dès l'ouverture, et seulement celles à relire
   if (mesureParMesure() && listeMesures().length) { ed.toutes = false; ed.aRelu = false; const m = premiereMesure(); ed.mesure = `m${Math.max(0, partiesVues().indexOf(true))}-${m}`; ed.mesureMontree = m; panneauDoute(); }
   await dessineLu();
+  if (!lu.isConnected) return;
   lieDefilement();
   document.onkeydown = raccourcis;
 }
@@ -1271,6 +1355,7 @@ async function dessineLu(garderPosition = true) {
   let xml;
   try {
     xml = await api.texte(`/api/projets/${etat.id}/edition.musicxml?v=${Date.now()}`);
+    if (!el.isConnected) return;
     xml = nomsPupitres(xml);
     if (ed.cachees?.size && !$('#ed-acc')?.checked) xml = sansParties(xml, ed.cachees);
     xml = pourEditeur(xml, ed.coupletVu);
@@ -1281,6 +1366,7 @@ async function dessineLu(garderPosition = true) {
     await rendXml(el, xml, { scale: +$('#ed-zoom').value, parPage: SCAN(etat.P) });
     if (garderPosition) { el.scrollTop = haut; el.scrollLeft = gauche; }
   } catch (e) { el.innerHTML = `<p class="erreur">${esc(e.message)}</p>`; return; }
+  if (!el.isConnected) return;
   ed.largeurRendu = el.clientWidth;
   marque();
   montreSel();

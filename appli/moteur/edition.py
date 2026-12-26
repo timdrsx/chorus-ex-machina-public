@@ -105,6 +105,8 @@ class Edition:
         # repérage des mesures douteuses (doute.py) : dossier « omr » de la lecture d'un scan, décalage des mesures
         # d'une partie dans la partition entière, première page du scan affichée par ce projet
         self.omr, self.decalage, self.premiere_page = None, 0, 1
+        # fichier d'avant la séparation des portées (separation.py) : celui auquel les lecteurs du scan se comparent
+        self.origine = self.dossier / 'edition_origine.musicxml'
         self.boites = None  # PDF lu exactement : fonction qui donne la place des mesures lues (projet.boites)
 
     @property
@@ -112,20 +114,28 @@ class Edition:
         return self.fichier.exists()
 
     # --- création -----------------------------------------------------------------
-    def cree(self, source):
-        """Copie le MusicXML lu (décompressé) et numérote chaque élément."""
+    @staticmethod
+    def _racine(source):
         source = Path(source)
-        if source.suffix.lower() == '.mxl':
-            with zipfile.ZipFile(source) as z:
-                cont = ET.fromstring(z.read('META-INF/container.xml'))
-                full = cont.find('.//{*}rootfile').get('full-path')
-                data = z.read(full)
-            root = ET.fromstring(data)
-        else:
-            root = ET.parse(source).getroot()
+        if source.suffix.lower() != '.mxl':
+            return ET.parse(source).getroot()
+        with zipfile.ZipFile(source) as z:
+            cont = ET.fromstring(z.read('META-INF/container.xml'))
+            return ET.fromstring(z.read(cont.find('.//{*}rootfile').get('full-path')))
+
+    def cree(self, source, origine=None, entier=False):
+        """Copie le MusicXML lu (décompressé) et numérote chaque élément. origine : le fichier d'avant la séparation des
+        portées, si source est séparé ; entier : ses mesures sont celles de la partition entière, pas de cette partie."""
+        root = self._racine(source)
         if root.tag != 'score-partwise':
             raise ErreurEdition('Seul le MusicXML « partwise » peut être corrigé ici.')
         shutil.rmtree(self.histo, ignore_errors=True)
+        self.origine.unlink(missing_ok=True)
+        if origine is not None and root.get('separee') == '1':
+            avant = self._racine(origine)
+            if entier:
+                avant.set('entier', '1')
+            ET.ElementTree(avant).write(self.origine, encoding='utf-8', xml_declaration=True)
         self.root = root
         self._numerote()
         self._pose_rangs()
@@ -380,6 +390,12 @@ class Edition:
 
     def contexte(self):
         """Contexte du repérage des mesures douteuses (lectures des lecteurs d'un scan, s'il y en a)."""
+        ctx = self._contexte_lecteurs()
+        if self.root.get('separee') == '1' and self.origine.exists():
+            ctx.origine = self.origine
+        return ctx
+
+    def _contexte_lecteurs(self):
         if self.omr is not None and Path(self.omr).exists():
             try:
                 return doute.Contexte.depuis_omr(self.omr, self.root, self.decalage)

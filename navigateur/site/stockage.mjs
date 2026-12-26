@@ -281,16 +281,18 @@ export class Stockage {
     return p;
   }
 
-  // Place prise dans l'OPFS par un projet (octets).
-  async taille(ident) {
+  // Place prise dans l'OPFS par un projet, ou par ces seuls sous-dossiers (octets).
+  async taille(ident, ...sous) {
     await this.synchronise();
     return this.exclusif(async () => {
       this.etape = "taille";
       if (!ID.test(ident)) return 0;
-      let h;
-      try { h = await this.poignee(ident); } catch { return 0; }
       let n = 0;
-      for await (const [, fh] of this.fichiersOpfs(h, ident + '/', false)) n += (await fh.getFile()).size;
+      for (const rel of sous.length ? sous.map((s) => `${ident}/${s}`) : [ident]) {
+        let h;
+        try { h = await this.poignee(rel); } catch { continue; }
+        for await (const [, fh] of this.fichiersOpfs(h, rel + '/', false)) n += (await fh.getFile()).size;
+      }
       return n;
     });
   }

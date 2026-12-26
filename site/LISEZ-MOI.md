@@ -49,6 +49,8 @@ lui-même, sans Google Fonts ni jsDelivr.
 | Écrans du téléphone (~45 s, site déjà assemblé) | `node site/essais/captures_mobile.mjs --sortie <dossier> [--largeur 1280 --hauteur 800] [--sombre]` |
 | Vérification sur ordinateur (~1 min, site déjà assemblé) | `node site/essais/relecture_pc.mjs --pdf <partition numérique> [--dossier site/dist]` (original et lecture côte à côte, jamais recouverts) |
 | Mise à jour (~1 min, site déjà assemblé) | `node site/essais/maj_site.mjs [--dossier site/dist]` ; à lancer avant de publier quand `site.mjs` ou `sw.js` change |
+| Place sur l'appareil (~1 min, site déjà assemblé) | `node site/essais/place_site.mjs [--dossier site/dist]` (tailles affichées, pistes effacées, partitions supprimées, vérifiées dans l'OPFS) |
+| Onglet quitté pendant son chargement (~20 s, site déjà assemblé) | `node site/essais/quitte_onglet.mjs [--dossier site/dist]` (« Écouter chaque voix » et « Corriger la lecture », réponse du moteur retardée) |
 | Piano des pistes et de l'éditeur (~2 min, site déjà assemblé) | `node site/essais/piano_site.mjs [--dossier site/dist]` (sons de la page comparés au calcul natif) |
 | **Banc complet** (~5 à 10 min) | `node site/essais/hors_ligne.mjs --dossier site/dist-web --sortie livraisons/07-beta/hors_ligne_web.json` (interface complète par défaut : un PDF du réglage lu, gravé et chanté en ligne puis hors ligne) |
 | Banc complet du prototype | `node site/essais/hors_ligne.mjs --appli prototype --captures livraisons/07c/captures --sortie livraisons/07c/hors_ligne.json` (un MusicXML chanté) |

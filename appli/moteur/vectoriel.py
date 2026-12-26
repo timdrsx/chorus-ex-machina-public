@@ -24,7 +24,7 @@ from fractions import Fraction as F
 import numpy as np
 import pymupdf
 
-from . import agogique, cession, etiquettes, fredonne, metronome, texte_pdf
+from . import agogique, cession, etiquettes, fredonne, metronome, texte_pdf, voix_paroles
 
 _ACCORDS = itertools.count()  # numéro d'accord unique (id() est réutilisé une fois l'objet libéré)
 
@@ -758,6 +758,7 @@ def _lit(chemin, c_barre, vus):
     lus = tetes_vues = 0
     formes = {}  # portées d'un système (sous une accolade ou non) -> pupitres associés
     a_part = False  # une accolade a été vue à côté d'autres portées : c'est celle d'un clavier
+    etat_voix = {}  # texte d'un pupitre nommé qui continue au système suivant (voix_paroles.nomme)
     reports = {}  # partie -> durée de la note qui enjambe la dernière barre du système précédent (Mensurstrich)
     with doc:
         for pno, page in enumerate(doc):
@@ -814,7 +815,7 @@ def _lit(chemin, c_barre, vus):
                 formes[forme] = idx
                 r = _systeme(pno, sst, idx, gl_sys, verts, polys, courbes, syl, taille_tetes, parties, mesures, qdebut,
                              chiffrage, cles_courantes, armures, dernieres_alt, alertes, page, gsys, c_barre, vus,
-                             reports)
+                             reports, etat_voix)
                 if r is None:
                     continue
                 qdebut, chiffrage, tps = r
@@ -1028,7 +1029,7 @@ def _seconde(x, y, sp):
 
 def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, parties, mesures, qdebut, chiffrage,
              cles_courantes, armures, dernieres_alt, alertes, page, gsys=None, c_barre=(2, 2), vus=None,
-             reports=None):
+             reports=None, etat_voix=None):
     sp = float(np.median([s.sp for s in sst]))
     haut, bas = sst[0].top - 7 * sp, sst[-1].bottom + 7 * sp
     # portée de référence (barres, mesures, chiffrages) : la première, sauf si une autre va nettement plus loin (portée
@@ -1322,6 +1323,7 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
     for mi, mr in enumerate(mrec):
         report, suivant = suivant, {}
         a, b = mr['x']
+        _pauses_dessinees(objets, mr)
         grille = {}
         par_portee = []
         totaux = []
@@ -1380,7 +1382,15 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
             # (avec des barres entre les portées, une ligne simple dont seule la dernière note dépasse enjambe la barre)
             plein = report.get(k, F(0)) + sum(o['dur'] for o in mo)
             enjambe = mensur and mo and plein - mo[-1]['dur'] < mr['duree']
-            if deux or plein > mr['duree'] + F(1, 64) and hauts and bas_ and not enjambe:
+            # une pause à côté de notes qui remplissent la mesure à elles seules : l'autre voix se tait
+            pauses = [o for o in mo if o['kind'] == 'r' and o['glyphe'] == 0xE4E3]
+            reste = [o for o in mo if o not in pauses]
+            tue = pauses[0] if len(pauses) == 1 and reste and not (hauts and bas_) and (hauts or bas_) and not rondes \
+                and sum(o['dur'] for o in reste) == mr['duree'] else None
+            if tue is not None:
+                tue['dur'], tue['pause'] = mr['duree'], True
+                voix = [reste, [tue]] if hauts else [[tue], reste]
+            elif deux or plein > mr['duree'] + F(1, 64) and hauts and bas_ and not enjambe:
                 mid = (sst[k].top + sst[k].bottom) / 2
                 v1, v2 = [], []
                 # une ronde à côté de notes à hampe toutes montantes : ces notes forment la voix du haut et la ronde
@@ -1584,7 +1594,12 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
                         n['t'] += delta
             qdebut += delta
     mesures.extend(mrec)
-    _paroles(sst, idx, syl, parties, mrec)
+    # (portées des systèmes voisins : une étiquette « S.{ » au-dessus du système suivant n'est pas sous celui-ci)
+    toutes = texte_pdf.portees_page(page)
+    voisins = (max((p.bottom for p in toutes if p.bottom < sst[0].top), default=None),
+               min((p.top for p in toutes if p.top > sst[-1].bottom), default=None))
+    _paroles(sst, idx, syl, parties, mrec, voisins, {} if etat_voix is None else etat_voix,
+             [''.join(map(str, cles_courantes.get(p, ('G',))[:1])) for p in idx])
     _textes_fredonne(sst, idx, mrec, page, parties)
     tps = _tempos(sg, sst, mrec, page)
     return qdebut, chiffrage, tps
@@ -1604,6 +1619,29 @@ def _prolongation(c, h, objs, sp):
     depart = [h2 for o in objs if o['kind'] == 'n' for h2 in o['heads']
               if h2.x < h.x - 0.5 * sp and abs(h2.x + h2.w / 2 - c[0]) < 1.5 * sp]
     return not depart or any(abs(h2.y - h.y) < 0.3 * sp for h2 in depart)
+
+
+def _pend(r, st):
+    """Demi-pause dessinée comme une pause, pendue sous une ligne au lieu d'être posée dessus."""
+    if r.c != 0xE4E4:
+        return False
+    lignes = [st.top + i * st.sp for i in range(-3, 8)]
+    haut, bas = (min(abs(y - v) for v in lignes) for y in (r.y - r.taille / 8, r.y))
+    return haut < 0.2 * st.sp < bas - 0.1 * st.sp
+
+
+def _pauses_dessinees(objets, mr):
+    """Pause et demi-pause ont le même dessin, et MuseScore 4.6 grave la pause d'une mesure entière avec le caractère de la
+    demi-pause, décalé pour qu'il pende sous sa ligne (_pend). D'autres polices la décalent aussi : il faut en plus que la
+    mesure le dise, le silence étant seul sur sa portée ou à côté de notes qui la remplissent sans lui."""
+    a, b = mr['x']
+    for objs, *_r in objets:
+        mo = [o for o in objs if a < o['segx'] < b]
+        for o in mo:
+            autres = [x for x in mo if x is not o]
+            if o.get('pend') and not {True, False} <= {x['up'] for x in autres} and sum(x['dur'] for x in autres) in (
+                    0, mr['duree']):
+                o['glyphe'], o['dur'] = 0xE4E3, F(4)
 
 
 def _objets(st, mine, hampes, polys, sg, taille_tetes, alerte):
@@ -1685,7 +1723,7 @@ def _objets(st, mine, hampes, polys, sg, taille_tetes, alerte):
                      'xr': max(t.x for t in ts) + w, 'hampe': s})
     for r in (g for g in mine if g.c in SILENCES):
         objs.append({'kind': 'r', 'segx': r.x, 'xr': r.x + r.w, 'dur': SILENCES[r.c], 'ys': [r.y], 'up': None,
-                     'glyphe': r.c})
+                     'glyphe': r.c, 'pend': _pend(r, st)})
     # points : à droite de l'objet, à hauteur d'une tête (ou d'un silence)
     for dt in (g for g in mine if g.c == POINT):
         cands = [(min(abs(dt.y - y) for y in o['ys']), dt.x - o['xr'], i) for i, o in enumerate(objs)
@@ -1838,95 +1876,178 @@ def _elisions(ligne, types, pose, att, sp):
         posees.discard(k)  # une note ne reçoit pas trois mots
 
 
-def _paroles(sst, idx, syl, parties, mrec):
+def _syllabes_sous(k, sst, syl, style_p, x0, x1, etiquettes_aussi=False):
+    """Syllabes écrites entre la portée k et la suivante du système, indications et accords écartés."""
+    st = sst[k]
+    dessous = sst[k + 1].top if k + 1 < len(sst) else st.bottom + 9 * st.sp
+    # styles des paroles de cette portée : celui de la page, et celui d'un mot coupé par un trait d'union plus près
+    # d'elle que de la suivante (voix d'hommes aux paroles propres, écrites dans une autre police)
+    styles = {style_p} | {texte_pdf.style(s) for s in syl if s['lie'] and x0 - st.sp < s['x'] < x1 + st.sp
+                          and 0 < s['y'] - st.bottom < dessous - s['y']}
+    mine = []
+    for s in syl:
+        etiquette = texte_pdf.ETIQUETTE.match(s['t'])
+        if etiquettes_aussi and etiquette and s['x'] < x1 + st.sp and st.bottom < s['y'] < dessous - 1.2 * st.sp:
+            mine.append(s)  # (écrite plus petit que les paroles, et parfois avant le début de la portée)
+            continue
+        if style_p and s['taille'] < MINUSCULE * style_p[1]:
+            continue  # note du graveur en tout petit (« ranges » sous les ambitus) : elle décalerait les couplets
+        # jusqu'à la portée suivante du système, aussi loin qu'elle soit (5 couplets superposés vont à plus de 16
+        # interlignes sous la portée)
+        if not (x0 - st.sp < s['x'] < x1 + st.sp) or not (st.bottom < s['y'] < dessous - 1.2 * st.sp):
+            continue
+        if dessous - s['y'] < min(s['y'] - st.bottom, 3 * st.sp) and texte_pdf.style(s) not in styles:
+            continue  # plus près de la portée du dessous, et pas dans le style des paroles : accord, indication
+        if etiquette:
+            continue
+        # syllabe reliée par un trait d'union (A-pri-te, Cre-a-tor) : toujours une parole
+        gauche = max((o for o in syl if abs(o['y'] - s['y']) < 1 and o['x'] < s['x']), key=lambda o: o['x'],
+                     default=None)
+        if s['lie'] or (gauche is not None and gauche['lie'] and s['x0'] - gauche['x'] < 250):
+            mine.append(s)
+            continue
+        if texte_pdf.BOUCHE_FERMEE.match(s['t']):
+            mine.append(dict(s, muet=True))  # garde le rang de sa ligne, mais ne se chante pas
+            continue
+        if texte_pdf.indication(s, syl):
+            continue
+        mine.append(s)
+    return mine
+
+
+def _lignes_paroles(mine, sp):
+    """Lignes de paroles [ligne de base, syllabes], de haut en bas, sans les chiffrages d'accords."""
+    lignes_y = []
+    for s in sorted(mine, key=lambda s: s['y']):
+        if lignes_y and s['y'] - lignes_y[-1][0] < sp:
+            lignes_y[-1][1].append(s)
+        else:
+            lignes_y.append([s['y'], [s]])
+    # chiffrages d'accords (Fa, Do/Fa, Solm7, A) : une ligne qui en est faite surtout les perd tous ; sur une
+    # ligne de paroles, une syllabe qui leur ressemble (« A » italien, « Si » latin) reste une parole, sauf un
+    # chiffrage sans ambiguïté (Solm7, Do/Fa, Ré4)
+    for ly in lignes_y:
+        acc = [s for s in ly[1] if not s['lie'] and texte_pdf.ACCORD.match(s['t'])]
+        if 2 * len(acc) < len(ly[1]):
+            acc = [s for s in acc if re.search(r'[m0-9#b♯♭/°+]|sus|maj|dim|add', s['t'][1:])]
+        # (un chiffrage avec un chiffre, « Ré4 », reste un accord même rattaché par erreur au trait d'union d'une
+        # ligne de paroles voisine)
+        acc += [s for s in ly[1] if s['lie'] and texte_pdf.ACCORD.match(s['t']) and re.search(r'\d', s['t'][1:])]
+        ly[1] = [s for s in ly[1] if not any(s is a for a in acc)]
+    return [ly for ly in lignes_y if ly[1]]
+
+
+def _attaques_de(notes):
+    """Une attaque par instant (la note la plus haute de l'accord), de gauche à droite."""
+    attaques = {}
+    for n in notes:
+        if n['t'] not in attaques or n['pitch'] > attaques[n['t']]['pitch']:
+            attaques[n['t']] = n
+    return sorted(attaques.values(), key=lambda n: n['_x'])
+
+
+def _pose_ligne(ligne, att, prec, sp):
+    """Pose une ligne de paroles sur des attaques : (types des syllabes, {rang de la syllabe: rang de l'attaque}, la ligne
+    finit au milieu d'un mot). Chaque attaque prend la syllabe la plus proche (distance à la boîte du mot : un mot long
+    aligné à gauche sur une note de récitation la recouvre), une syllabe par attaque."""
+    types = []
+    for s in ligne:
+        types.append(('middle' if prec else 'begin') if s['lie'] else ('end' if prec else 'single'))
+        prec = s['lie']
+    paires = []
+    for i, s in enumerate(ligne):
+        bx0, bx1 = s['x0'], 2 * s['x'] - s['x0']
+        for j, a in enumerate(att):
+            c = a['_x']  # milieu de la tête
+            d = max(bx0 - c, c - bx1, 0)
+            if d <= 3 * sp:
+                paires.append((d, abs(c - s['x']), i, j))
+    pose, prise = {}, set()
+    for d, _, i, j in sorted(paires):
+        if i not in pose and j not in prise:
+            pose[i] = j
+            prise.add(j)
+    _elisions(ligne, types, pose, att, sp)
+    return types, pose, prec
+
+
+def _paroles_nommees(sst, idx, syl, parties, mrec, voisins, etat, cles, style_p, par_portee):
+    """Système où des étiquettes (« T.{ », « A&T: ») disent quels pupitres chantent un texte : voix_paroles.nomme. Renvoie
+    les rangs des portées dont les paroles sont posées."""
+    x0, x1, sp = mrec[0]['x'][0], mrec[-1]['x'][1], sst[0].sp
+    credits_ = [s for s in syl if texte_pdf.CREDIT.match(s['t'])]
+    syl = [s for s in syl if not (texte_pdf.ETIQUETTE.match(s['t']) and any(
+        abs(c['y'] - s['y']) < 4 * s['taille'] for c in credits_))]
+    if not etat.get('suite') and not any(texte_pdf.ETIQUETTE.match(s['t']) for s in syl) or any(
+            n['_recit'] for ns in par_portee for n in ns):
+        etat.clear()
+        return set()
+    zones = {k: [s for ly in _lignes_paroles(_syllabes_sous(k, sst, syl, style_p, x0, x1, True), 0.35 * sst[k].sp)
+                 for s in ly[1]] for k in range(len(sst))}
+    # texte au-dessus du système : seulement ce que nomme une étiquette
+    haut = max(sst[0].top - 9 * sp, (voisins[0] + sst[0].top) / 2 if voisins[0] is not None else 0)
+    zones[-1] = [s for s in syl if haut < s['y'] < sst[0].top and s['x'] < x1 + sp
+                 and (texte_pdf.ETIQUETTE.match(s['t']) or texte_pdf.style(s) == style_p)
+                 and (texte_pdf.ETIQUETTE.match(s['t']) or not texte_pdf.indication(s, syl))]
+    qui = voix_paroles.pupitres([parties[p]['nom'] or '' for p in idx], cles)
+    ns = {m['n'] for m in mrec}
+    portees = [{'qui': q, 'notes': par_portee[k], 'silences': [s for s in parties[idx[k]]['silences'] if s['mesure'] in ns],
+                'lie': parties[idx[k]].setdefault('_lie_fin', {})} for k, q in enumerate(qui)]
+
+    def pose(ligne, notes, prec):
+        ligne = [s for s in ligne if not s.get('muet')]
+        att = _attaques_de(notes)
+        types, places, _ = _pose_ligne(ligne, att, prec, sp)
+        return [(att[j]['t'], att[j]['_x'], {'texte': ligne[i]['t'], 'syl': types[i]}) for i, j in sorted(places.items())]
+    if not voix_paroles.nomme(zones, portees, mrec, voix_paroles.principal(syl), etat, pose, sp):
+        etat.clear()
+        return set()
+    return {k for k, q in enumerate(qui) if q}
+
+
+def _paroles(sst, idx, syl, parties, mrec, voisins=(None, None), etat=None, cles=()):
     """Syllabes du texte du PDF posées sous leur note (couplets = lignes successives)."""
     if not mrec:
         return
     x0, x1 = mrec[0]['x'][0], mrec[-1]['x'][1]
     style_p = texte_pdf.style_paroles(syl)
+    if voisins[1] is not None:
+        # ligne nommée (« S.{ Glory to God ») écrite au-dessus du système suivant : pas sous la dernière portée de celui-ci
+        milieu = (sst[-1].bottom + voisins[1]) / 2
+        nommees = [s['y'] for s in syl if milieu < s['y'] < voisins[1] and texte_pdf.ETIQUETTE.match(s['t'])]
+        syl = [s for s in syl if not any(abs(s['y'] - y) < 1 for y in nommees)]
+    par_portee = [[n for n in parties[p]['notes'] if n.get('_k') == k and mrec[0]['n'] <= n['mesure'] <= mrec[-1]['n']]
+                  for k, p in enumerate(idx)]
+    faites = _paroles_nommees(sst, idx, syl, parties, mrec, voisins, {} if etat is None else etat, cles, style_p, par_portee)
+    transmises = []  # syllabes écrites sous une portée qui se tait : à celle du dessous
     for k, st in enumerate(sst):
         p = parties[idx[k]]
-        notes = [n for n in p['notes'] if n.get('_k') == k and mrec[0]['n'] <= n['mesure'] <= mrec[-1]['n']]
+        notes = par_portee[k]
+        if k in faites:
+            transmises = []
+            continue
+        mine = _syllabes_sous(k, sst, syl, style_p, x0, x1)
+
+        def mesure(s):
+            return next((m['n'] for m in mrec if m['x'][0] <= s['x'] <= m['x'][1]), None)
+        if transmises and notes:
+            siennes, chantees = {mesure(s) for s in mine}, {n['mesure'] for n in notes}
+            mine = mine + [s for s in transmises if mesure(s) in chantees and mesure(s) not in siennes]
+        transmises = []
+        if k + 1 < len(sst) and par_portee[k + 1] and not (
+                parties[idx[k + 1]].get('accolade') and not p.get('accolade')):
+            chantees, suivantes = ({n['mesure'] for n in ns} for ns in (notes, par_portee[k + 1]))
+            transmises = [s for s in mine if mesure(s) in suivantes - chantees and not any(
+                s['x0'] - st.sp < n['_x'] < 2 * s['x'] - s['x0'] + st.sp for n in notes)]
+            mine = [s for s in mine if not any(s is t for t in transmises)]
         if not notes:
             continue
-        dessous = sst[k + 1].top if k + 1 < len(sst) else st.bottom + 9 * st.sp
-        # styles des paroles de cette portée : celui de la page, et celui d'un mot coupé par un trait d'union plus près
-        # d'elle que de la suivante (voix d'hommes aux paroles propres, écrites dans une autre police)
-        styles = {style_p} | {texte_pdf.style(s) for s in syl if s['lie'] and x0 - st.sp < s['x'] < x1 + st.sp
-                              and 0 < s['y'] - st.bottom < dessous - s['y']}
-        mine = []
-        for s in syl:
-            if style_p and s['taille'] < MINUSCULE * style_p[1]:
-                continue  # note du graveur en tout petit (« ranges » sous les ambitus) : elle décalerait les couplets
-            # jusqu'à la portée suivante du système, aussi loin qu'elle soit (5 couplets superposés vont à plus de 16
-            # interlignes sous la portée)
-            if not (x0 - st.sp < s['x'] < x1 + st.sp) or not (st.bottom < s['y'] < dessous - 1.2 * st.sp):
-                continue
-            if dessous - s['y'] < min(s['y'] - st.bottom, 3 * st.sp) and texte_pdf.style(s) not in styles:
-                continue  # plus près de la portée du dessous, et pas dans le style des paroles : accord, indication
-            if texte_pdf.ETIQUETTE.match(s['t']):
-                continue
-            # syllabe reliée par un trait d'union (A-pri-te, Cre-a-tor) : toujours une parole
-            gauche = max((o for o in syl if abs(o['y'] - s['y']) < 1 and o['x'] < s['x']), key=lambda o: o['x'],
-                         default=None)
-            if s['lie'] or (gauche is not None and gauche['lie'] and s['x0'] - gauche['x'] < 250):
-                mine.append(s)
-                continue
-            if texte_pdf.BOUCHE_FERMEE.match(s['t']):
-                mine.append(dict(s, muet=True))  # garde le rang de sa ligne, mais ne se chante pas
-                continue
-            if texte_pdf.indication(s, syl):
-                continue
-            mine.append(s)
-        lignes_y = []
-        for s in sorted(mine, key=lambda s: s['y']):
-            if lignes_y and s['y'] - lignes_y[-1][0] < st.sp:
-                lignes_y[-1][1].append(s)
-            else:
-                lignes_y.append([s['y'], [s]])
-        # chiffrages d'accords (Fa, Do/Fa, Solm7, A) : une ligne qui en est faite surtout les perd tous ; sur une
-        # ligne de paroles, une syllabe qui leur ressemble (« A » italien, « Si » latin) reste une parole, sauf un
-        # chiffrage sans ambiguïté (Solm7, Do/Fa, Ré4)
-        for ly in lignes_y:
-            acc = [s for s in ly[1] if not s['lie'] and texte_pdf.ACCORD.match(s['t'])]
-            if 2 * len(acc) < len(ly[1]):
-                acc = [s for s in acc if re.search(r'[m0-9#b♯♭/°+]|sus|maj|dim|add', s['t'][1:])]
-            # (un chiffrage avec un chiffre, « Ré4 », reste un accord même rattaché par erreur au trait d'union d'une
-            # ligne de paroles voisine)
-            acc += [s for s in ly[1] if s['lie'] and texte_pdf.ACCORD.match(s['t']) and re.search(r'\d', s['t'][1:])]
-            ly[1] = [s for s in ly[1] if not any(s is a for a in acc)]
-        lignes_y = [ly for ly in lignes_y if ly[1]]
-        # une attaque par instant : la note la plus haute de l'accord
-        attaques = {}
-        for n in notes:
-            if n['t'] not in attaques or n['pitch'] > attaques[n['t']]['pitch']:
-                attaques[n['t']] = n
-        att = sorted(attaques.values(), key=lambda n: n['_x'])
+        att = _attaques_de(notes)
         # mot coupé en fin de système (« ai-ma- » | « ble ») : sa suite, au système suivant, n'est pas un mot seul
         suite_mot, fin_mot = p.get('_lie_fin', {}), {}
-        for v, (_, ligne) in enumerate(lignes_y):
+        for v, (_, ligne) in enumerate(_lignes_paroles(mine, st.sp)):
             ligne = sorted((s for s in ligne if not s.get('muet')), key=lambda s: s['x'])
-            types, prec = [], suite_mot.get(v, False)
-            for s in ligne:
-                types.append(('middle' if prec else 'begin') if s['lie'] else ('end' if prec else 'single'))
-                prec = s['lie']
-            fin_mot[v] = prec
-            # chaque attaque prend la syllabe la plus proche (distance à la boîte du mot : un mot long
-            # aligné à gauche sur une note de récitation la recouvre), une syllabe par attaque
-            paires = []
-            for i, s in enumerate(ligne):
-                bx0, bx1 = s['x0'], 2 * s['x'] - s['x0']
-                for j, a in enumerate(att):
-                    c = a['_x']  # milieu de la tête
-                    d = max(bx0 - c, c - bx1, 0)
-                    if d <= 3 * st.sp:
-                        paires.append((d, abs(c - s['x']), i, j))
-            pose, prise = {}, set()
-            for d, _, i, j in sorted(paires):
-                if i not in pose and j not in prise:
-                    pose[i] = j
-                    prise.add(j)
-            _elisions(ligne, types, pose, att, st.sp)
+            types, pose, fin_mot[v] = _pose_ligne(ligne, att, suite_mot.get(v, False), st.sp)
             recit = None  # note de récitation (psalmodie) en cours : les syllabes suivantes s'y ajoutent
             for i, s in enumerate(ligne):
                 if i in pose:
@@ -1937,11 +2058,16 @@ def _paroles(sst, idx, syl, parties, mrec):
                         if n['t'] == a['t'] and not (attaquent and n.get('liee')):
                             n['paroles'][v + 1] = {'texte': s['t'], 'syl': types[i]}
                     recit = a if a.get('_recit') else None
-                elif recit is not None and s['x'] > recit['_x']                         and not any(recit['_x'] < a['_x'] < s['x0'] for a in att):
+                elif recit is not None and s['x'] > recit['_x'] \
+                        and not any(recit['_x'] < a['_x'] < s['x0'] for a in att):
                     for n in notes:
                         if n['t'] == recit['t'] and v + 1 in n['paroles']:
                             n['paroles'][v + 1].setdefault('suite', []).append((s['t'], types[i]))
         p['_lie_fin'] = fin_mot
+    deux = [k not in faites and voix_paroles.lignes_de_voix(ns) for k, ns in enumerate(par_portee)]
+    for k in range(1, len(sst)):
+        if k not in faites and not deux[k]:
+            voix_paroles.par_le_rythme(par_portee[k - 1], par_portee[k])
 
 
 def _tempos(sg, sst, mrec, page):

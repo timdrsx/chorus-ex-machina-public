@@ -78,13 +78,18 @@ def vocalise(texte):
 
 
 def _mots(notes, couplet):
-    """Mots d'un couplet d'une portée : [(texte du mot, [notes])], syllabes reliées par leur syllabique."""
-    out, cur = [], None
+    """Mots d'un couplet d'une portée : [(texte du mot, [notes])], syllabes reliées par leur syllabique. Deux voix qui
+    chantent la même syllabe au même instant ne la disent qu'une fois (« hum-ble » n'est pas « hum », puis « humble »)."""
+    out, cur, avant = [], None, None
     for n in notes:
         ly = n['paroles'].get(couplet)
         if not ly:
             continue
         syl = ly.get('syl', 'single')
+        if out and avant == (n['t'], ly['texte'], syl):
+            out[-1][1].append(n)
+            continue
+        avant = n['t'], ly['texte'], syl
         if cur is None or syl in ('begin', 'single'):
             cur = ['', []]
             out.append(cur)

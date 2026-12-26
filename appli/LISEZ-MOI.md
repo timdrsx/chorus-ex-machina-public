@@ -153,6 +153,7 @@ pas de reprises, et seuls les tempos chiffrés.
 
 - `moteur/lecture.py` : lecture des formats vers un modèle commun.
 - `moteur/lignes.py` : pupitres et divisions, partition de contrôle.
+- `moteur/voix_paroles.py` : à quelle voix va chaque texte d'un PDF (étiquettes « T.{ », « A&T: », rythme).
 - `moteur/parties.py` : parties d'une messe ou d'un recueil (titres, découpage).
 - `moteur/paroles.py` : prononciation (règles pour le latin, dictionnaire CMU pour l'anglais, espeak-ng sinon).
 - `moteur/chant.py` : voix DiffSinger (ONNX, processeur), carte des temps.

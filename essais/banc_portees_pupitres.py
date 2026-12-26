@@ -27,7 +27,8 @@ from moteur import lignes, vectoriel  # noqa: E402
 
 
 CACHE = Path('livraisons/portees_pupitres')
-LECTEUR = ('vectoriel', 'texte_pdf', 'formes', 'lettres', 'etiquettes', 'texte_contours', 'pdf_vectoriel', 'fredonne')
+LECTEUR = ('vectoriel', 'texte_pdf', 'formes', 'lettres', 'etiquettes', 'texte_contours', 'pdf_vectoriel', 'fredonne',
+           'voix_paroles')
 
 
 def lit(f):

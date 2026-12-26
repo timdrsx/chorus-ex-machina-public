@@ -273,7 +273,7 @@ def _rattrape(line, emprunt, avec, couplet):
         return mesure + 1 not in avec and derniere.get(mesure, t) < t and ly['syl'] in ('begin', 'single')
     out, suit = [], False
     for i, e in enumerate(line):
-        if e['pitch'] is None or e.get('fredonne'):
+        if e['pitch'] is None or e.get('fredonne') or e.get('propres'):
             out.append(e)
             suit = False
             continue
@@ -739,7 +739,7 @@ def _ajoute(line, a, b, x, debut, couplet, externes=None):
     if attaque:
         ly = _couplet(x['paroles'], x['passage'], couplet)
         tenue = x.get('liee') and prev and prev['pitch'] == x['pitch']
-        if ly is None and not tenue:
+        if ly is None and not tenue and not x.get('propres'):  # (propres : voix_paroles a décidé, c'est un mélisme)
             v = x.get('voix_lue', x['voix'])
             autres = sorted(debut[a], key=lambda y: (y['voix'] != v, _vid(y['voix'])))
             for y in autres + ([] if fred else (externes or {}).get(a, [])):
@@ -755,6 +755,8 @@ def _ajoute(line, a, b, x, debut, couplet, externes=None):
         prev['po'] = prev.get('po') or x['po']
         return
     ev = {'t': a, 'dur': b - a, 'pitch': x['pitch'], 'po': x['po'], 'mesure': x['mesure']}
+    if x.get('propres'):
+        ev['propres'] = True
     if ly:
         ev['texte'], ev['syl'] = ly['texte'], ly['syl']
         if ly.get('suite'):
@@ -820,11 +822,31 @@ def _construit_entree(p, s, structure, divs, couplet, emprunt):
     return [_enchaine(x, y) for x, y in zip(construit(avant, divs, couplet, emprunt), bas)]
 
 
+def _decidees(notes, s):
+    """Notes d'une portée relue après une correction : le fichier ne dit ni quelles paroles la lecture a décidées voix par
+    voix (« propres »), ni les passages fredonnés, ni où ils finissent (la suite reprend parfois les paroles d'une autre
+    portée) ; la structure du projet s'en souvient (separe). Un « Hum » ajouté dans l'éditeur garde son passage."""
+    propres, modes = set(s.get('propres') or ()), dict(map(tuple, s.get('fredonne') or ()))
+    out, connu = [], False
+    for x in sorted(notes, key=lambda x: x['t']):
+        x = dict(x, propres=True) if x['mesure'] in propres else dict(x)
+        if x['paroles']:
+            connu = False
+        elif float(x['t']) in modes:
+            x['fredonne'], connu = modes[float(x['t'])], True
+        elif connu:
+            x.pop('fredonne', None)
+        out.append(x)
+    return out
+
+
 def _entouree(partition, s):
     """La portée chantée et, si elle était écrite avec d'autres pupitres (« S/A », separe), ce qu'ils chantent : une syllabe
     n'est souvent écrite que pour l'un des deux. La partition séparée le sait par « entour » ; relue après une correction,
     elle le retrouve sur les portées séparées d'une même portée (« ecrits_avec »)."""
     p = _chantee(partition, s)
+    if not p.get('entour') and (s.get('propres') or s.get('fredonne')):
+        p = dict(p, notes=_decidees(p['notes'], s))
     if p.get('entour') or not s.get('ecrits_avec'):
         return p
     portees = partition['portees']
@@ -888,7 +910,7 @@ def _part_du_pupitre(portee, divisions, k):
     notes.sort(key=lambda x: (x['t'], -x['pitch']))
     for t, g in itertools.groupby(notes, key=lambda x: x['t']):
         x = next(g)
-        if x['paroles'] or x.get('liee') or any(y['paroles'] for y in g):
+        if x['paroles'] or x.get('liee') or x.get('propres') or any(y['paroles'] for y in g):
             continue
         autres = sorted(au[t], key=lambda y: (y['voix'] != x['voix'], _vid(y['voix'])))
         x['paroles'] = next((y['paroles'] for y in autres if y['paroles']), {})
@@ -944,6 +966,8 @@ def plan_separation(partition):
     chantees = [s for s in structure if s['chante']]
     noms = [pu['nom'] for s in chantees for pu in s['pupitres']]
     if all(len(s['pupitres']) == 1 and s.get('rang') is None for s in chantees) and len(set(noms)) == len(noms):
+        for s in chantees:
+            _retient(partition, s, partition['portees'][s['index']])
         return None, structure
     sortie, place, sources = [], {}, []
     par_nom = {}
@@ -982,6 +1006,22 @@ def plan_separation(partition):
 def portee_seule(origines):
     """Portée lue où le pupitre est écrit seul, s'il y en a une (sa clé vaut pour tout le pupitre), sinon la première."""
     return next((s for s, _ in origines if len(s['pupitres']) == 1), origines[0][0])['index']
+
+
+def _retient(partition, s, p):
+    """Note dans la structure ce qu'un fichier d'édition tiré d'un PDF ne dira pas (_decidees) : les mesures d'une portée aux
+    paroles décidées voix par voix, et ses passages fredonnés."""
+    if not partition.get('source', '').startswith('PDF'):
+        return
+    par_mesure = defaultdict(list)
+    for x in p['notes']:
+        par_mesure[x['mesure']].append(bool(x.get('propres')))
+    propres = sorted(m for m, v in par_mesure.items() if all(v))
+    modes = {float(x['t']): x['fredonne'] for x in p['notes'] if x.get('fredonne') and not x['paroles']}
+    if propres:
+        s['propres'] = propres
+    if modes:
+        s['fredonne'] = sorted(map(list, modes.items()))
 
 
 def separe(partition, plan=None):
@@ -1040,6 +1080,7 @@ def separe(partition, plan=None):
         avec = [c for c in range(len(sortie)) if c != n and lues[n] is not None and lues[c] == lues[n]]
         if avec:
             e['ecrits_avec'] = avec
+        _retient(partition, e, nouvelles[n])
     alertes = [dict(a, portee=place.get((a['portee'], 0))) if a.get('portee') is not None else a
                for a in partition.get('alertes', [])]
     return dict(partition, portees=nouvelles, alertes=alertes), sortie
@@ -1343,7 +1384,9 @@ def musicxml_portees(partition, chemin):
                     if len(par_voix) > 1:
                         x.stemDirection = 'down' if vi % 2 else 'up'
                     _lie(x, ns, departs)
-                    ici = _ecrit_paroles(x, next((n['paroles'] for n in ns if n['paroles']), {}), dites.get(a))
+                    # paroles décidées voix par voix : écrites sous chacune, même pareilles (_decidees n'en cherche pas)
+                    ici = _ecrit_paroles(x, next((n['paroles'] for n in ns if n['paroles']), {}),
+                                         None if any(n.get('propres') for n in ns) else dites.get(a))
                     if not any(n.get('liee') for n in ns):  # une syllabe sur une arrivée de liaison ne se relit pas
                         dites.setdefault(a, ici)
                     voix.append(x)

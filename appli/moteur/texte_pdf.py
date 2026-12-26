@@ -32,16 +32,22 @@ ACCORD = re.compile(r"^((Do|Ré|Re|Mi|Fa|Sol|La|Si)|[A-G])(#|b|♯|♭)?(m|M|maj
 # Cre-a-tor, « ad te », « trois fois saint »). Passer par indication(), qui regarde les voisins
 INDICATION = re.compile(r"^(\d+(re|ère|ème|e)?|1ère|dernière|fois|bis|rit\.?|rall\.?|cresc\.?|dim\.?|decresc\.?|"
                         r"refrain|couplets?|coda|fine|d\.c\.?|d\.s\.?|solo|soli|tutti|ad|lib\.?|libitum|unisson|div\.?|"
-                        r"bouche|fermée|b\.?\s?f\.?|mf|mp|pp|ff|p|f|sfz|tempo|lento|largo|andante|moderato|allegro)$", re.I)
+                        r"bouche|fermée|b\.?\s?f\.?|mf|mp|pp|ff|p|f|sfz|stacc\.?|staccato|legato|tempo|lento|largo|larghetto|"
+                        r"adagio|adagietto|andante|andantino|moderato|allegretto|allegro|vivace|presto|maestoso)$", re.I)
 
 # « b.f. », « BF » (bouche fermée) : pas une parole, mais à la place d'une ligne de couplet, que les suivantes gardent
 BOUCHE_FERMEE = re.compile(r"^(b\.?\s?f\.?|bouche|fermée)$", re.I)
 
-# étiquette de pupitre devant une entrée (« B: », « T.B. : », « S&A: », « Hommes : »), pas une parole ; les
+# étiquette de pupitre devant une entrée (« B: », « T.{ », « T.B. : », « S&A: », « Hommes : »), pas une parole ; les
 # lettres et noms commencent par une majuscule (« a: », « ta: », « là-bas: » sont des syllabes)
 LETTRE = re.compile(r'[^\W\d_]')  # une lettre, de n'importe quelle écriture (pas un chiffre, ni un symbole)
-ETIQUETTE = re.compile(r"^([SATB](\.?\s?[&/+,-]?\s?[SATB])*|(?=[A-ZÉ])(?i:sop\w*|alt\w*|t[ée]n\w*|bas\w*|hommes|femmes|tous|"
-                       r"sol[oi]|soliste|ch(œ|oe)urs?))\.?\s?:$")
+_PUPITRE = (r"([SATB](\.?\s?[&/+,-]?\s?[SATB])*|(?=[A-ZÉ])(?i:sop\w*|alt\w*|t[ée]n\w*|bas\w*|hommes|femmes|tous|"
+            r"sol[oi]|soliste|ch(œ|oe)urs?))\.?")
+ETIQUETTE = re.compile(rf"^{_PUPITRE}(&{_PUPITRE})*\s?[:{{]$")
+# mots d'avant la fin d'une étiquette : « S, A & B : », « Sopranos et Alti : » (le « & » seul n'est pas une syllabe)
+DEBUT_ETIQUETTE = re.compile(rf"^({_PUPITRE}),?$")
+# crédits en tête de page : « T: P. Martin » (texte) à côté de « M: J. Dupont » (musique), pas des ténors
+CREDIT = re.compile(r"^(?i:m|mus\w*|p|par\w*|text\w*|h|harm\w*|arr\w*)\.?\s?:$")
 
 
 
@@ -49,14 +55,14 @@ def indication(s, syl):
     """La syllabe « s » est-elle une indication (nuance, « 2e fois », « ad lib. »), et non une parole ? Les mots qui sont
     aussi des paroles se jugent à leur voisin sur la même ligne de « syl »."""
     mot = s['t'].lower()
-    if mot not in ('a', 'ad', 'fois'):
+    if mot not in ('a', 'ad', 'fois', 'non'):
         return bool(INDICATION.match(s['t']))
     ligne = [o for o in syl if o is not s and abs(o['y'] - s['y']) < 1]
     if mot == 'fois':
         # (« 3 fois » : le chiffre seul n'est pas une syllabe, « fois » n'a alors rien à sa gauche)
         gauche = max((o for o in ligne if o['x'] < s['x']), key=lambda o: o['x'], default=None)
         return gauche is None or bool(INDICATION.match(gauche['t']))
-    suite = r'tempo' if mot == 'a' else r'lib\.?|libitum\.?'
+    suite = {'a': r'tempo', 'ad': r'lib\.?|libitum\.?', 'non': r'stacc\.?|staccato|legato'}[mot]
     return any(re.fullmatch(suite, o['t'], re.I) and not o['lie'] and 0 < o['x0'] - s['x'] < 4 * s['taille'] for o in ligne)
 
 
@@ -401,13 +407,36 @@ def syllabes_page(page, exclues=(), invisibles=True):
                 tirets.append(((it[1].x + it[2].x) / 2, it[1].y, True))
             elif it[0] == 're' and it[1].height < 1.2 and 1.5 < it[1].width < 9:
                 tirets.append(((it[1].x0 + it[1].x1) / 2, (it[1].y0 + it[1].y1) / 2, True))
-    # deux-points détaché (« B : ») : rattaché au mot qui le précède, pour reconnaître les étiquettes
+    # deux-points ou accolade détachés (« B : », « T. { ») : rattaché au mot qui le précède, pour reconnaître les étiquettes
     for x in out:
-        if x['t'] == ':':
+        if x['t'] in (':', '{'):
             g = [o for o in out if o is not x and abs(o['y'] - x['y']) < 1 and 0 < x['x0'] - o['x'] < 1.5 * x['taille']]
             if g:
                 o = max(g, key=lambda o: o['x'])
-                o['t'] += ':'
+                o['t'] += x['t']
+    # « B: ne méprisez pas ... » : les points, sans lettre, ne restent pas ; le mot d'avant s'en souvient (voix_paroles)
+    for x in out:
+        if re.fullmatch(r'\.{2,}|…', x['t']):
+            g = [o for o in out if o is not x and abs(o['y'] - x['y']) < 1 and 0 < x['x0'] - o['x'] < 4 * x['taille']]
+            if g:
+                max(g, key=lambda o: o['x'])['points'] = True
+    # étiquette en plusieurs mots : réunie en un seul, « S&A&B: »
+    for x in out:
+        while ETIQUETTE.match(x['t']):
+            g = max((o for o in out if o is not x and abs(o['y'] - x['y']) < 1 and o['x'] < x['x']), key=lambda o: o['x'],
+                    default=None)
+            if g is not None and g['t'] in ('et', '&') and x['x0'] - (2 * g['x'] - g['x0']) < x['taille']:
+                g['t'] = ''
+                g['x'] = g['x0'] = -1e6
+                continue
+            if g is None or g['lie'] or not DEBUT_ETIQUETTE.match(g['t']) \
+                    or x['x0'] - (2 * g['x'] - g['x0']) > 2.2 * x['taille']:
+                break
+            fin = 2 * x['x'] - x['x0']
+            x.update(t=g['t'].rstrip(',. ') + '&' + x['t'], x0=g['x0'], x=(g['x0'] + fin) / 2)
+            g['t'] = ''
+            g['x'] = g['x0'] = -1e6
+    out = [x for x in out if x['t']]
     # ligne de droits d'auteur (« © Festival Saint Jean, … St Quentin ») : pas des paroles, toute la ligne
     droits = {round(x['y']) for x in out if '©' in x['t'] or re.fullmatch(r'(?i)copyright|\(c\)', x['t'])}
     out = [x for x in out if not any(abs(x['y'] - y) <= 1 for y in droits)]

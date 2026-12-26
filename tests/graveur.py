@@ -279,6 +279,7 @@ class Silence:
     valeur: F
     decalage: float = 0.0      # en interlignes, vers le haut (silences empilés de deux voix)
     pause: bool = False        # pause de mesure entière (glyphe de pause, durée = la mesure)
+    pendue: bool = False       # pause gravée avec le caractère de la demi-pause, pendu sous la ligne du milieu (MuseScore 4.6)
     trace: bool = True
 
     @property
@@ -712,7 +713,10 @@ def _silence(pg, e, x, top, bas, a, b):
     if e.pause or e.valeur == 4:
         # pause : centrée dans la mesure, pendue sous la 4e ligne
         xp = (a + b) / 2 - 0.6 * SP if e.pause else x
-        pg.glyphe('pause', xp, top + SP - e.decalage * SP)
+        if e.pendue:
+            pg.glyphe('demi_pause', xp, mid + 0.6 * SP)
+        else:
+            pg.glyphe('pause', xp, top + SP - e.decalage * SP)
         return
     sym = {2: 'demi_pause', 1: 'soupir', F(1, 2): 'demi_soupir'}[e.valeur]
     pg.glyphe(sym, x, mid - e.decalage * SP)

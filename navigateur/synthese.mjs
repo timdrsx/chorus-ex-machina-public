@@ -166,6 +166,27 @@ async function vocodeParMorceaux(session, feeds) {
   return { data: onde, dims: [1, T * HOP] };
 }
 
+// Diffusion par morceaux, avec le même bruit (iPhone) : le modèle ne mêle que des trames voisines (convolutions de 31 trames),
+// et une marge de 128 trames rend le mel d'un bloc à 7e-5 près (essais du rapport 29 ; un autre tirage de bruit : 0,58 en
+// moyenne). La mémoire de la carte graphique ne suit plus la longueur de la phrase.
+const DIFFUSION_MORCEAU = 1024;
+const DIFFUSION_MARGE = 128;
+const BRUIT_DIFFUSION = '/diffusion/RandomNormalLike_output_0';
+export async function diffuseParMorceaux(ort, session, feeds, lance = (f) => f(), pas = DIFFUSION_MORCEAU) {
+  const T = feeds.condition.dims[1], C = feeds.condition.dims[2], cond = feeds.condition.data, bruit = feeds[BRUIT_DIFFUSION].data;
+  const mel = new Float32Array(T * 128);
+  for (let a = 0; a < T; a += pas) {
+    const b = Math.min(T, a + pas), s = Math.max(0, a - DIFFUSION_MARGE), e = Math.min(T, b + DIFFUSION_MARGE);
+    const x = new Float32Array(128 * (e - s));  // bruit [1, 1, 128, trames]
+    for (let k = 0; k < 128; k++) x.set(bruit.subarray(k * T + s, k * T + e), k * (e - s));
+    const y = (await lance(() => session.run({ ...feeds, condition: new ort.Tensor('float32', cond.slice(s * C, e * C), [1, e - s, C]),
+      [BRUIT_DIFFUSION]: new ort.Tensor('float32', x, [1, 1, 128, e - s]) }))).mel.data;
+    mel.set(y.subarray((a - s) * 128, (b - s) * 128), a * 128);
+    if (b === T) break;
+  }
+  return { data: mel, dims: [1, T, 128] };
+}
+
 // Le moteur de calcul vu de Python : globalThis.chorus.{onnx, espeak, mp3}
 // voc : EP du vocodeur, ht : EP du flot de hauteur ; 'auto' (le même que la diffusion), 'webgpu' ou 'wasm'
 // cache : storageBufferCacheMode du WebGPU (onnxruntime-web : 'bucket' par défaut, garde tous les tampons d'une
@@ -249,7 +270,9 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
     } else if (genre === 'acoustique') {
       const [avant, diffusion] = await sessionsVoix(banque);
       const { condition } = await unParUn(() => avant.run(choisis(feeds, avant)));
-      sortie = (await unParUn(() => diffusion.run(choisis({ ...feeds, condition }, diffusion)))).mel;
+      const entrees = choisis({ ...feeds, condition }, diffusion);
+      sortie = peuDeMemoire() && condition.dims[1] > DIFFUSION_MORCEAU + 2 * DIFFUSION_MARGE
+        ? await diffuseParMorceaux(ort, diffusion, entrees, unParUn) : (await unParUn(() => diffusion.run(entrees))).mel;
     } else {
       const e = voc === 'auto' ? ep : voc;
       vocodeur[e] ??= session('vocoder.onnx', e);

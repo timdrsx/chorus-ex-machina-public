@@ -920,7 +920,8 @@ class Projet:
 
     def generer(self):
         avant = TRAVAUX.get(self.id) or {}
-        TRAVAUX[self.id] = job = {'etat': 'en cours', 'debut': time.time(), 'message': 'Préparation…',
+        TRAVAUX[self.id] = job = {'etat': 'en cours', 'message': 'Préparation…',
+                                  'debut': avant['debut'] if avant.get('etat') == 'en cours' and avant.get('debut') else time.time(),
                                   'lignes': {}, 'fichiers': []}
         if avant.get('etat') == 'en cours' and avant.get('annule'):  # annulée avant même d'avoir commencé
             job['annule'] = True

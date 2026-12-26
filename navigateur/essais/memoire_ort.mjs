@@ -25,9 +25,10 @@ for (const c of args) {
   const nav = await puppeteer.launch({ executablePath: process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: 'new',
     userDataDir: profil, args: ['--no-first-run', '--enable-unsafe-webgpu', '--enable-features=Vulkan'] });
   const page = await nav.newPage();
-  page.on('pageerror', (e) => console.log('erreur', e.message));
+  let faux; const erreur = new Promise((ok) => { faux = ok; });
+  page.on('pageerror', (e) => faux({ erreur: e.message, etapes: [] }));
   await page.goto(`http://127.0.0.1:8683/banc/memoire_ort.html?${c}`);
-  const r = await page.waitForFunction(() => window.resultat, { timeout: 180_000 }).then((h) => h.jsonValue()).catch((e) => ({ erreur: e.message, etapes: [] }));
+  const r = await Promise.race([erreur, page.waitForFunction(() => window.resultat, { timeout: 180_000 }).then((h) => h.jsonValue()).catch((e) => ({ erreur: e.message, etapes: [] }))]);
   console.log(`\n== ${c}  ${r.erreur ?? `somme ${r.somme}`}`);
   for (const e of r.etapes) console.log('  ' + e.join(' '));
   console.log(`  TOTAL au pic : ${Math.max(0, ...r.etapes.map((e) => e[3] + e[7]))} Mo, ${r.etapes.reduce((s, e) => s + e[1], 0).toFixed(1)} s`);

@@ -21,10 +21,10 @@ const CHANT = q.has('chant');
 let chantFini = false;
 // où en est le chant et ce qu'il tient en mémoire : gardé par la page, pour savoir ce qui l'a fait tomber (api.js)
 const trace = (x) => { if (CHANT) postMessage({ type: 'trace', trace: { ...x, python_mo: python_mo() } }); };
-async function renouvelle(chant, processeur = false) {
+async function renouvelle(chant) {
   await stockage.synchronise();
   console.info(`Mémoire du moteur remplacé : Python ${python_mo()} Mo, onnxruntime ${stats?.memoire_wasm?.mo ?? 0} Mo`);
-  postMessage({ type: 'renouvelle', chant, processeur });
+  postMessage({ type: 'renouvelle', chant });
   return new Promise(() => {});  // ce Worker n'a plus rien à faire : la page l'arrête
 }
 // Python arrêté net (erreur fatale de Pyodide : plus aucun appel n'aboutit) : la page le dit au lieu d'attendre sans fin
@@ -80,7 +80,6 @@ self.chorusSite = {
   modeChant: CHANT,
   trace: (etape) => trace({ etape }),
   renouvelle,
-  surCarte: () => stats.ep === 'webgpu',
   finChant: () => { chantFini = CHANT; },
   chargeStem: (ident, nom) => stockage.chargeStem(ident, nom),
   oublieStems: (ident) => stockage.oublieStems(ident),

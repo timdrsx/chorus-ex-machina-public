@@ -20,6 +20,7 @@ Ici, seulement ce qui change entre un serveur à fils et un Worker de navigateur
 """
 import json
 import re
+import time
 from pathlib import Path
 
 import numpy as np
@@ -124,18 +125,13 @@ def ligne_chantee(P, cle):
 SUITE = 'suite.txt'  # dans le projet : la génération continue dans le Worker suivant (page non tombée)
 
 
-# Phrase (secondes, d'un seul tenant) au-delà de laquelle un iPhone chante sur le processeur : la mémoire de la carte graphique
-# suit la plus longue phrase et compte dans les 2 Go de la page (4 600 trames : 1 129 Mo, contre 518 sur le processeur)
-PHRASE_CARTE_S = 25
-
-
-def _moteur_neuf(processeur=False):
+def _moteur_neuf():
     """Remplace ce Worker par un neuf en mode chant, qui reprendra les générations demandées. Ne revient pas."""
     while api.LECTURES:  # une lecture en cours finit d'abord : le mode chant ne sait pas lire
         dort(0.5)
     for ident in api._FILE_GENERATIONS:
-        (projet.RACINE / ident / SUITE).write_text('1')
-    _attend(_js().renouvelle(True, processeur))
+        (projet.RACINE / ident / SUITE).write_text(str((projet.TRAVAUX.get(ident) or {}).get('debut') or time.time()))
+    _attend(_js().renouvelle(True))
 
 
 def _deja_chantee(P, f):
@@ -161,8 +157,9 @@ def reprend_generation(P):
     le processeur, avec bien moins de mémoire (api.js, tombee)."""
     suite = P.dir / SUITE
     if suite.exists():
+        debut = float(suite.read_text())  # celui de la demande : temps écoulé et restant de la page
         suite.unlink()
-        return True
+        return debut
     f = P.dir / REPRISES
     deja = int(f.read_text() or 0) if f.exists() else 0
     if deja >= 1:
@@ -187,9 +184,6 @@ def synthese_site(taches, tmap, progres=None, coeurs=None, arret=None):
     chant_seul = _js().modeChant
     # dernière ligne qui se sert de chaque phrase : ensuite, elle quitte la mémoire
     phrases = [chant.phrases_ligne(t['evts'], t['syl'], tmap, t['p']) for t in taches]
-    if chant_seul and _js().surCarte() and max((n[-1]['t1'] - n[0]['t0'] for phs in phrases for _, _, n in phs),
-                                               default=0) > PHRASE_CARTE_S:
-        _moteur_neuf(processeur=True)
     derniere = {(t['banque'], t['style'], k): i for i, (t, phs) in enumerate(zip(taches, phrases)) for k, _, _ in phs}
     for i, (t, phs) in enumerate(zip(taches, phrases)):
         cles = [((t['banque'], t['style'], k), k) for k, _, _ in phs]

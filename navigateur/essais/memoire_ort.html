@@ -18,7 +18,7 @@ const { installeRecyclage, vide } = await import('/tampons_gpu.mjs');
 if (EP === 'webgpu') installeRecyclage({ max: q.has('max') ? Number(q.get('max')) * 1e6 : Infinity, ecart: Number(q.get('ecart') ?? 2) });
 const ort = await import('/node_modules/onnxruntime-web/dist/' + (q.get('pack') ?? 'ort.all.min.mjs'));
 ort.env.wasm.numThreads = 4; ort.env.wasm.wasmPaths = '/node_modules/onnxruntime-web/dist/';
-const { modeleLeger } = LEGER ? await import('/synthese.mjs') : {};
+const { modeleLeger, diffuseParMorceaux } = LEGER ? await import('/synthese.mjs') : {};
 const etapes = [];
 const note = (nom, t) => { etapes.push([nom, +((performance.now() - t) / 1000).toFixed(1), 'wasm', mo(memoires.reduce((s, m) => s + m.buffer.byteLength, 0)), 'gpu tenu', mo(gpu), 'pic', mo(pic)]); pic = gpu; };
 async function session(nom, ep) {
@@ -50,7 +50,17 @@ try {
   const a = await session('linguistique', 'wasm'); e.encoder_out = (await run(a, 'linguistique')).encoder_out;
   const b = await session('hauteur', EP); await run(b, 'hauteur');
   const c = await session('albus_avant', 'wasm'), d = await session('albus_diffusion', EP);
-  e.condition = (await run(c, 'avant')).condition; const { mel } = await run(d, 'diffusion');
+  e.condition = (await run(c, 'avant')).condition; 
+  const coupe = Number(q.get('coupe')), t0 = performance.now();
+  const parMorceaux = async () => diffuseParMorceaux(ort, d, Object.fromEntries(d.inputNames.map((k) => [k, e[k]])), undefined, coupe);
+  // &coupe=1024&seul=1 : par morceaux seulement (mémoire) ; &coupe=1024 : comparée à celle d'un bloc
+  const mel = q.get('seul') ? await parMorceaux() : (await run(d, 'diffusion')).mel;
+  if (q.get('seul')) { note('diffusion par morceaux', t0); vide(); }
+  if (coupe && !q.get('seul')) {
+    const t = performance.now(), y = await parMorceaux();
+    let m = 0; for (let i = 0; i < y.data.length; i++) m = Math.max(m, Math.abs(y.data[i] - mel.data[i]));
+    note(`diffusion par morceaux (écart max ${m.toExponential(1)})`, t); vide();
+  }
   const v = await session('vocoder', EP), K = M + 64;
   const x = { mel: T('float32', mel.data.slice(0, K * 128), [1, K, 128]), f0: T('float32', f(K, 220), [1, K]), '/generator/m_source/l_sin_gen/RandomUniform_output_0': T('float32', f(9, 0), [1, 1, 9]),
     '/generator/m_source/l_sin_gen/RandomNormalLike_output_0': T('float32', normal(K * 512 * 9), [1, K * 512, 9]) };

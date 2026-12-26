@@ -64,7 +64,7 @@ def test_moteur_neuf_reprend_la_generation(banc):
     """Le Worker remplacé exprès (iPhone) n'est pas une page tombée : la génération continue dans le suivant."""
     banc.js.peu = True
     demandes = []
-    banc.js.renouvelle = lambda chant, processeur: demandes.append(chant)
+    banc.js.renouvelle = demandes.append
     banc.site._attend, vrai = (lambda p: p), banc.site._attend
     try:
         banc.api.generer(banc.ident)
@@ -72,6 +72,8 @@ def test_moteur_neuf_reprend_la_generation(banc):
     finally:
         banc.site._attend = vrai
     assert demandes == [True]
+    debut = banc.api.TRAVAUX[banc.ident]['debut']
     assert banc.ouvre() == ('en cours', True)
+    assert banc.api.TRAVAUX[banc.ident]['debut'] == debut  # le temps écoulé ne repart pas de zéro
     assert banc.ouvre() == ('en cours', True)  # si la page tombe ensuite : une seule reprise
     assert banc.ouvre() == ('erreur', False)

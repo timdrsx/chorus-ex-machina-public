@@ -718,8 +718,11 @@ def travail(ident):
         g = P.etat.get('derniere_generation')
         return {'etat': 'fini' if g else 'aucun', **(g or {})}
     if j is None and REPRISE and P.etat.get('generation_demandee') and P.etat.get('statut') == 'pret':
-        if REPREND_GENERATION(P):
+        debut = REPREND_GENERATION(P)
+        if debut:
             _lance_generation(P)  # génération coupée (onglet fermé) : les lignes déjà chantées ne sont pas refaites
+            if debut is not True:
+                TRAVAUX[ident]['debut'] = debut
         else:  # relancée d'elle-même, elle ferait retomber la page à chaque ouverture, sans qu'on puisse l'arrêter
             P.etat.pop('generation_demandee', None)
             P.sauve()

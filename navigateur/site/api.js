@@ -44,6 +44,28 @@
   let suivant = 0;
   let w = null;
 
+  // Trace du chant sur iPhone (travail_site.mjs) : iOS ferme la page sans prévenir ni laisser d'erreur. La dernière trace dit à
+  // l'ouverture suivante si la page est tombée (elle n'a pas été quittée) et où ; si c'était avec la carte graphique,
+  // cet appareil chante ensuite sur le processeur : plus lent, moitié moins de mémoire.
+  const TRACE = 'chorus-trace', PROCESSEUR = 'chorus-chant-processeur';
+  const memo = (cle, x) => {
+    try {
+      if (x === undefined) return JSON.parse(localStorage.getItem(cle));
+      if (x === null) localStorage.removeItem(cle); else localStorage.setItem(cle, JSON.stringify(x));
+    } catch { /* stockage refusé */ }
+    return null;
+  };
+  const tombee = memo(TRACE);
+  memo(TRACE, null);
+  if (tombee?.calcul === 'webgpu') memo(PROCESSEUR, 1);
+  let calcul = null;
+  function noteTrace(t) {
+    if (t) calcul = t.calcul ?? calcul;
+    memo(TRACE, t && { ...t, calcul, quand: new Date().toISOString() });
+  }
+  addEventListener('pagehide', () => memo(TRACE, null));
+  window.CHORUS_SITE.trace = () => (tombee ? `La page est tombée : ${JSON.stringify(tombee)}` : null);
+
   async function demarreMoteur() {
     // site public (site/assemble.mjs) : pret() de site/web/site.mjs d'abord (fichiers lourds en cache, avec
     // progression) ; window.CHORUS_AVANT_MOTEUR est posé par la page /chanter/
@@ -69,7 +91,9 @@
 
   // iPhone : le chant et le mixage se font chacun dans un Worker neuf (site_web._moteur_neuf), l'ancien rend sa mémoire.
   // Les lectures (GET) restées sans réponse sont redemandées au nouveau ; un envoi ne l'est pas, il a pu être fait.
-  async function renouvelle(chant) {
+  let processeur = false;  // chant à longues phrases : sur le processeur jusqu'à la fin (site_web.PHRASE_CARTE_S)
+  async function renouvelle(chant, surProcesseur) {
+    processeur = chant && (processeur || surProcesseur);
     w.terminate();
     w = null;
     attendMoteur();
@@ -87,11 +111,14 @@
   function lanceWorker(chant = false) {
     const requete = new URLSearchParams(location.search);
     if (chant) requete.set('chant', '1');
+    if (chant && (processeur || memo(PROCESSEUR))) requete.set('ep', 'wasm');
+    calcul = null;
     w = new Worker(`${new URL('travail_site.mjs', ICI).pathname}?${requete}`, { type: 'module' });
     w.onmessage = ({ data: m }) => {
       if (m.type === 'etat') return dit(m.texte);
       if (m.type === 'pret') { window.CHORUS_SITE.stats = m.stats; bandeau.remove(); resoudPret(); return undefined; }
-      if (m.type === 'renouvelle') { renouvelle(m.chant); return undefined; }
+      if (m.type === 'renouvelle') { renouvelle(m.chant, m.processeur); return undefined; }
+      if (m.type === 'trace') { noteTrace(m.trace); return undefined; }
       if (m.type === 'mort') { dit(m.texte); return undefined; }  // Python arrêté : rien n'aboutira avant un rechargement
       if (m.type === 'panne') { rejettePret(new Error(m.texte)); return undefined; }
       // pistes faites (compteur anonyme du site public, chantier 07c : il ne reçoit que ce nombre)

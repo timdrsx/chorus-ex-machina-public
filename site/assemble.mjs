@@ -100,6 +100,15 @@ for (const n of nomsModeles) {
   ajoute(lourds, '/livraisons/modeles/web/' + n, path.join(DIR_MODELES, n));
   modeles.add('/livraisons/modeles/web/' + n);
 }
+// iPhone (rapport 29) : graphes sans poids (navigateur/essais/prepare_legers.py) et onnxruntime sans WebGPU, seulement à la demande
+for (const n of nomsModeles) {
+  for (const f of n.endsWith('.onnx') && n !== 'ppocr.onnx' ? [n.replace('.onnx', '_leger.graphe'), n.replace('.onnx', '_leger.json')] : []) {
+    ajoute(demande, '/livraisons/modeles/web/' + f, path.join(DIR_MODELES, f));
+  }
+}
+for (const f of ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) {
+  ajoute(demande, '/node_modules/onnxruntime-web/dist/' + f, path.join(MODULES, 'onnxruntime-web', 'dist', f));
+}
 const CACHE_MODELES = synthese.match(/const CACHE = '([^']+)'/)[1];
 // PP-OCR (synthese.installeOcr) : alphabet et module Python ; sans eux, ni tempo écrit en contours ni paroles des scans
 if (fs.existsSync(path.join(DIR_MODELES, 'ppocr.json'))) {

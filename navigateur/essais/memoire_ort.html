@@ -1,0 +1,60 @@
+<!doctype html><meta charset="utf-8"><title>Mémoire d'onnxruntime-web</title>
+<script type="module">
+// Mémoire que Safari compte à la page (rapport 29) pour une phrase entière par les cinq modèles : mémoire WebAssembly
+// d'onnxruntime et tampons WebGPU vivants, au pic de chaque modèle. ?ep=webgpu|wasm &leger=0|1 &l=1500 (trames)
+// &morceau=256 (vocodeur) &max=<Mo de tampons gardés> &pack=ort.all.min.mjs ; pilote : memoire_ort.mjs. Résultat dans window.resultat.
+const q = new URLSearchParams(location.search);
+const EP = q.get('ep') ?? 'webgpu', LEGER = q.get('leger') === '1', L = Number(q.get('l') ?? 1500), M = Number(q.get('morceau') ?? 256);
+const W = '/livraisons/modeles/web/', mo = (x) => Math.round(x / 2 ** 20);
+let gpu = 0, pic = 0; const tailles = new WeakMap(), memoires = [];
+const VM = WebAssembly.Memory;
+WebAssembly.Memory = new Proxy(VM, { construct(c, a) { const m = new c(...a); memoires.push(m); return m; } });
+if (self.GPUDevice) {
+  const cb = GPUDevice.prototype.createBuffer, de = GPUBuffer.prototype.destroy;
+  GPUDevice.prototype.createBuffer = function (d) { const b = cb.call(this, d); tailles.set(b, d.size); gpu += d.size; pic = Math.max(pic, gpu); return b; };
+  GPUBuffer.prototype.destroy = function () { gpu -= tailles.get(this) ?? 0; tailles.delete(this); return de.call(this); };
+}
+const { installeRecyclage, vide } = await import('/tampons_gpu.mjs');
+if (EP === 'webgpu') installeRecyclage({ max: q.has('max') ? Number(q.get('max')) * 1e6 : Infinity, ecart: Number(q.get('ecart') ?? 2) });
+const ort = await import('/node_modules/onnxruntime-web/dist/' + (q.get('pack') ?? 'ort.all.min.mjs'));
+ort.env.wasm.numThreads = 4; ort.env.wasm.wasmPaths = '/node_modules/onnxruntime-web/dist/';
+const { modeleLeger } = LEGER ? await import('/synthese.mjs') : {};
+const etapes = [];
+const note = (nom, t) => { etapes.push([nom, +((performance.now() - t) / 1000).toFixed(1), 'wasm', mo(memoires.reduce((s, m) => s + m.buffer.byteLength, 0)), 'gpu tenu', mo(gpu), 'pic', mo(pic)]); pic = gpu; };
+async function session(nom, ep) {
+  const t = performance.now();
+  const o = { executionProviders: [ep], graphOptimizationLevel: 'all' };
+  const oct = async () => (await fetch(W + nom + '.onnx')).blob();
+  const g = LEGER ? await modeleLeger(nom, oct) : null;
+  const s = g ? await ort.InferenceSession.create(g.graphe, { ...o, externalData: g.externalData }) : await ort.InferenceSession.create(new Uint8Array(await (await oct()).arrayBuffer()), o);
+  note('ouvre ' + nom, t); return s;
+}
+let g = 1; const alea = () => { g = (g * 1103515245 + 12345) % 2147483648; return g / 2147483648; };
+const normal = (n, s = 1, m = 0) => Float32Array.from({ length: n }, () => m + s * (alea() + alea() + alea() - 1.5) * 2);
+const T = (t, d, dims) => new ort.Tensor(t, d, dims), f = (n, v) => new Float32Array(n).fill(v), i64 = (n, v) => new BigInt64Array(n).fill(BigInt(v));
+const N = L / 10, e = {
+  tokens: T('int64', i64(N, 5), [1, N]), languages: T('int64', i64(N, 1), [1, N]), durations: T('int64', i64(N, 10), [1, N]), ph_dur: T('int64', i64(N, 10), [1, N]),
+  f0: T('float32', f(L, 220), [1, L]), tension: T('float32', f(L, 0), [1, L]), gender: T('float32', f(L, 0), [1, L]), velocity: T('float32', f(L, 1), [1, L]),
+  spk_embed: T('float32', normal(L * 384, .1), [1, L, 384]), depth: T('float32', f(1, 1), []), steps: T('int64', i64(1, 20), []),
+  note_midi: T('float32', f(L / 50, 60), [1, L / 50]), note_dur: T('int64', i64(L / 50, 50), [1, L / 50]), pitch: T('float32', f(L, 60), [1, L]), expr: T('float32', f(L, 1), [1, L]),
+  retake: T('bool', new Uint8Array(L).fill(1), [1, L]), '/fs2/RandomUniformLike_output_0': T('float32', f(1, .5), [1, 1]),
+  '/diffusion/RandomNormalLike_output_0': T('float32', normal(128 * L), [1, 1, 128, L]), '/RandomUniformLike_output_0': T('float32', f(N, .5), [1, N]),
+  '/pitch_predictor/RandomNormalLike_output_0': T('float32', normal(64 * L), [1, 1, 64, L]) };
+let somme = 0;
+async function run(s, nom, plus = {}) {
+  const t = performance.now(); const x = { ...e, ...plus };
+  const r = await s.run(Object.fromEntries(s.inputNames.map((k) => [k, x[k]]))); note(nom, t); vide();
+  const d = Object.values(r)[0]; for (let i = 0; i < d.data.length; i += 97) somme += Math.abs(d.data[i]); return r;
+}
+try {
+  const a = await session('linguistique', 'wasm'); e.encoder_out = (await run(a, 'linguistique')).encoder_out;
+  const b = await session('hauteur', EP); await run(b, 'hauteur');
+  const c = await session('albus_avant', 'wasm'), d = await session('albus_diffusion', EP);
+  e.condition = (await run(c, 'avant')).condition; const { mel } = await run(d, 'diffusion');
+  const v = await session('vocoder', EP), K = M + 64;
+  const x = { mel: T('float32', mel.data.slice(0, K * 128), [1, K, 128]), f0: T('float32', f(K, 220), [1, K]), '/generator/m_source/l_sin_gen/RandomUniform_output_0': T('float32', f(9, 0), [1, 1, 9]),
+    '/generator/m_source/l_sin_gen/RandomNormalLike_output_0': T('float32', normal(K * 512 * 9), [1, K * 512, 9]) };
+  for (let i = 0; i < 2; i++) await run(v, 'vocodeur ' + M, x);
+  window.resultat = { etapes, somme };
+} catch (x) { window.resultat = { etapes, erreur: String(x.stack ?? x) }; }
+</script>

@@ -17,9 +17,9 @@ let ort = null;
 import { loadPyodide } from '/node_modules/pyodide/pyodide.mjs';
 import { createMp3Encoder } from '/node_modules/wasm-media-encoders/dist/esnext/index.mjs';
 import EspeakModule from '/node_modules/@echogarden/espeak-ng-emscripten/espeak-ng.js';
-import { installeRecyclage, vide } from './tampons_gpu.mjs';
+import { gpuPic, installeRecyclage, vide } from './tampons_gpu.mjs';
 import { appelsRapides } from './appels_python.mjs';
-import { installeMemoire, memoirePartagee } from './memoire_wasm.mjs';
+import { installeMemoire, memoirePartagee, peuDeMemoire } from './memoire_wasm.mjs';
 
 installeMemoire();  // avant le chargement d'onnxruntime-web, ici comme dans homr_page.mjs (qui importe ce fichier)
 
@@ -39,8 +39,8 @@ const BLOC_MP3 = 4096;
 const VOCODEUR_TRAMES_MAX = { webgpu: Number(new URLSearchParams(self.location.search).get('vocmax') ?? 1024), wasm: 2048 };
 const MORCEAU = 1024;
 // iPhone, iPad (mémoire partagée de 4 Go refusée, memoire_wasm.mjs) : la page y a bien moins de mémoire, carte graphique
-// comprise ; morceaux quatre fois plus courts, mêmes marges
-const MORCEAU_REDUIT = 256;
+// comprise ; morceaux huit fois plus courts, mêmes marges
+const MORCEAU_REDUIT = 128;
 const morceau = () => (memoirePartagee.reduite ? MORCEAU_REDUIT : MORCEAU);
 // tampons WebGPU gardés d'un calcul à l'autre (tampons_gpu.mjs) ; ?garde=<Mo> pour les essais
 const GARDE_TAMPONS = Number(new URLSearchParams(self.location.search).get('garde') ?? 0) * 1e6;
@@ -67,6 +67,10 @@ export function unParUn(f) {
 const secondes = (t) => +((performance.now() - t) / 1000).toFixed(2);
 
 async function octetsModele(nom, stats) {
+  return new Uint8Array(await (await reponseModele(nom, stats)).arrayBuffer());
+}
+
+async function reponseModele(nom, stats) {
   const url = MODELES + nom;
   let cache = null;
   let rep = null;
@@ -80,7 +84,33 @@ async function octetsModele(nom, stats) {
     if (!rep.ok) throw new Error(`Modèle introuvable : ${nom}`);
     if (cache) await cache.put(url, rep.clone());
   }
-  return new Uint8Array(await rep.arrayBuffer());
+  return rep;
+}
+
+// float16 -> float32, valeurs exactes (Float16Array manque encore à des navigateurs)
+let table16 = null;
+function versFloat32(u16, out, a) {
+  if (!table16) {
+    table16 = new Float32Array(65536);
+    for (let h = 0; h < 65536; h++) {
+      const s = h & 0x8000 ? -1 : 1, e = (h >> 10) & 31, m = h & 1023;
+      table16[h] = s * (e === 31 ? (m ? NaN : Infinity) : e ? 2 ** (e - 15) * (1 + m / 1024) : 2 ** -14 * (m / 1024));
+    }
+  }
+  for (let i = 0; i < u16.length; i++) out[a + i] = table16[u16[i]];
+}
+
+// Ouvre un modèle sans que ses poids passent par la mémoire d'onnxruntime (navigateur/essais/prepare_legers.py) : les poids
+// float16 de <nom>.onnx (blob, lu par morceaux) deviennent des données externes en float32. Mêmes calculs, au bit près.
+export async function modeleLeger(nom, blob) {
+  const [g, t] = await Promise.all([fetch(`${MODELES}${nom}_leger.graphe`), fetch(`${MODELES}${nom}_leger.json`)]);
+  if (!g.ok || !t.ok) return null;  // non préparé : le modèle ordinaire sert
+  const graphe = new Uint8Array(await g.arrayBuffer());
+  const table = await t.json();
+  const source = await blob();
+  const poids = new Float32Array(table.taille / 4);
+  for (const [ou, n, place] of table.poids) versFloat32(new Uint16Array(await source.slice(ou, ou + 2 * n).arrayBuffer()), poids, place / 4);
+  return { graphe, externalData: [{ path: table.fichier, data: new Uint8Array(poids.buffer) }] };
 }
 
 async function liste(url) {
@@ -149,9 +179,11 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
   const webgpu = cache ? { name: 'webgpu', storageBufferCacheMode: cache } : 'webgpu';
   const session = async (nom, e) => {
     const t = performance.now();
-    const o = await octetsModele(nom, stats);  // hors de l'attente : un téléchargement n'arrête pas les autres calculs
-    const s = await unParUn(() => ort.InferenceSession.create(o, {
-      executionProviders: e === 'webgpu' ? [webgpu, 'wasm'] : ['wasm'], graphOptimizationLevel: 'all' }));
+    const options = { executionProviders: e === 'webgpu' ? [webgpu, 'wasm'] : ['wasm'], graphOptimizationLevel: 'all' };
+    const leger = peuDeMemoire() ? await modeleLeger(nom.replace('.onnx', ''), async () => (await reponseModele(nom, stats)).blob()) : null;
+    // hors de l'attente : un téléchargement n'arrête pas les autres calculs
+    const o = leger ? leger.graphe : await octetsModele(nom, stats);
+    const s = await unParUn(() => ort.InferenceSession.create(o, leger ? { ...options, externalData: leger.externalData } : options));
     stats.ouverture_s[nom] = secondes(t);
     return s;
   };
@@ -188,6 +220,8 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
   };
 
   async function calcule(genre, banque, feeds) {
+    globalThis.chorus.trace?.({ etape: genre, trames: (feeds.f0 ?? feeds.pitch ?? feeds.tokens)?.dims[1], calcul: ep,
+      onnx_mo: Math.round((memoirePartagee.memoire?.buffer.byteLength ?? 0) / 2 ** 20), gpu_mo: gpuPic() });
     try {
       return await calculeSession(genre, banque, feeds);
     } catch (e) {
@@ -195,6 +229,9 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
       throw e;
     } finally {
       if (recycle) await unParUn(() => vide(GARDE_TAMPONS));
+      // Safari ne rend les petits objets WebGPU (« bind groups », des milliers par phrase) qu'au ramasse-miettes, que rien ne
+      // presse (onnxruntime n° 33750) : une allocation jetée tout de suite le réveille
+      if (recycle && peuDeMemoire()) new Uint8Array(32 << 20).fill(1, 0, 1);
     }
   }
 
@@ -378,9 +415,6 @@ export async function demarre({ ep = 'webgpu', voc = 'auto', ht = 'auto', cache 
                   calcul_s: { linguistique: 0, hauteur: 0, acoustique: 0, vocodeur: 0 },
                   appels: { linguistique: 0, hauteur: 0, acoustique: 0, vocodeur: 0 }, vocodeur_morceaux: 0,
                   demarrage_s: {} };
-  ort ??= await import('/node_modules/onnxruntime-web/dist/' + PAQUET_ORT);
-  ort.env.wasm.numThreads = fils;
-  ort.env.wasm.wasmPaths = '/node_modules/onnxruntime-web/dist/';
   if (ep === 'webgpu') {
     const ad = navigator.gpu ? await navigator.gpu.requestAdapter() : null;
     if (!ad) {
@@ -392,6 +426,10 @@ export async function demarre({ ep = 'webgpu', voc = 'auto', ht = 'auto', cache 
     }
   }
   stats.ep = ep;
+  // sans carte graphique sur iPhone : le paquet sans WebGPU, deux fois plus petit (code compilé compris)
+  ort ??= await import('/node_modules/onnxruntime-web/dist/' + (ep === 'wasm' && peuDeMemoire() ? 'ort.wasm.min.mjs' : PAQUET_ORT));
+  ort.env.wasm.numThreads = fils;
+  ort.env.wasm.wasmPaths = '/node_modules/onnxruntime-web/dist/';
   let t = performance.now();
   const py = await pythonMoteur({ dit });
   stats.demarrage_s.python = secondes(t);

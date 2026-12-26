@@ -19,10 +19,12 @@ const taches = new Set();
 // à chaque étape, puis un ordinaire quand les pistes sont faites
 const CHANT = q.has('chant');
 let chantFini = false;
-async function renouvelle(chant) {
+// où en est le chant et ce qu'il tient en mémoire : gardé par la page, pour savoir ce qui l'a fait tomber (api.js)
+const trace = (x) => { if (CHANT) postMessage({ type: 'trace', trace: { ...x, python_mo: python_mo() } }); };
+async function renouvelle(chant, processeur = false) {
   await stockage.synchronise();
   console.info(`Mémoire du moteur remplacé : Python ${python_mo()} Mo, onnxruntime ${stats?.memoire_wasm?.mo ?? 0} Mo`);
-  postMessage({ type: 'renouvelle', chant });
+  postMessage({ type: 'renouvelle', chant, processeur });
   return new Promise(() => {});  // ce Worker n'a plus rien à faire : la page l'arrête
 }
 // Python arrêté net (erreur fatale de Pyodide : plus aucun appel n'aboutit) : la page le dit au lieu d'attendre sans fin
@@ -68,6 +70,7 @@ self.chorusSite = {
       .then(() => f.callPromising())
       .catch((e) => { console.error('tâche', e); verifieMort(e); })
       .finally(() => { f.destroy(); taches.delete(p);
+        if (CHANT && !taches.size) postMessage({ type: 'trace', trace: null });
         if (chantFini && !taches.size) renouvelle(false).catch(signale('renouvelle'));
         else stockage.synchronise().catch(signale('synchronise')); });
     taches.add(p);
@@ -75,14 +78,16 @@ self.chorusSite = {
   assure: (ident) => stockage.assure(ident),
   taille: (ident, ...sous) => stockage.taille(ident, ...sous),
   modeChant: CHANT,
+  trace: (etape) => trace({ etape }),
   renouvelle,
+  surCarte: () => stats.ep === 'webgpu',
   finChant: () => { chantFini = CHANT; },
   chargeStem: (ident, nom) => stockage.chargeStem(ident, nom),
   oublieStems: (ident) => stockage.oublieStems(ident),
   chargeStems: (ident) => stockage.chargeStems(ident),
   stemsFinis: (ident) => { stockage.stemsFinis(ident).catch(signale('stemsFinis')); },
   synchronise: () => stockage.synchronise(),
-  peuDeMemoire,  // iPhone : un chant coupé n'y repart pas tout seul (site_web.reprend_generation)
+  peuDeMemoire,  // iPhone, iPad
   pistesFaites: (n) => postMessage({ type: 'pistes', n }),
   // premier scan (site_web._installe_scans) : partie JavaScript de homr, modèles téléchargés avec leur progression
   installeHomr() {
@@ -99,6 +104,7 @@ const pret = (async () => {
                             tampons: q.get('tampons') ?? 'recycle',
                             graine: Number(q.get('graine') ?? 0), dit });
   py = m.py;
+  self.chorus.trace = trace;
   stats = m.stats;
   memoire.moteur = python_mo();
   if (!CHANT) {

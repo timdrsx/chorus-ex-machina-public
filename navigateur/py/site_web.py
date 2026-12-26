@@ -124,13 +124,18 @@ def ligne_chantee(P, cle):
 SUITE = 'suite.txt'  # dans le projet : la génération continue dans le Worker suivant (page non tombée)
 
 
-def _moteur_neuf():
+# Phrase (secondes, d'un seul tenant) au-delà de laquelle un iPhone chante sur le processeur : la mémoire de la carte graphique
+# suit la plus longue phrase et compte dans les 2 Go de la page (4 600 trames : 1 129 Mo, contre 518 sur le processeur)
+PHRASE_CARTE_S = 25
+
+
+def _moteur_neuf(processeur=False):
     """Remplace ce Worker par un neuf en mode chant, qui reprendra les générations demandées. Ne revient pas."""
     while api.LECTURES:  # une lecture en cours finit d'abord : le mode chant ne sait pas lire
         dort(0.5)
     for ident in api._FILE_GENERATIONS:
         (projet.RACINE / ident / SUITE).write_text('1')
-    _attend(_js().renouvelle(True))
+    _attend(_js().renouvelle(True, processeur))
 
 
 def _deja_chantee(P, f):
@@ -139,6 +144,7 @@ def _deja_chantee(P, f):
 
 def _lit_ligne(P, f):
     """La ligne chantée, sans en garder une copie dans le système de fichiers de Pyodide (en mémoire lui aussi)."""
+    _js().trace('mixage')
     _attend(_js().chargeStem(P.id, f.name))
     x = np.load(f)
     _attend(_js().oublieStems(P.id))
@@ -150,16 +156,16 @@ REPRISES = 'reprises.txt'  # dans le projet : générations relancées d'elles-m
 
 def reprend_generation(P):
     """Relancer de lui-même le chant coupé par la fermeture de la page (api.REPREND_GENERATION) ? Une fois au plus sans
-    qu'une ligne de plus soit finie, et jamais sur un appareil qui a peu de mémoire (iPhone) : si c'est le chant qui a
-    fait tomber la page, elle retomberait à chaque ouverture et le site ne s'ouvrirait plus. Le compte part
-    dans l'OPFS avant le premier calcul."""
+    qu'une ligne de plus soit finie : si c'est le chant qui a fait tomber la page, elle retomberait à chaque ouverture et
+    le site ne s'ouvrirait plus. Le compte part dans l'OPFS avant le premier calcul. Sur iPhone, cette reprise se fait sur
+    le processeur, avec bien moins de mémoire (api.js, tombee)."""
     suite = P.dir / SUITE
     if suite.exists():
         suite.unlink()
         return True
     f = P.dir / REPRISES
     deja = int(f.read_text() or 0) if f.exists() else 0
-    if deja >= 1 or _js().peuDeMemoire():
+    if deja >= 1:
         f.unlink(missing_ok=True)
         return False
     f.write_text(str(deja + 1))
@@ -181,6 +187,9 @@ def synthese_site(taches, tmap, progres=None, coeurs=None, arret=None):
     chant_seul = _js().modeChant
     # dernière ligne qui se sert de chaque phrase : ensuite, elle quitte la mémoire
     phrases = [chant.phrases_ligne(t['evts'], t['syl'], tmap, t['p']) for t in taches]
+    if chant_seul and _js().surCarte() and max((n[-1]['t1'] - n[0]['t0'] for phs in phrases for _, _, n in phs),
+                                               default=0) > PHRASE_CARTE_S:
+        _moteur_neuf(processeur=True)
     derniere = {(t['banque'], t['style'], k): i for i, (t, phs) in enumerate(zip(taches, phrases)) for k, _, _ in phs}
     for i, (t, phs) in enumerate(zip(taches, phrases)):
         cles = [((t['banque'], t['style'], k), k) for k, _, _ in phs]
@@ -203,11 +212,11 @@ def synthese_site(taches, tmap, progres=None, coeurs=None, arret=None):
             del rendus[c]
         if chant_seul:
             _attend(_js().oublieStems(_STEMS[0].parent.name))
+            if not rendus:  # rien à partager avec les lignes suivantes : elles se chantent dans un moteur neuf, et le
+                _moteur_neuf()  # mixage, après la dernière, aussi
         else:
             out[t['nom']] = (t['cle'], audio)
         del audio
-    if chant_seul:
-        _moteur_neuf()  # le mixage relit les lignes
     return out
 
 

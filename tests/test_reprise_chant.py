@@ -53,19 +53,18 @@ def test_une_ligne_finie_permet_une_autre_reprise(banc):
     assert banc.ouvre() == ('en cours', True)
 
 
-def test_jamais_sur_un_appareil_a_peu_de_memoire(banc):
-    banc.js.peu = True
+def test_l_arret_est_dit_tel_quel(banc):
     banc.api.generer(banc.ident)
-    assert banc.ouvre() == ('erreur', False)
+    banc.ouvre(), banc.ouvre()
     r = banc.api.appelle('GET', f'/api/projets/{banc.ident}/travail').json
-    assert r['coupee'] and r['message'] == banc.api.COUPEE  # dit tel quel, sans « cas imprévu »
+    assert r['coupee'] and r['message'] == banc.api.COUPEE  # sans « cas imprévu »
 
 
 def test_moteur_neuf_reprend_la_generation(banc):
     """Le Worker remplacé exprès (iPhone) n'est pas une page tombée : la génération continue dans le suivant."""
     banc.js.peu = True
     demandes = []
-    banc.js.renouvelle = demandes.append
+    banc.js.renouvelle = lambda chant, processeur: demandes.append(chant)
     banc.site._attend, vrai = (lambda p: p), banc.site._attend
     try:
         banc.api.generer(banc.ident)
@@ -74,4 +73,5 @@ def test_moteur_neuf_reprend_la_generation(banc):
         banc.site._attend = vrai
     assert demandes == [True]
     assert banc.ouvre() == ('en cours', True)
-    assert banc.ouvre() == ('erreur', False)  # et si la page tombe ensuite, rien ne repart seul
+    assert banc.ouvre() == ('en cours', True)  # si la page tombe ensuite : une seule reprise
+    assert banc.ouvre() == ('erreur', False)

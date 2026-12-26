@@ -20,12 +20,20 @@ const gardes = new Map();  // usage -> [{ b, n }] (n : vraie taille)
 const tailles = new WeakMap();
 const stats = { crees: 0, recycles: 0, vides_mo: 0, garde_max_mo: 0 };
 let garde = 0;
+let tenu = 0;  // octets des tampons de stockage pas encore rendus au pilote
+let pic = 0;
+export function gpuPic() {  // Mo, au plus haut depuis l'appel précédent
+  const p = Math.round(pic / 2 ** 20);
+  pic = tenu;
+  return p;
+}
 let installe = false;
 
 const recyclable = (usage) => (usage & GPUBufferUsage.STORAGE) !== 0
   && (usage & (GPUBufferUsage.MAP_READ | GPUBufferUsage.MAP_WRITE)) === 0;
 
-export function installeRecyclage({ ecart = 2 } = {}) {
+// max : octets gardés au plus (essais seulement) : à 0, la page tient moins, mais le pilote garde bien plus (rapport 29)
+export function installeRecyclage({ ecart = 2, max = Infinity } = {}) {
   if (installe || typeof GPUDevice === 'undefined') return stats;
   installe = true;
   stats.ecart = ecart;
@@ -52,12 +60,19 @@ export function installeRecyclage({ ecart = 2 } = {}) {
     const b = cree.call(this, d);
     stats.crees += 1;
     tailles.set(b, d.size);
+    tenu += d.size;
+    pic = Math.max(pic, tenu);
     Object.defineProperty(b, 'size', { value: d.size + 1 });
     return b;
   };
   GPUBuffer.prototype.destroy = function destroy() {
     const n = tailles.get(this);
     if (n === undefined) return detruit.call(this);
+    if (garde + n > max) {
+      tailles.delete(this);
+      tenu -= n;
+      return detruit.call(this);
+    }
     if (!gardes.has(this.usage)) gardes.set(this.usage, []);
     gardes.get(this.usage).push({ b: this, n });
     garde += n;
@@ -83,6 +98,7 @@ export function vide(reste = 0) {
       if (garder.has(x.b)) r.push(x);
       else {
         tailles.delete(x.b);
+        tenu -= x.n;
         detruit.call(x.b);
       }
     }

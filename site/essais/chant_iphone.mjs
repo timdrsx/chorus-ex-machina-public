@@ -5,7 +5,7 @@
 // erreur (« RangeError: Out of memory ») ; 0 : rien n'est refusé. Chrome se présente aussi comme un iPhone (chemins de Pyodide
 // pour iOS). Le chant doit aller jusqu'au bout. Ce n'est pas Safari : la mémoire qu'iOS accorde à une page n'est pas simulée ;
 // la mémoire du moteur et des processus de Chrome (la page, la carte graphique) est relevée pour en juger.
-// --garde : MP3 recopiés dans ce dossier (comparer deux passes). Code de sortie : 0 pistes faites, 1 échec.
+// --arret-s <s> : s'arrête en plein chant (mémoire seulement ; code 1). --garde : MP3 recopiés dans ce dossier (comparer deux passes). Code de sortie : 0 pistes faites, 1 échec.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -82,16 +82,22 @@ try {
   dit('Partition lue, moteur ' + await page.evaluate(() => window.CHORUS_SITE.stats.ep));
   await page.evaluate((i) => { location.hash = `#/p/${i}/3`; }, id);
   await page.waitForSelector('#lancer', { timeout: 120_000 });
+  // trace du moteur (api.js) : ce que Safari compte à la page, Python + onnxruntime + tampons de la carte graphique
+  await page.evaluate(() => { const vrai = Storage.prototype.setItem; window.compte = { total_mo: 0 };
+    Storage.prototype.setItem = function (k, v) { if (k === 'chorus-trace') { const x = JSON.parse(v), s = x.python_mo + (x.onnx_mo ?? 0) + (x.gpu_mo ?? 0);
+      if (s > window.compte.total_mo) window.compte = { total_mo: s, ...x }; } return vrai.call(this, k, v); }; });
   const t = Date.now();
   await page.click('#lancer');
   let tr;
   do {
-    await new Promise((ok) => setTimeout(ok, 2000));
+    await new Promise((ok) => setTimeout(ok, 5000));
     tr = await page.evaluate(async (i) => (await fetch(`/api/projets/${i}/travail`)).json(), id);
+    const n = Object.values(tr.lignes ?? {});
+    if (n.length) dit(`${tr.message} ${n.map((x) => Math.round(x * 100)).join(' ')} — au plus haut ${JSON.stringify(await page.evaluate(() => window.compte))}`);
     if (tr.message) phase = tr.etat === 'en cours' ? tr.message : phase;
-  } while (!['fini', 'erreur', 'annule'].includes(tr.etat) && Date.now() - t < 1800_000);
+  } while (!['fini', 'erreur', 'annule'].includes(tr.etat) && Date.now() - t < Number(arg('--arret-s', 1800)) * 1000);
   const { stats, python_mo } = await page.evaluate(async () => { await window.CHORUS_SITE.pret; return Promise.race([window.CHORUS_SITE.diag(), new Promise((ok) => setTimeout(() => ok({}), 5000))]); });
-  const res = { limite_mo: LIMITE, etat: tr.etat, message: tr.message, detail: tr.detail, mp3: tr.fichiers?.length ?? 0,
+  const res = { compte: await page.evaluate(() => window.compte), limite_mo: LIMITE, etat: tr.etat, message: tr.message, detail: tr.detail, mp3: tr.fichiers?.length ?? 0,
     generation_s: Math.round((Date.now() - t) / 1000), memoire_wasm: stats?.memoire_wasm, vocodeur_morceaux: stats?.vocodeur_morceaux, python_mo, ...pics, phases: parPhase };
   code = tr.etat === 'fini' && res.mp3 > 0 ? 0 : 1;
   if (GARDE && !code) {

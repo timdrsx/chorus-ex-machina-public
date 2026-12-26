@@ -10,6 +10,7 @@ sans tête, piloté par banc_repetition.mjs. Mesures :
   - boucle : 20 tours, dérive (critère 6 : moins de 5 ms), clics du décompte ; tempo de 50 à 200 % de celui des pistes : durée à 0,5 %,
     hauteur à 10 cents (critère 7) et mesure surlignée ; clavier, choix du passage sur la partition ;
   - enregistrements (MP3) de la page, vitesse normale et lente : la partition et le trait suivent (moins de 50 ms) ;
+  - écran du téléphone gardé allumé pendant l'écoute (mélange ou enregistrement), rendu à la pause et en quittant l'étape ;
   - équilibre des voix, « n'afficher que ma voix », réglages retenus ; erreurs de la page.
 
     python -X utf8 navigateur/essais/banc_repetition.py [--partie=suivi|boucle|hauteur] [--captures=<dossier>]

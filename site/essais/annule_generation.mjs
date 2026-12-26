@@ -2,7 +2,7 @@
 //   node site/essais/annule_generation.mjs [--dossier site/dist] [--port 8672] [--url http://127.0.0.1:8643/] [--sortie <dossier>]
 // --url : l'appli locale déjà lancée, ou le site en ligne (…/chanter/), au lieu du site assemblé. Critères : un appui seul n'arrête rien, « Non, continuer »
 // continue, « Oui, arrêter » arrête (délai mesuré), rien ne repart en rouvrant la page, et une nouvelle génération finit.
-// Sur le site : écran gardé allumé pendant la génération, même en allant voir une autre étape, puis rendu.
+// Sur le site : écran gardé allumé pendant la génération, même en allant voir une autre étape, puis rendu ; de même pendant l'écoute des pistes.
 // Code de sortie : 0 tout juste, 1 un critère manqué, 3 erreur.
 import fs from 'node:fs';
 import os from 'node:os';
@@ -113,6 +113,18 @@ try {
   critere('relancée jusqu’au bout', j.etat === 'fini', j.message);
   await dort(5000);
   await ecran(page, 'écran rendu à la fin', 0);
+  // écoute, étape « Pistes » : le mélange des voix, puis un enregistrement
+  await page.waitForFunction('repetition?.gMesures?.length', { timeout: 60_000 });
+  const touche = async (s) => { await page.$eval(s, (e) => e.scrollIntoView({ block: 'center' })); await page.tap(s); };
+  await touche('#rep-jouer');
+  await page.waitForFunction('repetition.moteur.enMarche', { timeout: 60_000 });
+  await ecran(page, 'écran gardé pendant l’écoute', 1);
+  await touche('#rep-jouer'); await dort(300);
+  await ecran(page, 'écran rendu à la pause', 0);
+  await page.evaluate(() => document.querySelector('.piste audio').play()); await dort(500);
+  await ecran(page, 'écran gardé pendant un enregistrement', 1);
+  await page.evaluate(() => { location.hash = '#/'; }); await dort(500);
+  await ecran(page, 'écran rendu en quittant l’étape', 0);
   await api('DELETE', id);
 } catch (e) { console.error(e); code = 3; }
 dit(code ? 'ÉCHEC' : 'tout juste');

@@ -314,11 +314,18 @@ const duree = s => s < 90 ? `${Math.max(10, Math.round(s / 10) * 10)} s` : `${Ma
 async function textesScans() { return (await SITE?.textes)?.scans || null; }
 let TS = null;  // les mêmes, une fois chargés (vues qui ne les attendent pas)
 textesScans().then(t => { TS = t; }).catch(() => {});
-// attente.js : vitesse de lecture mesurée sur cet appareil, écran gardé allumé pendant la lecture et la génération
+// attente.js : vitesse de lecture mesurée sur cet appareil, écran gardé allumé pendant la lecture, la génération et l'écoute des pistes
 let stockVitesse = null;
 try { stockVitesse = localStorage; } catch { /* stockage refusé */ }
 const suiviScan = SITE && new SuiviScan(SITE.secondesParPage || 45, stockVitesse);
-const ecran = SITE && new EcranAllume();
+const ecranAllume = new EcranAllume();
+const ecran = SITE && ecranAllume;  // calculs : seulement sur le site, où ils se font dans la page
+
+// Écran gardé allumé tant qu'un de ces enregistrements joue. Un enregistrement retiré de la page s'arrête, et le dit aussi.
+function veilleEnregistrements(audios) {
+  const maj = () => ecranAllume.garde(audios.some(a => !a.paused && !a.error), audios);
+  for (const a of audios) for (const e of ['play', 'pause', 'ended', 'error']) a.addEventListener(e, maj);
+}
 if (SITE) document.addEventListener('visibilitychange', () => suiviScan.coupe(performance.now() / 1000));
 
 // Écran gardé allumé jusqu'à la fin de la génération, même si on va voir une autre étape ou l'accueil pendant ce temps.
@@ -3009,8 +3016,9 @@ async function vuePistes() {
         <audio controls preload="none" src="${url(x)}"></audio><a class="bouton mini" href="${url(x)}" download>MP3</a></div>`).join('')}
       <p class="petit doux" style="margin-top:1rem">Voix : Albus Korde from LUNAI Project et Llane Crow from LUNAI Project (lunaiproject.github.io) — usage non commercial, crédits à mentionner si tu partages. Piano : Salamander Grand Piano, Alexander Holm (CC BY 3.0).</p>
       <div class="actions"><button data-va="3">← Modifier les réglages</button><span class="espace"></span><button class="mini" id="purge" title="Les pistes et les lignes chantées gardées sont effacées ; elles se recalculent en générant à nouveau">Effacer les pistes</button></div></div>`;
-    if (j.lecteur) { 
-      repetition = new LecteurRepetition($('#repetition'), P.id);
+    veilleEnregistrements($$('.piste audio', el));  // avant « relie » : le mélange ne rend l'écran qu'une fois l'enregistrement parti
+    if (j.lecteur) {
+      repetition = new LecteurRepetition($('#repetition'), P.id, ecranAllume);
       // la partition suit aussi les enregistrements ci-dessous ; vitesse d'une version lente : dans son nom (projet.genere)
       repetition.relie($$('.piste', el).map((x, i) => ({ audio: $('audio', x), nom: $('span', x).textContent, vitesse: +(/\(lent x([\d.]+)\)\.mp3$/.exec(f[i])?.[1] || 1) })));
       repetition.ouvre();

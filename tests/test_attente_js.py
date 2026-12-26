@@ -78,6 +78,12 @@ def test_ecran_lecture_finie_pendant_la_demande():
       return [f.verrou.released, e.verrou];""") == [True, None]
 
 
+def test_ecran_redemande_pendant_qu_on_le_rend():
+    assert _js("""const f = faux(), e = new EcranAllume(f.nav, f.doc);
+      await e.garde(true, 'a'); e.garde(false, 'a'); await e.garde(true, 'b');   // une piste s'arrête, une autre part
+      return [f.demandes, f.rendus, e.allume];""") == [2, 1, True]
+
+
 def test_ecran_refuse_ou_absent_sans_erreur():
     assert _js("""const f = faux(false); await new EcranAllume(f.nav, f.doc).garde(true);
       await new EcranAllume({}, f.doc).garde(true); return 'ok';""") == 'ok'

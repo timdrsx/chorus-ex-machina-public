@@ -166,6 +166,7 @@ class MoteurRepetition {
     this.repere = repere; this.adresse = adresse;
     this.sons = null; this.tours = []; this.enMarche = false; this.position = 0;
     this.volumes = {}; this.vitesse = 1; this.boucle = null; this.compte = false;
+    this.surEcoute = () => {};  // appelé avec vrai quand l'écoute part, faux quand elle s'arrête
   }
 
   // téléchargement et décodage, une voix à la fois (mémoire) ; progres(fait, total). À appeler depuis un clic.
@@ -264,6 +265,7 @@ class MoteurRepetition {
     if (compte) t = Math.max(M[mesureA(M, t)].debut, boucle ? boucle.de : 0);
     this.position = t;
     const essai = this.essai = {};
+    this.surEcoute(true);
     await this.ctx.resume();
     if (this.vitesse !== 1) await this.prepareEtirement();
     if (this.essai !== essai || this.ferme) return;  // une autre demande est arrivée entre-temps
@@ -325,9 +327,9 @@ class MoteurRepetition {
     this.tours = []; this.enMarche = false;
   }
 
-  pause() { const t = this.instant(); this.coupe(); this.position = t; }
+  pause() { const t = this.instant(); this.coupe(); this.position = t; this.surEcoute(false); }
 
-  libere() { this.ferme = true; this.coupe(); this.sons = null; this.ctx?.close(); }
+  libere() { this.ferme = true; this.coupe(); this.surEcoute(false); this.sons = null; this.ctx?.close(); }
 }
 
 // --- affichage ------------------------------------------------------------------------------------------------------
@@ -335,8 +337,9 @@ class MoteurRepetition {
 class LecteurRepetition {
   static MODES = { devant: 'Ma voix devant', choeur: 'Tout le chœur', sans: 'Sans ma voix' };
 
-  constructor(el, id) {
-    this.el = el; this.id = id; this.rang = -1;
+  // ecran : EcranAllume (attente.js), qui empêche le téléphone de se verrouiller pendant l'écoute
+  constructor(el, id, ecran = null) {
+    this.el = el; this.id = id; this.ecran = ecran; this.rang = -1;
     this.pistes = []; this.suivi = null;  // enregistrements de la page ; celui que la partition suit, ou null
     this.choix = { ma: null, mode: 'devant', vue: 'toutes', reglages: {}, tempo: null, compte: true, boucle: null, enBoucle: false };
     try { Object.assign(this.choix, JSON.parse(preference(`lecteur.${id}`, '{}'))); } catch { /* réglage illisible */ }
@@ -344,6 +347,7 @@ class LecteurRepetition {
   }
 
   adresse(f) { return `/api/projets/${this.id}/lecteur/${encodeURIComponent(f)}`; }
+  veille(oui) { this.ecran?.garde(oui, this); }
   retient() { preference(`lecteur.${this.id}`, null, JSON.stringify(this.choix)); }
 
   async ouvre() {
@@ -366,6 +370,7 @@ class LecteurRepetition {
     this.choix.base = bpm; delete this.choix.vitesse;  // (« vitesse » : en %, avant le réglage du tempo)
     this.choix.ma = maVoixDepart(this.repere.voix, this.choix.ma);
     this.moteur = new MoteurRepetition(this.repere, f => this.adresse(f));
+    this.moteur.surEcoute = oui => this.veille(oui);
     this.dessine();
     this.applique();
     this.montreSuivi();
@@ -627,13 +632,14 @@ class LecteurRepetition {
     const b = $('#rep-jouer', this.el);
     if (!this.moteur.sons) {
       b.disabled = this.prepare = true;
+      this.veille(true);  // dès l'appui : après le chargement, Safari le refuserait
       try { await this.moteur.charge((k, n) => { b.textContent = `Chargement des voix… ${k + 1}/${n}`; }); }
       catch (e) {
-        b.textContent = '▶ Écouter';
+        b.textContent = '▶ Écouter'; this.veille(false);
         toast(e.status === undefined ? 'Le son n’a pas pu être préparé. Recharge la page (F5), puis réessaie.' : e.message, true);
         return;
       } finally { b.disabled = this.prepare = false; }
-      if (this.ferme || this.suivi) return;
+      if (this.ferme || this.suivi) return this.veille(false);
     }
     if (this.moteur.position >= this.repere.duree - 0.05) this.moteur.position = 0;  // fini : on reprend au début
     await this.lance(this.moteur.position, this.choix.compte);
@@ -646,7 +652,7 @@ class LecteurRepetition {
     try { await m.joue(t, { boucle, compte: compte || !!(boucle && this.choix.compte) }); }
     catch (e) {
       console.warn('changement de tempo indisponible :', e);
-      m.coupe(); m.vitesse = 1; this.choix.tempo = null; this.retient(); this.montreOutils(); this.arrete();
+      m.pause(); m.vitesse = 1; this.choix.tempo = null; this.retient(); this.montreOutils(); this.arrete();
       toast(`Le changement de tempo ne marche pas dans ce navigateur : retour à ${nombre(this.base)}.`, true);
       return;
     }

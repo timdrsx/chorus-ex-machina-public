@@ -17,6 +17,14 @@ const juge = (nom, valeur, juste) => criteres.push([nom, valeur, !!juste]);
 let code = 0;
 try {
   const p = await nav.newPage();
+  await p.evaluateOnNewDocument(() => {  // écran du téléphone : verrous tenus et demandes, sans dépendre de la machine
+    window.ecranVu = { tenus: 0, demandes: 0 };
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: { request: async () => {
+      window.ecranVu.demandes++; window.ecranVu.tenus++;
+      return { released: false, async release() { if (!this.released) { this.released = true; window.ecranVu.tenus--; } } };
+    } } });
+  });
+  const tenus = async () => { await pause(150); return p.evaluate(() => window.ecranVu.tenus); };
   p.on('pageerror', (e) => erreurs.push(String(e).slice(0, 300)));
   // « Permissions policy violation: unload » : avertissement de Chrome sur les écouteurs « unload », pas une panne
   p.on('console', (m) => { if (['error', 'warn'].includes(m.type()) && !m.text().includes('unload is not allowed')) erreurs.push(m.text().slice(0, 300)); });
@@ -179,7 +187,8 @@ try {
       await photo(`enregistrement-${k}`);
     }
     // le bouton du lecteur met l'enregistrement en pause ; un clic sur une mesure y déplace l'enregistrement lent
-    await clic('#rep-jouer'); await pause(150);
+    const allume = await tenus(); await clic('#rep-jouer'); const eteint = await tenus();
+    juge('écran gardé allumé pendant un enregistrement, rendu à la pause', `${allume} puis ${eteint}`, allume === 1 && eteint === 0);
     const saut = await p.evaluate(async () => {
       const L = repetition, g = L.gMesures[7], r = g.querySelector('g.staff > path').getBoundingClientRect(), pause = L.suivi.audio.paused;
       L.clic({ clientX: r.left + r.width / 2, clientY: r.top + 4 }); await new Promise((ok) => setTimeout(ok, 500));
@@ -192,8 +201,15 @@ try {
     juge('« Revenir aux voix réglables » garde la place', JSON.stringify(rendu), rendu[0] === null && rendu[1] && rendu[2] === 7);
     // et le mélange, relancé, fait taire l'enregistrement
     await clic('#rep-jouer'); await p.waitForFunction('repetition.moteur.enMarche', { timeout: 40000 });
+    const melange = await tenus();
     const seul = await p.evaluate(async () => { const a = repetition.pistes[0].audio; await a.play(); await new Promise((ok) => setTimeout(ok, 200)); const x = [repetition.moteur.enMarche, a.paused]; document.querySelector('[data-mode="choeur"]').click(); await new Promise((ok) => setTimeout(ok, 200)); return [...x, a.paused]; });
     juge("mélange et enregistrement jamais ensemble ; l'équilibre rend la main au mélange", JSON.stringify(seul), !seul[0] && !seul[1] && seul[2]);
+    const rienNeJoue = await tenus();
+    // un enregistrement qui joue quand on quitte l'étape : l'écran est rendu
+    await p.evaluate(() => repetition.pistes[0].audio.play()); const relu = await tenus();
+    await p.evaluate(() => { location.hash = '#/'; }); const parti = await tenus();
+    juge("écran : mélange, puis enregistrement qui prend la suite et s'arrête ; relancé ; étape quittée", [melange, rienNeJoue, relu, parti].join(), [melange, rienNeJoue, relu, parti].join() === '1,0,1,0');
+    await ouvre(id);
     // téléphone : pendant l'écoute d'un enregistrement, le bouton Pause et toute la partition visible tiennent à l'écran
     const avantVue = p.viewport(); await p.setViewport({ width: 390, height: 700 }); await pause(1500);
     const tel = await p.evaluate(async () => {
@@ -215,6 +231,7 @@ try {
   // écoute par un vrai clic
   await clic('#rep-jouer');
   await p.waitForFunction('repetition.moteur.enMarche', { timeout: 40000 });
+  const ecranJoue = await tenus();
   const debut = await releve(17);
   await photo('joue');
 
@@ -272,6 +289,8 @@ try {
   await clic('#rep-jouer');
   const t1 = await p.evaluate(() => repetition.moteur.instant()); await pause(400);
   const t2 = await p.evaluate(() => repetition.moteur.instant());
+  const ecranPause = await tenus();
+  juge('écran gardé allumé pendant le mélange, rendu à la pause', `${ecranJoue} puis ${ecranPause}`, ecranJoue === 1 && ecranPause === 0);
   juge('pause', `${t1.toFixed(2)} puis ${t2.toFixed(2)} s`, t1 === t2 && t1 > cible.debut);
   const gains = () => p.evaluate(async () => { await new Promise((ok) => setTimeout(ok, 300)); return repetition.moteur.canaux.map((c) => +c.g.gain.value.toFixed(2)); });
   await p.select('#rep-ma', 'Alto'); const g1 = await gains();

@@ -246,16 +246,6 @@
     webgpu: { fixe: 47.7, phrase: 0.907, chante: 0, mixage: 0.0598 },
     wasm: { fixe: 0, phrase: 0.931, chante: 1.74, mixage: 0 },
   };
-  // sans WebGPU (navigateur, carte graphique ou pilote), le moteur chante en WASM sur le processeur : plus lent
-  window.CHORUS_SITE.lenteur = () => {
-    const s = window.CHORUS_SITE.stats;
-    if (!s || s.ep !== 'wasm') return null;
-    return s.ep_demande === 'webgpu'
-      ? 'Ce navigateur n\'offre pas WebGPU : le chant se calcule sur le processeur, '
-        + 'plusieurs fois plus lentement. '
-        + 'Chrome ou Edge à jour, sur un ordinateur avec une carte graphique, vont plus vite.'
-      : 'Le chant se calcule sur le processeur (WASM), plus lentement qu\'avec WebGPU.';
-  };
   window.CHORUS_SITE.estimeGeneration = (c) => {
     const s = window.CHORUS_SITE.stats;
     if (!c || !s) return null;
@@ -268,9 +258,8 @@
     const duree = min < 1.5 ? 'moins de 2 min' : min < 10 ? `environ ${Math.round(min)} min`
       : min < 60 ? `environ ${Math.round(min / 5) * 5} min` : `environ ${Math.floor(min / 60)} h ${String(Math.round(min % 60 / 5) * 5).padStart(2, '0')}`;
     const repris = c.lignes_reprises ? ` (${c.lignes_reprises} déjà chantée${c.lignes_reprises > 1 ? 's' : ''}, reprise${c.lignes_reprises > 1 ? 's' : ''})` : '';
-    const lent = ep === 'wasm' ? ` — ${window.CHORUS_SITE.lenteur().replace(/\.$/, '')}` : '';
     return { secondes: Math.round(secondes), ep, lent: ep === 'wasm', duree,
-             texte: `Durée estimée : ${duree} pour ${c.lignes} ligne${c.lignes > 1 ? 's' : ''} à chanter${repris}${lent}.` };
+             texte: `Durée estimée : ${duree} pour ${c.lignes} ligne${c.lignes > 1 ? 's' : ''} à chanter${repris}.` };
   };
 
   demarreMoteur();

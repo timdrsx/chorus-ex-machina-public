@@ -5,7 +5,7 @@
 // 1. le site est assemblé avec l'interface complète (site/assemble.mjs --appli web --sans-compteur) et servi par
 //    serveur_site.mjs ; premier chargement de /chanter/ ;
 // 2. --sans-webgpu : Chrome sans WebGPU (--disable-features=WebGPUService,WebGPU : aucun adaptateur) : le moteur doit
-//    passer en WASM, finir, et l'annoncer (réglages : estimation « sans WebGPU » ; pistes : idem tant qu'il calcule) ;
+//    passer en WASM et finir ; la durée annoncée en tient compte, sans aucun mot technique à l'écran ;
 // 3. pour chaque partition : dépôt par l'interface (#fichier), lecture, page des réglages (estimation affichée),
 //    « Générer les pistes », pistes finies ; durée réelle contre l'estimation (et ses comptes : lignes, phrases,
 //    notes, secondes chantées, fichiers) ;
@@ -22,10 +22,11 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { demarre } from './serveur_site.mjs';
 
-const puppeteer = createRequire(path.resolve('navigateur/package.json'))('puppeteer-core');
+const DONNEES = process.argv.includes('--donnees') ? process.argv[process.argv.indexOf('--donnees') + 1] : '.';  // d'un worktree
+const puppeteer = createRequire(path.resolve(DONNEES, 'navigateur/package.json'))('puppeteer-core');
 
 const arg = (nom, d = null) => (process.argv.includes(nom) ? process.argv[process.argv.indexOf(nom) + 1] : d);
-const AVEC_VALEUR = new Set(['--dossier', '--port', '--sortie', '--captures']);
+const AVEC_VALEUR = new Set(['--donnees', '--dossier', '--port', '--sortie', '--captures']);
 const fichiers = process.argv.slice(2).filter((x, i, a) => !x.startsWith('--') && !AVEC_VALEUR.has(a[i - 1]));
 const DOSSIER = arg('--dossier', 'site/dist-web');
 const PORT = Number(arg('--port', 8658));
@@ -127,7 +128,8 @@ try {
       e.estimation = await page.evaluate((c) => window.CHORUS_SITE.estimeGeneration?.(c) ?? null, e.compte);
       await capture(`reglages-${path.basename(f, path.extname(f))}`);
       if (!e.annonce) echec(`${f} : aucune durée annoncée avant de chanter`);
-      if (SANS_WEBGPU && !/WebGPU/.test(e.annonce ?? '')) echec(`${f} : la lenteur sans WebGPU n'est pas annoncée (« ${e.annonce} »)`);
+      const ecran = await page.evaluate(() => document.body.innerText);
+      if (/WebGPU|WASM|processeur/i.test(ecran)) echec(`${f} : mot technique à l'écran (${ecran.match(/.{0,40}(?:WebGPU|WASM|processeur).{0,40}/i)[0]})`);
       if (SEULE_VOIX) {
         // proposé en évidence sans WebGPU (et pas avec) quand il y a plusieurs lignes
         const lignes = Object.keys(e.compte?.par_ligne ?? {});

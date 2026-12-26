@@ -2584,13 +2584,14 @@ async function majEstimation() {
   const c = await estimationComptes(etat.id);
   const e = c && window.CHORUS_SITE.estimeGeneration(c);
   const el = $('#estimation');
-  if (n === estimationEnCours && el) { el.textContent = e ? e.texte : ''; el.classList.toggle('alerte', !!e?.lent); }
+  if (n === estimationEnCours && el) { el.textContent = e ? e.texte : ''; }
   if (n === estimationEnCours && e) derniereEstimation = { id: etat.id, ...e };
   if (n === estimationEnCours) majSeuleVoix(c, e);
 }
 // site sans WebGPU (bêta du 2026-12-10) : le chant se calcule sur le processeur, plusieurs fois plus lentement ; le choix
 // « seulement ma voix » (réglage 'seulement' : une ligne chantée, les autres jouées au piano) est proposé en
-// évidence, au-dessus du bouton, avec la durée de chaque ligne
+// évidence, au-dessus du bouton, avec la durée de chaque ligne. Jamais de mot technique (WebGPU, WASM, processeur) à l'écran :
+// il inquiète sans rien apprendre, la durée suffit (retour de l'utilisateur, 2026-12-26)
 function majSeuleVoix(c, e) {
   const box = $('#seule-voix');
   if (!box) return;
@@ -2604,7 +2605,7 @@ function majSeuleVoix(c, e) {
       <div class="actions"><button class="mini" id="sv-toutes">Chanter toutes les voix</button></div>`;
     $('#sv-toutes').onclick = () => choisitSeulement(null);
   } else {
-    box.innerHTML = `<p><b>Sans WebGPU, chanter les ${lignes.length} lignes prend ${esc(duree(c))}.</b> Pour aller plus vite,
+    box.innerHTML = `<p><b>Chanter les ${lignes.length} voix prend ${esc(duree(c))} sur cet appareil.</b> Pour aller plus vite,
       chante seulement ta voix : les autres seront jouées au piano.</p>
       <div class="ligne-champs"><select id="sv-ligne">${lignes.map(k => `<option value="${esc(k)}">${esc(k)} — ${esc(duree(c.par_ligne[k]))}</option>`).join('')}</select>
       <button class="principal" id="sv-choisit">Chanter seulement cette voix</button></div>`;
@@ -2954,7 +2955,7 @@ async function vuePistes() {
   // iPhone : la page est tombée pendant ce chant et il a repris seul ; dit une fois les pistes faites aussi, pour comprendre
   const chutes = () => {
     const t = window.CHORUS_SITE?.trace?.(P.id);
-    return t ? `<details class="petit doux" id="gen-chutes"><summary>La page s’est fermée pendant le chant, qui a repris seul</summary><pre style="white-space:pre-wrap;user-select:text">${esc(t)}</pre></details>` : '';
+    return t ? `<details class="petit doux" id="gen-chutes"><summary>La page s’est fermée pendant le dernier chant</summary><pre style="white-space:pre-wrap;user-select:text">${esc(t)}</pre></details>` : '';
   };
   const suivre = async () => {
     if (etat.etape !== 4) return;
@@ -2968,7 +2969,7 @@ async function vuePistes() {
       else if (j.etat === 'fini' && !j.message) toast('Génération annulée : voici les pistes d’avant');
     }
     if (j.etat === 'aucun') {
-      el.innerHTML = `<div class="carte"><p>Aucune piste générée pour l'instant.</p>
+      el.innerHTML = `<div class="carte"><p>Aucune piste générée pour l'instant.</p>${chutes()}
         <div class="actions"><button data-va="3">← Réglages</button><button class="principal" id="gen">Générer les pistes</button></div></div>`;
       $('#gen').onclick = async () => {
         await lanceGeneration(P.id);
@@ -2996,7 +2997,6 @@ async function vuePistes() {
         Le calcul se fait sur ton appareil ; les lignes déjà chantées avec les mêmes réglages sont reprises telles quelles.</p>
         ${ecran ? `<p class="petit" id="gen-ecran">${ecran.allume ? 'L’écran reste allumé pendant le calcul.' : 'Ne laisse pas l’écran s’éteindre : le calcul se mettrait en pause.'} Garde cette page ouverte : si tu quittes le navigateur, le calcul peut s’arrêter.</p>` : ''}
         ${window.CHORUS_SITE?.trace?.(P.id) ? '<p class="petit">La page s’est fermée pendant le chant : il a repris où il en était.</p>' : ''}
-        ${window.CHORUS_SITE?.lenteur?.() ? `<p class="alerte petit">${esc(window.CHORUS_SITE.lenteur())}</p>` : ''}
         ${lignes.map(([n, v]) => `<div class="prog-ligne"><span>${esc(n)}</span><div class="barre-prog"><div style="width:${v * 100}%"></div></div><span class="petit doux">${Math.round(v * 100)} %</span></div>`).join('')}`;
       sondage = setTimeout(suivre, 1000);
       return;

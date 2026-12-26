@@ -852,7 +852,7 @@ def _associe_accolades(parties, sst, etiq, gl, acc):
         if sous and len(ks) == len(rangs):
             r = range(len(ks))  # (une main du piano change souvent de clé)
         else:
-            r = _associe_parties(siennes, [sst[k] for k in ks], [etiq[k] for k in ks], gl)
+            r = _associe_parties(siennes, [sst[k] for k in ks], [etiq[k] for k in ks], gl, clavier=sous)
         for k, j in zip(ks, r):
             idx[k] = siennes[j]
     for k, p in enumerate(idx):  # portées nouvelles, dans l'ordre du système
@@ -867,7 +867,28 @@ def _associe_accolades(parties, sst, etiq, gl, acc):
     return idx
 
 
-def _associe_parties(parties, sst, etiq, gl):
+def _serre_qui_s_ouvre(parties, etiq, cles, octaves):
+    """Vrai si un chœur serré sur deux portées (S/A et T/B, nommées ou chargées d'accords) passe, sans rien écrire dans
+    la marge, à une portée par pupitre : sol, sol, puis les ténors (sol octaviée ou fa) et les basses en fa.
+
+    Sans la clé des ténors, quatre portées peuvent être trois voix de femmes et les hommes : rien n'est alors déduit."""
+    if len(parties) != 2 or len(cles) != 4 or any(etiq) or [(p['cle'] or '')[:1] for p in parties] != ['G', 'F']:
+        return False
+    if cles[:2] != ['G', 'G'] or any(octaves[:2]) or cles[3] != 'F' or not (cles[2] == 'F' or cles[2] == 'G' and octaves[2]):
+        return False
+    noms = [etiquettes.pupitre(p['nom']) if p['etiquettes'] else None for p in parties]
+    if any(noms):
+        return noms == ['S/A', 'T/B']
+
+    def accords(p):
+        t = defaultdict(set)
+        for n in p['notes']:
+            t[n['t']].add(n['pitch'])
+        return sum(len(v) > 1 for v in t.values()) > 0.2 * max(1, len(t))
+    return all(accords(p) for p in parties)
+
+
+def _associe_parties(parties, sst, etiq, gl, clavier=False):
     """Associe chaque portée du système à une partie (pupitre) : même nombre de portées -> dans l'ordre ;
     sinon par l'étiquette ; une portée sans correspondance devient une nouvelle partie."""
     if not parties:
@@ -880,6 +901,11 @@ def _associe_parties(parties, sst, etiq, gl):
         cle = _cle_systeme(st, gl)
         cles_sys.append(cle[0])
         octaves.append(cle[1] == -1)
+    if not clavier and _serre_qui_s_ouvre(parties, etiq, cles_sys, octaves):
+        # (la suite S/A -> Soprano et Alto, T/B -> Ténor et Basse est faite par lignes._suites : une piste par pupitre)
+        for nom in ('Soprano', 'Alto', 'Ténor', 'Basse'):
+            parties.append({'nom': nom, 'etiquettes': {nom}, 'notes': [], 'silences': [], 'cle': None})
+        return [2, 3, 4, 5]
     # même nombre de portées : dans l'ordre, sauf si une étiquette en contredit le nom (une étiquette sans lettre,
     # « 5 » pour « Quinto », ne contredit rien ; une étiquette portée par deux portées du système non plus : « T » pour
     # le chantre et pour le ténor ne désigne aucune des deux)
@@ -1482,6 +1508,7 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
                 if o['kind'] == 'r':
                     parties[p]['silences'].append({'t': mr['debut'] + o['on'], 'dur': o['dur'], 'voix': o.get('voix', '1'),
                                                    'visible': True, 'po': o.get('po', False), 'mesure': mr['n'],
+                                                   'sens': -1 if o.get('voix') == '2' else 1,
                                                    '_x': o['segx'], '_y': o['ys'][0], '_k': k,
                                                    '_pause': bool(o.get('pause')), '_partage': bool(o.get('partage'))})
                     continue
@@ -1533,6 +1560,7 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
                     parties[p]['notes'].append({'t': mr['debut'] + o['on'], 'dur': o['dur'], 'pitch': _midi(dia, alt),
                                                 'dia': dia,  # degré imprimé (la♯ n'est pas si♭) : lignes.orthographe
                                                 'voix': o.get('voix', '1'),
+                                                'sens': -1 if o.get('voix') == '2' else 1,  # voix du haut ou du bas
                                                 'accord': o.setdefault('_accord', next(_ACCORDS)), 'paroles': {},
                                                 'po': o.get('po', False), 'mesure': mr['n'], 'passage': 1,
                                                 **({'liee': True} if lie else {}),

@@ -21,6 +21,18 @@ RACINE = Path(__file__).resolve().parents[2]
 
 # (nom, règle, fichier relatif à la racine, texte d'origine, texte cassé)
 MUTATIONS = [
+    ('croisement_hampes', 'Croisement : la hampe dit la voix, pas la hauteur', 'appli/moteur/lignes.py',
+     'connues = 0 not in rangs.values()', 'connues = False'),
+    ('croisement_hampe_inconnue', 'Croisement : une voix sans hampe ne se classe pas', 'appli/moteur/lignes.py',
+     'connues = 0 not in rangs.values()', 'connues = True'),
+    ('croisement_gregorien', 'Hampes qui suivent la hauteur : pas des voix', 'appli/moteur/lignes.py',
+     'return sum(h < b for h, b in paires) <= CROISEMENTS_MAX * len(paires)', 'return True'),
+    ('croisement_musicxml', 'Croisement : hampes du MusicXML', 'appli/moteur/lecture.py',
+     "'sens': {'up': 1, 'down': -1}.get(el.stemDirection, 0)})", "'sens': 0})"),
+    ('serre_qui_s_ouvre', 'Chœur serré qui passe à quatre portées sans noms', 'appli/moteur/vectoriel.py',
+     '    if not clavier and _serre_qui_s_ouvre(', '    if False and _serre_qui_s_ouvre('),
+    ('serre_qui_s_ouvre_tenor', 'Chœur serré à quatre portées : clé des ténors exigée', 'appli/moteur/vectoriel.py',
+     "or not (cles[2] == 'F' or cles[2] == 'G' and octaves[2]):", 'or False:'),
     ('symbol_decale', 'Glyphes : Sonata « Symbol décalé »', 'appli/moteur/vectoriel.py',
      'decale = grecs >= 3 and grecs > 0.03 * sum(total.values())', 'decale = False'),
     ('musescore2_pua', 'Glyphes : MuseScore 2 (PUA E1xx)', 'appli/moteur/vectoriel.py',

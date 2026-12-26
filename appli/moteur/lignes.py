@@ -67,8 +67,26 @@ def _vid(v):
         return (1, v)
 
 
+CROISEMENTS_MAX = 0.2  # part des attaques communes où la voix aux hampes en haut peut passer sous l'autre
+
+
+def _hampes_disent_la_voix(notes):
+    """Le sens des hampes désigne-t-il les deux voix de cette portée ? Un croisement est une exception : là où les hampes en
+    haut sont souvent les plus graves, elles suivent la hauteur (chant grégorien, notes gravées une à une), pas la voix."""
+    au = defaultdict(lambda: ([], []))
+    for x in notes:
+        if x.get('sens'):
+            au[x['t']][x['sens'] < 0].append(x['pitch'])
+    paires = [(max(h), max(b)) for h, b in au.values() if h and b and max(h) != max(b)]
+    return sum(h < b for h, b in paires) <= CROISEMENTS_MAX * len(paires)
+
+
 def _tranches(portee):
-    """Balayage de la portée : (début, fin, voix triées du haut vers le bas, notes par voix, notes actives)."""
+    """Balayage de la portée : (début, fin, voix triées du haut vers le bas, notes par voix, notes actives).
+
+    Le haut et le bas sont ceux de l'écriture : la voix aux hampes en haut (« sens » 1) est au-dessus de celle aux hampes en
+    bas (-1), même quand elle passe en dessous d'elle (croisement) ou la rejoint. La hauteur ne départage que des voix dont
+    les hampes ne disent rien (_hampes_disent_la_voix)."""
     notes, rests = portee['notes'], [s for s in portee['silences'] if s['visible']]
     cuts = {F(0)}
     for x in notes + rests:
@@ -83,6 +101,10 @@ def _tranches(portee):
             somme[k][0] += x['pitch']
             somme[k][1] += 1
     hauteur = {k: s / c for k, (s, c) in somme.items()}
+    hampes = defaultdict(int)  # sens des hampes de chaque voix dans chaque mesure
+    fiables = _hampes_disent_la_voix(notes)
+    for x in notes + rests if fiables else []:
+        hampes[x['voix'], x['mesure']] += x.get('sens', 0)
     by_start = sorted(notes, key=lambda x: x['t'])
     r_start = sorted(rests, key=lambda x: x['t'])
     ni = ri = 0
@@ -106,7 +128,14 @@ def _tranches(portee):
             if par_voix.get(v):
                 return sum(x['pitch'] for x in par_voix[v]) / len(par_voix[v])
             return hauteur.get((v, mesure), hauteur.get((v, None), 0))
-        voix = sorted(set(par_voix) | silences_v, key=lambda v: (-h(v), _vid(v)))
+
+        def sens(v):
+            s = fiables and sum(x.get('sens', 0) for x in par_voix.get(v, [])) or hampes.get((v, mesure), 0)
+            return (s > 0) - (s < 0)
+        rangs = {v: sens(v) for v in set(par_voix) | silences_v}
+        # (homr n'écrit la hampe que de certaines notes, et une ronde n'en a pas : une voix sans hampe ne se classe pas)
+        connues = 0 not in rangs.values()
+        voix = sorted(rangs, key=lambda v: (-rangs[v] if connues else 0, -h(v), _vid(v)))
         yield a, b, voix, par_voix, actives
 
 

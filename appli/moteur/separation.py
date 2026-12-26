@@ -77,7 +77,8 @@ def _modele(mesures, staff, debuts):
     for mi, (_, evs, _) in enumerate(mesures):
         for e in evs.get(staff, []):
             tete = e['els'][0]
-            base = {'t': debuts[mi] + e['t'], 'dur': e['dur'], 'voix': e['voix'], 'mesure': mi, 'ev': e}
+            base = {'t': debuts[mi] + e['t'], 'dur': e['dur'], 'voix': e['voix'], 'mesure': mi, 'ev': e,
+                    'sens': {'up': 1, 'down': -1}.get((tete.findtext('stem') or '').strip(), 0)}
             if not e['dur']:
                 continue
             if tete.find('rest') is not None:

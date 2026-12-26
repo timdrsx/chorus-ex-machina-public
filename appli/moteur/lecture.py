@@ -1570,7 +1570,8 @@ def _contenu_mesure(m):
                     continue
                 tie = nn.tie.type if nn.tie is not None else (el.tie.type if el.tie is not None else None)
                 evts.append({'k': 'n', 't': on, 'dur': dur, 'pitch': nn.pitch.midi, 'voix': vid,
-                             'accord': accord[0], 'paroles': paroles, 'po': po, 'lie': tie})
+                             'accord': accord[0], 'paroles': paroles, 'po': po, 'lie': tie,
+                             'sens': {'up': 1, 'down': -1}.get(el.stemDirection, 0)})
 
     if m.voices:
         for v in m.voices:

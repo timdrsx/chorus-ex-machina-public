@@ -65,3 +65,10 @@ def test_generation_imprevue_ne_conseille_pas_d_exporter():
     assert message.startswith('La génération a échoué') and 'MusicXML' not in message and detail == 'KeyError: 3'
     # la lecture garde son conseil
     assert 'MusicXML' in garde.pour_choriste('KeyError: 3')[0]
+
+
+def test_manque_de_memoire_dit_comme_tel():
+    # iPhone (2026-12-26) : « un cas imprévu s'est produit » n'aidait personne
+    texte = 'JsException: Error: no available backend found. ERR: [wasm] RangeError: Out of memory'
+    message, detail = garde.pour_choriste(texte, 'La génération', garde.GENERATION)
+    assert 'mémoire' in message and detail == texte

@@ -19,6 +19,9 @@ import { createMp3Encoder } from '/node_modules/wasm-media-encoders/dist/esnext/
 import EspeakModule from '/node_modules/@echogarden/espeak-ng-emscripten/espeak-ng.js';
 import { installeRecyclage, vide } from './tampons_gpu.mjs';
 import { appelsRapides } from './appels_python.mjs';
+import { installeMemoire, memoirePartagee } from './memoire_wasm.mjs';
+
+installeMemoire();  // avant le chargement d'onnxruntime-web, ici comme dans homr_page.mjs (qui importe ce fichier)
 
 const MODELES = '/livraisons/modeles/web/';
 const CACHE = 'chorus-modeles-v3';  // à changer quand un modèle change
@@ -35,6 +38,10 @@ const BLOC_MP3 = 4096;
 // ?vocmax=<trames> : autre seuil pour les essais (4095 : un seul bloc jusqu'à la limite du vocodeur, comme avant).
 const VOCODEUR_TRAMES_MAX = { webgpu: Number(new URLSearchParams(self.location.search).get('vocmax') ?? 1024), wasm: 2048 };
 const MORCEAU = 1024;
+// iPhone, iPad (mémoire partagée de 4 Go refusée, memoire_wasm.mjs) : la page y a bien moins de mémoire, carte graphique
+// comprise ; morceaux quatre fois plus courts, mêmes marges
+const MORCEAU_REDUIT = 256;
+const morceau = () => (memoirePartagee.reduite ? MORCEAU_REDUIT : MORCEAU);
 // tampons WebGPU gardés d'un calcul à l'autre (tampons_gpu.mjs) ; ?garde=<Mo> pour les essais
 const GARDE_TAMPONS = Number(new URLSearchParams(self.location.search).get('garde') ?? 0) * 1e6;
 const MARGE = 32;
@@ -113,8 +120,9 @@ async function vocodeParMorceaux(session, feeds) {
   const mel = feeds.mel.data, f0 = feeds.f0.data, phases = feeds[PHASES].data, bruit = feeds[BRUIT].data;
   const depart = phasesDepart(f0);
   const onde = new Float32Array(T * HOP);
-  for (let a = 0; a < T; a += MORCEAU) {
-    const b = Math.min(T, a + MORCEAU);
+  const pas = morceau();
+  for (let a = 0; a < T; a += pas) {
+    const b = Math.min(T, a + pas);
     const s = Math.max(0, a - MARGE), e = Math.min(T, b + MARGE);
     const ph = Float32Array.from(phases, (u, h) => { const x = (u + (h + 1) * depart[s]) % 1; return x < 0 ? x + 1 : x; });
     const y = (await unParUn(() => session.run({
@@ -209,12 +217,16 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
       const e = voc === 'auto' ? ep : voc;
       vocodeur[e] ??= session('vocoder.onnx', e);
       const s = await vocodeur[e];
-      if (feeds.f0.dims[1] <= VOCODEUR_TRAMES_MAX[e]) {
+      if (feeds.f0.dims[1] <= (memoirePartagee.reduite ? MORCEAU_REDUIT : VOCODEUR_TRAMES_MAX[e])) {
         sortie = (await unParUn(() => s.run(feeds))).waveform;
       } else {
         sortie = await vocodeParMorceaux(s, feeds);
         stats.vocodeur_morceaux += 1;
       }
+    }
+    // plus haut atteint : une mémoire WebAssembly ne rétrécit jamais
+    if (memoirePartagee.memoire) {
+      stats.memoire_wasm = { mo: Math.round(memoirePartagee.memoire.buffer.byteLength / 2 ** 20), max_mo: memoirePartagee.max_mo };
     }
     stats.calcul_s[genre] = +(stats.calcul_s[genre] + secondes(t)).toFixed(2);
     stats.appels[genre] += 1;

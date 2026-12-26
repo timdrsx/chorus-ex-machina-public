@@ -33,6 +33,7 @@ const EP_SCANS = q.get('scans') ?? 'wasm';
 let homr = null;
 let homrStats = null;  // temps et téléchargement de homr (diagnostic, bancs)
 let py = null;
+let stats = null;  // moteur de synthèse (diagnostic, bancs)
 let stockage = null;
 let sert = null;
 
@@ -77,6 +78,7 @@ const pret = (async () => {
                             tampons: q.get('tampons') ?? 'recycle',
                             graine: Number(q.get('graine') ?? 0), dit });
   py = m.py;
+  stats = m.stats;
   dit('Chargement de la lecture des PDF…');
   await chargePdf(py);
   await copie(py, '/appli/api.py', '/travail/appli/api.py');
@@ -132,7 +134,7 @@ onmessage = async ({ data: m }) => {
       python = py?.runPython("import json, api; json.dumps({'lectures': list(api.LECTURES), "
         + "'verrou_lecture': api._verrou_lecture.locked(), 'travaux': list(api.TRAVAUX)})");
     } catch (e) { python = String(e); }
-    postMessage({ id: m.id, diag: { taches: taches.size, stockage: stockage?.attente ?? 0,
+    postMessage({ id: m.id, diag: { stats, python_mo: py ? Math.round(py._module.HEAPU8.length / 2 ** 20) : null, taches: taches.size, stockage: stockage?.attente ?? 0,
       stockage_op: stockage?.depuis ? `${stockage.etape ?? '?'} depuis ${Math.round((Date.now() - stockage.depuis) / 1000)} s` : null, python,
       requetes: [...enCours.values()].map(([c, t]) => `${c} depuis ${Math.round((Date.now() - t) / 1000)} s`) } });
     return;

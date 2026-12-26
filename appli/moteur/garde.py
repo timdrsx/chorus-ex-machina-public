@@ -226,7 +226,7 @@ TRADUCTIONS = [
     (r'TimeoutExpired',
      "La lecture a pris beaucoup trop de temps et a été abandonnée. Essaie avec moins de pages, ou avec un fichier "
      "MusicXML exporté depuis ton logiciel."),
-    (r'MemoryError|bad allocation|Insufficient memory|OutOfMemory|Unable to allocate',
+    (r'MemoryError|bad allocation|Insufficient memory|Out ?Of ?Memory|Unable to allocate',
      "La partition est trop lourde pour la mémoire de cet appareil. Ferme d'autres applications et réessaie, ou "
      "dépose moins de pages."),
     (r'Too large image',

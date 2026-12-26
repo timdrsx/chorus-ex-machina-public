@@ -42,6 +42,7 @@ const navigateur = await puppeteer.launch({ executablePath: process.env.CHROME ?
 
 // mémoire privée (Mo) de la page et du processus de la carte graphique, relevée deux fois par seconde
 const pics = { page_mo: 0, gpu_mo: 0 };
+const courbe = [];  // [s, page, carte graphique] toutes les 5 s
 const parPhase = {};  // pics par étape de la génération
 let phase = 'lecture';
 const sonde = spawn('powershell', ['-NoProfile', '-Command', `while ($true) { $l = Get-CimInstance Win32_Process -Filter "Name='chrome.exe'" | `
@@ -57,6 +58,10 @@ sonde.stdout.on('data', (d) => {
     if (!(`${g}_mo` in pics)) continue;
     const mo = Math.round(Number(n) / 2 ** 20);
     pics[`${g}_mo`] = Math.max(pics[`${g}_mo`], mo);
+    const s5 = Math.floor((Date.now() - t0) / 5000) * 5;
+    if (courbe.at(-1)?.[0] !== s5) courbe.push([s5, 0, 0]);
+    const c = courbe.at(-1), k = g === 'page' ? 1 : 2;
+    c[k] = Math.max(c[k], mo);
     const ph = parPhase[phase] ??= { page_mo: 0, gpu_mo: 0 };
     ph[`${g}_mo`] = Math.max(ph[`${g}_mo`], mo);
   }
@@ -65,7 +70,7 @@ sonde.stdout.on('data', (d) => {
 let code = 1;
 try {
   const page = await navigateur.newPage();
-  page.on('workercreated', (w) => w.on('console', (m) => { if (/Mémoire partagée|rror/.test(m.text())) dit('[moteur] ' + m.text().slice(0, 300)); }));
+  page.on('workercreated', (w) => w.on('console', (m) => { if (/Mémoire (partagée|du moteur)|rror/.test(m.text())) dit('[moteur] ' + m.text().slice(0, 300)); }));
   await page.goto(`${serveur.url}/chanter/?graine=1&${arg('--requete', '')}`, { waitUntil: 'domcontentloaded' });
   for (const f = Date.now() + 600_000; Date.now() < f && !await page.$('#fichier').catch(() => null);) {
     await page.evaluate(() => document.querySelector('.prep-site button:not([disabled])')?.click()).catch(() => {});
@@ -85,7 +90,7 @@ try {
     tr = await page.evaluate(async (i) => (await fetch(`/api/projets/${i}/travail`)).json(), id);
     if (tr.message) phase = tr.etat === 'en cours' ? tr.message : phase;
   } while (!['fini', 'erreur', 'annule'].includes(tr.etat) && Date.now() - t < 1800_000);
-  const { stats, python_mo } = await page.evaluate(() => window.CHORUS_SITE.diag());
+  const { stats, python_mo } = await page.evaluate(async () => { await window.CHORUS_SITE.pret; return Promise.race([window.CHORUS_SITE.diag(), new Promise((ok) => setTimeout(() => ok({}), 5000))]); });
   const res = { limite_mo: LIMITE, etat: tr.etat, message: tr.message, detail: tr.detail, mp3: tr.fichiers?.length ?? 0,
     generation_s: Math.round((Date.now() - t) / 1000), memoire_wasm: stats?.memoire_wasm, vocodeur_morceaux: stats?.vocodeur_morceaux, python_mo, ...pics, phases: parPhase };
   code = tr.etat === 'fini' && res.mp3 > 0 ? 0 : 1;
@@ -97,7 +102,7 @@ try {
       fs.writeFileSync(path.join(GARDE, f), Buffer.from(b, 'base64'));
     }
   }
-  if (arg('--sortie')) fs.writeFileSync(arg('--sortie'), JSON.stringify(res, null, 1));
+  if (arg('--sortie')) fs.writeFileSync(arg('--sortie'), JSON.stringify({ ...res, courbe }));
   dit((code ? 'ÉCHEC ' : 'juste ') + JSON.stringify(res));
 } catch (e) { dit('ÉCHEC ' + e.message); } finally {
   sonde.kill();

@@ -44,7 +44,7 @@ async function essai(iphone, scenario) {
   const coupe = async (page, id) => {
     for (const f = Date.now() + 90_000; Date.now() < f;) {
       const t = await travail(page, id);
-      if (t.etat === 'en cours' && (await page.evaluate(() => window.CHORUS_SITE.diag())).stats.appels.acoustique) break;
+      if (t.etat === 'en cours' && (await page.evaluate(() => window.CHORUS_SITE.diag()))?.stats?.appels.acoustique) break;
       await dort(50);
     }
     await page.close({ runBeforeUnload: false });

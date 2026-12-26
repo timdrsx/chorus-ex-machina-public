@@ -91,6 +91,8 @@ def taille(ident, *sous):
 
 
 def avant_generation(P):
+    if _js().modeChant:
+        return  # les lignes finies sont lues une à une au mixage (_lit_ligne)
     _attend(_js().chargeStems(P.id))
 
 
@@ -115,6 +117,34 @@ def ligne_chantee(P, cle):
     return bool(_attend(cherche()))
 
 
+# --- iPhone, iPad : un moteur neuf par étape -----------------------------------------------------------------------
+# Une mémoire WebAssembly ne rétrécit jamais : la lecture des PDF, le calcul du chant puis le mixage s'y empilaient et
+# iOS fermait la page (rapport 29). Là où la mémoire est comptée (peuDeMemoire), le chant se fait dans un Worker neuf
+# sans la lecture des PDF (« mode chant »), et le mixage dans un autre, sans les modèles de voix. Tout passe par l'OPFS.
+SUITE = 'suite.txt'  # dans le projet : la génération continue dans le Worker suivant (page non tombée)
+
+
+def _moteur_neuf():
+    """Remplace ce Worker par un neuf en mode chant, qui reprendra les générations demandées. Ne revient pas."""
+    while api.LECTURES:  # une lecture en cours finit d'abord : le mode chant ne sait pas lire
+        dort(0.5)
+    for ident in api._FILE_GENERATIONS:
+        (projet.RACINE / ident / SUITE).write_text('1')
+    _attend(_js().renouvelle(True))
+
+
+def _deja_chantee(P, f):
+    return ligne_chantee(P, f.stem)
+
+
+def _lit_ligne(P, f):
+    """La ligne chantée, sans en garder une copie dans le système de fichiers de Pyodide (en mémoire lui aussi)."""
+    _attend(_js().chargeStem(P.id, f.name))
+    x = np.load(f)
+    _attend(_js().oublieStems(P.id))
+    return x
+
+
 REPRISES = 'reprises.txt'  # dans le projet : générations relancées d'elles-mêmes depuis la dernière ligne finie
 
 
@@ -123,6 +153,10 @@ def reprend_generation(P):
     qu'une ligne de plus soit finie, et jamais sur un appareil qui a peu de mémoire (iPhone) : si c'est le chant qui a
     fait tomber la page, elle retomberait à chaque ouverture et le site ne s'ouvrirait plus. Le compte part
     dans l'OPFS avant le premier calcul."""
+    suite = P.dir / SUITE
+    if suite.exists():
+        suite.unlink()
+        return True
     f = P.dir / REPRISES
     deja = int(f.read_text() or 0) if f.exists() else 0
     if deja >= 1 or _js().peuDeMemoire():
@@ -144,12 +178,16 @@ def synthese_site(taches, tmap, progres=None, coeurs=None, arret=None):
     stems/ (projet.generer ne les écrit qu'à la fin de toutes) pour la reprise après fermeture de l'onglet.
     Génération annulée : progres lève GenerationArretee à la fin de la phrase en cours ; les lignes finies restent."""
     rendus, out = {}, {}
-    for t in taches:
-        phs = chant.phrases_ligne(t['evts'], t['syl'], tmap, t['p'])
+    chant_seul = _js().modeChant
+    # dernière ligne qui se sert de chaque phrase : ensuite, elle quitte la mémoire
+    phrases = [chant.phrases_ligne(t['evts'], t['syl'], tmap, t['p']) for t in taches]
+    derniere = {(t['banque'], t['style'], k): i for i, (t, phs) in enumerate(zip(taches, phrases)) for k, _, _ in phs}
+    for i, (t, phs) in enumerate(zip(taches, phrases)):
         cles = [((t['banque'], t['style'], k), k) for k, _, _ in phs]
         for n, ((c, _), (k, gap, notes)) in enumerate(zip(cles, phs)):
             if c not in rendus:
-                rendus[c] = projet._rend_phrase((t['banque'], t['style'], notes, gap, t['p']))
+                t0, son = projet._rend_phrase((t['banque'], t['style'], notes, gap, t['p']))
+                rendus[c] = t0, son.astype(np.float32)  # assemble le fait aussi ; en 64 bits, le double de place
             if progres:
                 progres(t['nom'], (n + 1) / max(1, len(cles)))
             cede()
@@ -161,18 +199,29 @@ def synthese_site(taches, tmap, progres=None, coeurs=None, arret=None):
             np.save(_STEMS[0] / f"{t['cle']}.npy", audio)
             (_STEMS[0].parent / REPRISES).unlink(missing_ok=True)
             _attend(_js().synchronise())
-        out[t['nom']] = (t['cle'], audio)
+        for c in [c for c in rendus if derniere[c] <= i]:
+            del rendus[c]
+        if chant_seul:
+            _attend(_js().oublieStems(_STEMS[0].parent.name))
+        else:
+            out[t['nom']] = (t['cle'], audio)
+        del audio
+    if chant_seul:
+        _moteur_neuf()  # le mixage relit les lignes
     return out
 
 
 def _generer_site(generer):
     def g(self):
+        if _js().peuDeMemoire() and not _js().modeChant:
+            _moteur_neuf()
         _STEMS[0] = self.dir / 'stems'
         try:
             r = generer(self)
             # pistes faites : la page lance « chorus:pistes » (compteur anonyme du site public, nombre de MP3 seul)
             job = projet.TRAVAUX.get(self.id) or {}
             if job.get('etat') == 'fini':
+                _js().finChant()
                 _js().pistesFaites(sum(str(f).lower().endswith('.mp3') for f in job.get('fichiers') or []))
             return r
         finally:
@@ -245,6 +294,8 @@ def installe():
     api.PREPARE, api.AVANT_GENERATION = prepare, avant_generation
     api.LIGNE_CHANTEE = ligne_chantee
     api.REPREND_GENERATION = reprend_generation
+    if _js().modeChant:
+        projet.DEJA_CHANTEE, projet.LIT_LIGNE = _deja_chantee, _lit_ligne
     api.FORMATS = {'.pdf', '.musicxml', '.xml', '.mxl', '.png', '.jpg', '.jpeg', '.tif', '.tiff'}
     api.FORMATS_TEXTE = 'PDF, MusicXML (.musicxml, .mxl) ou image de la partition (.png, .jpg, .tif)'
     api.FORMATS_CORRIGE = ('.musicxml', '.xml', '.mxl')

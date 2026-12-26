@@ -220,14 +220,15 @@ def _places(stems, r):
     return n, stems, {k: -0.6 + 1.2 * i / max(len(stems) - 1, 1) for i, k in enumerate(stems)}
 
 
-def voix_separees(stems, r, dossier, titre, au_piano=(), instruments=None):
+def voix_separees(stems, r, dossier, titre, au_piano=(), instruments=None, places=None):
     """Un MP3 mono par ligne, sans clics, pour le lecteur de répétition (chantier 11) : la page les mélange. Un seul
     facteur pour toutes (celui de mp3() est propre à chaque fichier et fausserait l'équilibre). Renvoie le facteur et,
     par ligne, son nom, son fichier, sa place dans la stéréo du Tutti et si elle est jouée au piano. instruments : leur son
     (accompagnement), en dernier et au centre, marqué « instruments » (ce n'est la voix de personne)."""
     dossier = Path(dossier)
     dossier.mkdir(parents=True, exist_ok=True)
-    n, stems, pan = _places(stems, r)
+    n, stems, pan = places or _places(stems, r)
+    stems, pan = dict(stems), dict(pan)
     if instruments is not None:
         stems[INSTRUMENTS], pan[INSTRUMENTS] = instruments[:n], 0.0
     facteur = float(min(1.0, 0.95 / max(max(float(np.abs(x).max()) for x in stems.values()), 1e-9)))
@@ -276,13 +277,13 @@ def debuts_mesures(partition, tmap):
 
 
 def mixe(stems, lignes, partition, tmap, transposes, r, dossier, titre, suffixe='', progres=None, au_piano=(),
-          instruments=None):
-    """Écrit les MP3 demandés. stems : {ligne: audio}. Renvoie la liste des fichiers. au_piano : lignes jouées au
+          instruments=None, places=None):
+    """Écrit les MP3 demandés. stems : {ligne: audio} ; places : ce qu'en a déjà tiré _places. Renvoie la liste des fichiers. au_piano : lignes jouées au
     piano et non chantées (réglage 'seulement') : elles restent dans le chœur, sans fichiers à elles ni crédit de
     voix. instruments : leur son (accompagnement), au centre du tutti et de « ta ligne + le chœur », jamais dans « seule »."""
     dossier = Path(dossier)
     dossier.mkdir(parents=True, exist_ok=True)
-    n, stems, pan = _places(stems, r)
+    n, stems, pan = places or _places(stems, r)
     clics = piste_clics(n, partition, tmap, r.get('metronome', 'decompte'), r.get('decompte')) \
         * db(r.get('clics_db', -14))
     joue = 0 if instruments is None else np.pad(instruments[:n], (0, max(0, n - len(instruments))))

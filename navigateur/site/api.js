@@ -37,7 +37,9 @@
 
   let resoudPret;
   let rejettePret;
-  const moteurPret = new Promise((ok, non) => { resoudPret = ok; rejettePret = non; });
+  let moteurPret;
+  const attendMoteur = () => { moteurPret = new Promise((ok, non) => { resoudPret = ok; rejettePret = non; }); };
+  attendMoteur();
   const attente = new Map();
   let suivant = 0;
   let w = null;
@@ -65,18 +67,38 @@
     });
   }
 
-  function lanceWorker() {
-    w = new Worker(new URL('travail_site.mjs', ICI).pathname + location.search, { type: 'module' });
+  // iPhone : le chant et le mixage se font chacun dans un Worker neuf (site_web._moteur_neuf), l'ancien rend sa mémoire.
+  // Les lectures (GET) restées sans réponse sont redemandées au nouveau ; un envoi ne l'est pas, il a pu être fait.
+  async function renouvelle(chant) {
+    w.terminate();
+    w = null;
+    attendMoteur();
+    moteurPret.catch((e) => dit(e.message));
+    const restes = [...attente.values()];
+    attente.clear();
+    for (const { m, ok } of restes) {
+      if (m.methode === 'GET') moteurPret.then(() => auMoteur(m)).then(ok, (e) => ok(enPanne(e)));
+      else ok(m.type === 'api' ? enPanne(new Error('Le moteur du site redémarrait : réessaie.')) : {});
+    }
+    await new Promise((ok) => setTimeout(ok, 1000));  // le temps que Safari rende la mémoire de l'ancien
+    lanceWorker(chant);
+  }
+
+  function lanceWorker(chant = false) {
+    const requete = new URLSearchParams(location.search);
+    if (chant) requete.set('chant', '1');
+    w = new Worker(`${new URL('travail_site.mjs', ICI).pathname}?${requete}`, { type: 'module' });
     w.onmessage = ({ data: m }) => {
       if (m.type === 'etat') return dit(m.texte);
       if (m.type === 'pret') { window.CHORUS_SITE.stats = m.stats; bandeau.remove(); resoudPret(); return undefined; }
+      if (m.type === 'renouvelle') { renouvelle(m.chant); return undefined; }
       if (m.type === 'mort') { dit(m.texte); return undefined; }  // Python arrêté : rien n'aboutira avant un rechargement
       if (m.type === 'panne') { rejettePret(new Error(m.texte)); return undefined; }
       // pistes faites (compteur anonyme du site public, chantier 07c : il ne reçoit que ce nombre)
       if (m.type === 'pistes') { dispatchEvent(new CustomEvent('chorus:pistes', { detail: { n: m.n } })); return undefined; }
       const p = attente.get(m.id);
       attente.delete(m.id);
-      p?.(m);
+      p?.ok(m);
       return undefined;
     };
     w.onerror = (e) => rejettePret(new Error(e.message ?? 'Le moteur du site s\'est arrêté.'));
@@ -85,7 +107,7 @@
   function auMoteur(m) {
     return new Promise((ok) => {
       const id = ++suivant;
-      attente.set(id, ok);
+      attente.set(id, { m: { ...m, type: 'api' }, ok });
       const corps = m.corps ?? null;
       w.postMessage({ id, type: 'api', methode: m.methode, chemin: m.chemin, contenu: m.contenu, nom: m.nom, corps },
         corps ? [corps] : []);
@@ -94,8 +116,9 @@
 
   // diagnostic (console, bancs) : requêtes en cours, file du stockage, lectures et verrous de Python
   window.CHORUS_SITE.diag = () => new Promise((ok) => {
+    if (!w) { ok(null); return; }  // moteur en cours de remplacement
     const id = ++suivant;
-    attente.set(id, (m) => ok(m.diag));
+    attente.set(id, { m: {}, ok: (m) => ok(m.diag ?? null) });
     w.postMessage({ id, type: 'diag' });
   });
   // avant la lecture d'un scan : octets de la lecture des scans encore à télécharger ({reste, taille})
@@ -103,7 +126,7 @@
     await moteurPret;
     return new Promise((ok) => {
       const id = ++suivant;
-      attente.set(id, (m) => ok(m.scans));
+      attente.set(id, { m: {}, ok: (m) => ok(m.scans) });
       w.postMessage({ id, type: 'scans' });
     });
   };

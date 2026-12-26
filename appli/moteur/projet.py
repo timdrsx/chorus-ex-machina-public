@@ -28,6 +28,9 @@ gc.set_threshold(100_000, 10, 10)
 RACINE = Path(__file__).resolve().parent.parent / 'projets'
 RACINE.mkdir(exist_ok=True)
 TRAVAUX = {}  # id -> état de la génération en cours
+# lignes déjà chantées (P, fichier de stems/) : sur un iPhone, le site les laisse hors de la mémoire (site_web)
+DEJA_CHANTEE = lambda P, f: f.exists()  # noqa: E731
+LIT_LIGNE = lambda P, f: np.load(f)  # noqa: E731
 # résumé des portées et des lignes (Projet.resume) : la page le redemande sans cesse, et sur le site (Pyodide) il coûte
 # quelques secondes ; gardé tant que la partition lue, la structure et les réglages ne changent pas
 _RESUMES = {}
@@ -936,12 +939,11 @@ class Projet:
             for vi, vitesse in enumerate(vitesses):
                 suffixe = '' if vitesse == 1 else f' (lent x{vitesse:g})'
                 tmap, taches = self.taches(vitesse)
-                stems = {}
-                a_faire = []
+                stems, deja, a_faire = {}, [], []
                 for t in taches:
                     f = stems_dir / f"{t['cle']}.npy"
-                    if f.exists():
-                        stems[t['nom']] = np.load(f)
+                    if DEJA_CHANTEE(self, f):
+                        deja.append((t['nom'], f))
                         job['lignes'][t['nom'] + suffixe] = 1.0
                     else:
                         a_faire.append(t)
@@ -955,6 +957,9 @@ class Projet:
                         np.save(stems_dir / f'{cle}.npy', audio)
                         stems[nom] = audio
                         job['lignes'][nom + suffixe] = 1.0
+                for nom, f in deja:  # après le chant, qui a besoin de la place
+                    stems[nom] = LIT_LIGNE(self, f)
+                stems = {t['nom']: stems[t['nom']] for t in taches}
                 arret()
                 if not mixe:
                     shutil.rmtree(pistes, ignore_errors=True)
@@ -974,11 +979,14 @@ class Projet:
                 notes = self.instruments()
                 joue = mixage.accompagnement(notes, tmap, max(len(x) for x in stems.values()),
                                              float(r.get('instruments_db', INSTRUMENTS_DB))) if notes else None
+                # une fois pour les pistes et pour le lecteur ; les lignes brutes quittent la mémoire
+                places = mixage._places(stems, r)
+                stems = places[1]
                 job['fichiers'] += [f.name for f in mixage.mixe(stems, lig, self.partition, tmap, tr, r, pistes,
                                                                 titre, suffixe, au_piano=au_piano, instruments=joue,
-                                                                progres=lambda *_: arret())]
+                                                                progres=lambda *_: arret(), places=places)]
                 if vitesse == 1:
-                    self._lecteur(stems, lig, tmap, pistes / 'lecteur', titre, au_piano, joue)
+                    self._lecteur(stems, lig, tmap, pistes / 'lecteur', titre, au_piano, joue, places)
                     job['lecteur'] = True
             job.setdefault('lecteur', False)  # versions lentes seulement
             with zipfile.ZipFile(pistes / f'Pistes - {titre}.zip', 'w', zipfile.ZIP_STORED) as z:
@@ -1004,12 +1012,12 @@ class Projet:
             job['etat'] = 'erreur'
             job['message'] = f'{type(e).__name__}: {e}'
 
-    def _lecteur(self, stems, lignes, tmap, dossier, titre, au_piano, instruments=None):
+    def _lecteur(self, stems, lignes, tmap, dossier, titre, au_piano, instruments=None, places=None):
         """Ce que demande le lecteur de répétition (chantier 11), à la vitesse 1 : voix séparées, partition affichée
         (copie : controle.musicxml est réécrit à chaque relecture) et repère de temps, écrit en dernier. Hors du zip
         et de la liste des pistes."""
         facteur, voix = mixage.voix_separees(stems, self.etat['reglages'], dossier, titre, au_piano,
-                                             instruments)
+                                             instruments, places)
         source = self.dir / 'controle.musicxml'
         if not source.exists():
             self.controle()

@@ -200,6 +200,19 @@ export class Stockage {
     });
   }
 
+  // Une seule ligne chantée (mixage sur iPhone, site_web._lit_ligne), puis toutes hors de la mémoire.
+  chargeStem(ident, nom) {
+    return this.exclusif(async () => {
+      this.etape = 'chargeStem';
+      const h = await (await this.poignee(`${ident}/stems`)).getFileHandle(nom);
+      await this.litOpfs(`${ident}/stems/${nom}`, h);
+    });
+  }
+
+  oublieStems(ident) {
+    return this.exclusif(async () => { this.etape = 'oublieStems'; this.evince(ident, '/stems/'); });
+  }
+
   async stemsFinis(ident) {
     await this.synchronise();
     return this.exclusif(async () => {

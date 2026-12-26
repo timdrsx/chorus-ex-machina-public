@@ -15,6 +15,16 @@ const q = new URLSearchParams(self.location.search);
 const dit = (texte) => postMessage({ type: 'etat', texte });
 const signale = (ou) => (e) => console.error(ou, e?.errno !== undefined ? `ErrnoError ${e.errno}` : e, e?.stack ?? '');
 const taches = new Set();
+// mode chant (iPhone, site_web._moteur_neuf) : ce Worker chante ou mixe, sans la lecture des PDF ; la page en lance un neuf
+// à chaque étape, puis un ordinaire quand les pistes sont faites
+const CHANT = q.has('chant');
+let chantFini = false;
+async function renouvelle(chant) {
+  await stockage.synchronise();
+  console.info(`Mémoire du moteur remplacé : Python ${python_mo()} Mo, onnxruntime ${stats?.memoire_wasm?.mo ?? 0} Mo`);
+  postMessage({ type: 'renouvelle', chant });
+  return new Promise(() => {});  // ce Worker n'a plus rien à faire : la page l'arrête
+}
 // Python arrêté net (erreur fatale de Pyodide : plus aucun appel n'aboutit) : la page le dit au lieu d'attendre sans fin
 let mort = null;
 const ARRET = "Le moteur du site s'est arrêté. Recharge la page : ce qui était déjà fait est gardé.";
@@ -36,6 +46,8 @@ let homrStats = null;  // temps et téléchargement de homr (diagnostic, bancs)
 let py = null;
 let stats = null;  // moteur de synthèse (diagnostic, bancs)
 let stockage = null;
+const memoire = {};  // Mo de la mémoire de Python à chaque étape du démarrage (diagnostic)
+const python_mo = () => (py ? Math.round(py._module.HEAPU8.length / 2 ** 20) : null);
 let sert = null;
 
 // appelé par Python (site_web.py)
@@ -55,11 +67,18 @@ self.chorusSite = {
     const p = new Promise((ok) => setTimeout(ok, 0))
       .then(() => f.callPromising())
       .catch((e) => { console.error('tâche', e); verifieMort(e); })
-      .finally(() => { f.destroy(); taches.delete(p); stockage.synchronise().catch(signale('synchronise')); });
+      .finally(() => { f.destroy(); taches.delete(p);
+        if (chantFini && !taches.size) renouvelle(false).catch(signale('renouvelle'));
+        else stockage.synchronise().catch(signale('synchronise')); });
     taches.add(p);
   },
   assure: (ident) => stockage.assure(ident),
   taille: (ident, ...sous) => stockage.taille(ident, ...sous),
+  modeChant: CHANT,
+  renouvelle,
+  finChant: () => { chantFini = CHANT; },
+  chargeStem: (ident, nom) => stockage.chargeStem(ident, nom),
+  oublieStems: (ident) => stockage.oublieStems(ident),
   chargeStems: (ident) => stockage.chargeStems(ident),
   stemsFinis: (ident) => { stockage.stemsFinis(ident).catch(signale('stemsFinis')); },
   synchronise: () => stockage.synchronise(),
@@ -81,8 +100,12 @@ const pret = (async () => {
                             graine: Number(q.get('graine') ?? 0), dit });
   py = m.py;
   stats = m.stats;
-  dit('Chargement de la lecture des PDF…');
-  await chargePdf(py);
+  memoire.moteur = python_mo();
+  if (!CHANT) {
+    dit('Chargement de la lecture des PDF…');
+    await chargePdf(py);
+  }
+  memoire.pdf = python_mo();
   await copie(py, '/appli/api.py', '/travail/appli/api.py');
   await copie(py, '/py/site_web.py', '/travail/navigateur/py/site_web.py');
   dit('Ouverture des partitions enregistrées…');
@@ -99,6 +122,12 @@ const pret = (async () => {
 pret.catch((e) => postMessage({ type: 'panne', texte: String(e?.message ?? e), pile: String(e?.stack ?? '') }));
 
 async function requete(m) {
+  // après une génération en échec, ou pendant qu'elle tourne, ce moteur ne sait pas lire de partition
+  if (CHANT && m.nom != null) {
+    return { statut: 409, entetes: { 'content-type': 'application/json' }, corps: new TextEncoder().encode(JSON.stringify({ detail: taches.size
+      ? 'Des pistes sont en cours de génération : attends la fin pour déposer une autre partition.'
+      : 'Recharge la page, puis dépose à nouveau la partition.' })) };
+  }
   let brut = null;
   let nom = null;
   let octets = null;
@@ -136,7 +165,7 @@ onmessage = async ({ data: m }) => {
       python = py?.runPython("import json, api; json.dumps({'lectures': list(api.LECTURES), "
         + "'verrou_lecture': api._verrou_lecture.locked(), 'travaux': list(api.TRAVAUX)})");
     } catch (e) { python = String(e); }
-    postMessage({ id: m.id, diag: { stats, python_mo: py ? Math.round(py._module.HEAPU8.length / 2 ** 20) : null, taches: taches.size, stockage: stockage?.attente ?? 0,
+    postMessage({ id: m.id, diag: { stats, python_mo: python_mo(), memoire, taches: taches.size, stockage: stockage?.attente ?? 0,
       stockage_op: stockage?.depuis ? `${stockage.etape ?? '?'} depuis ${Math.round((Date.now() - stockage.depuis) / 1000)} s` : null, python,
       requetes: [...enCours.values()].map(([c, t]) => `${c} depuis ${Math.round((Date.now() - t) / 1000)} s`) } });
     return;

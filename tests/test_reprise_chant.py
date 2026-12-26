@@ -15,7 +15,7 @@ def banc(tmp_path, monkeypatch):
     import site_web
     from moteur import projet
     from test_lecteur_repetition import _levee_reprise, _xml
-    js = types.SimpleNamespace(peuDeMemoire=lambda: js.peu, synchronise=lambda: None, peu=False)
+    js = types.SimpleNamespace(peuDeMemoire=lambda: js.peu, synchronise=lambda: None, peu=False, modeChant=False)
     lancees = []
     monkeypatch.setattr(site_web, '_js', lambda: js)
     monkeypatch.setattr(projet, 'RACINE', tmp_path)
@@ -59,3 +59,19 @@ def test_jamais_sur_un_appareil_a_peu_de_memoire(banc):
     assert banc.ouvre() == ('erreur', False)
     r = banc.api.appelle('GET', f'/api/projets/{banc.ident}/travail').json
     assert r['coupee'] and r['message'] == banc.api.COUPEE  # dit tel quel, sans « cas imprévu »
+
+
+def test_moteur_neuf_reprend_la_generation(banc):
+    """Le Worker remplacé exprès (iPhone) n'est pas une page tombée : la génération continue dans le suivant."""
+    banc.js.peu = True
+    demandes = []
+    banc.js.renouvelle = demandes.append
+    banc.site._attend, vrai = (lambda p: p), banc.site._attend
+    try:
+        banc.api.generer(banc.ident)
+        banc.site._moteur_neuf()
+    finally:
+        banc.site._attend = vrai
+    assert demandes == [True]
+    assert banc.ouvre() == ('en cours', True)
+    assert banc.ouvre() == ('erreur', False)  # et si la page tombe ensuite, rien ne repart seul

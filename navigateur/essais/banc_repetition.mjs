@@ -24,6 +24,7 @@ try {
   // au centre de l'écran d'abord : le bandeau du haut, fixe, peut recouvrir un bouton et recevoir le clic à sa place
   const clic = async (s) => { await p.$eval(s, (e) => e.scrollIntoView({ block: 'center' })); await p.click(s); };
   const ouvre = async (id) => { await p.goto('about:blank'); await p.goto(`${BASE}#/p/${encodeURIComponent(id)}/4`); await p.waitForFunction('repetition?.gMesures?.length', { timeout: 60000 }); };
+  const auTempo = (pc) => p.evaluate((v) => repetition.changeTempo(repetition.base * v / 100), pc);  // pc : % du tempo des pistes
   const adresse = `${BASE}#/p/${encodeURIComponent(ID)}/4`;
   // attaques et surlignages datés sur l'horloge audio ; ecart : temps mort minimal entre deux attaques
   const releve = (secondes, ecart = 0.6) => p.evaluate(async (s, mort) => {
@@ -76,8 +77,8 @@ try {
     juge('boucle : dérive après 20 tours (ms, moins de 5)', `${derive.toFixed(3)}, pire ${pire.toFixed(3)}, ${d.length - 1} tours`, d.length === 21 && pire < 5);
     // décompte avant chaque tour : quatre clics, régulièrement espacés jusqu'à l'attaque
     await clic('#rep-compte'); await pause(100);
-    for (const pc of [100, 50]) {
-      await p.evaluate((v) => repetition.changeVitesse(v), pc); await pause(300);
+    for (const pc of [100, 50, 150]) {
+      await auTempo(pc); await pause(300);
       const c = await p.evaluate(async (s) => {
         const M = repetition.moteur, ctx = M.ctx, N = 4096, x = new Float32Array(N), lit = [[M.clics, []], [M.sortie, []]].map(([n, l]) => { const a = ctx.createAnalyser(); a.fftSize = N; n.connect(a); return { a, l, n, der: -1 }; });
         const fin = performance.now() + s * 1000;
@@ -85,7 +86,7 @@ try {
           for (let i = 200; i < N; i++) { const q = t - (N - i) / ctx.sampleRate; if (Math.abs(x[i]) > 0.02 && q > y.der + 0.1) { let calme = true; for (let k = i - 200; k < i - 10; k++) if (Math.abs(x[k]) > 0.02) { calme = false; break; } if (calme) y.l.push(q); y.der = q; } else if (Math.abs(x[i]) > 0.02) y.der = Math.max(y.der, q); } }
           await new Promise((ok) => setTimeout(ok, 15)); }
         lit.forEach((y) => y.n.disconnect(y.a)); return { clics: lit[0].l, sons: lit[1].l };
-      }, pc === 100 ? 5 : 11);  // au moins deux tours entiers, clics compris
+      }, pc >= 100 ? 5 : 11);  // au moins deux tours entiers, clics compris
       const temps = 0.25 / (pc / 100);  // une noire à 240
       // chaque attaque précédée de ses quatre clics (l'attaque est repérée au seuil : quelques ms après son début)
       const ec = c.sons.filter((s) => c.clics.filter((x) => x < s - 0.05 && x > s - 4.5 * temps).length === 4)
@@ -94,20 +95,29 @@ try {
     }
     // un clic juste après un changement de vitesse, pendant qu'elle se prépare : il compte
     await p.keyboard.press('b');
-    const saut = await p.evaluate(async () => { const M = repetition.repere.mesures; repetition.changeVitesse(80); repetition.va(M[9].debut); await new Promise((ok) => setTimeout(ok, 900)); return [repetition.moteur.enMarche, repetition.moteur.position === M[9].debut]; });
+    const saut = await p.evaluate(async () => { const M = repetition.repere.mesures; repetition.changeTempo(repetition.base * 0.8); repetition.va(M[9].debut); await new Promise((ok) => setTimeout(ok, 900)); return [repetition.moteur.enMarche, repetition.moteur.position === M[9].debut]; });
     juge('saut pendant un changement de vitesse', JSON.stringify(saut), saut[0] && saut[1]);
     // vitesse : durée et suivi, sans boucle ; + et − au clavier
     await clic('#rep-compte');
-    for (const pc of [50, 70, 85]) {
-      await p.evaluate((v) => { repetition.changeVitesse(v); return repetition.va(repetition.repere.mesures[1].debut); }, pc); await pause(250);
-      const x = await releve(pc === 50 ? 13 : 9, 0.5), q = x.quand, k = q.length - 1, reel = (q[k] - q[0]) / k;
+    const lu = await p.evaluate(() => [repetition.base, repetition.unite, document.querySelector('#rep-bpm').value]);
+    juge('tempo des pistes lu dans le repère (240 à la noire), 80 % affiché', JSON.stringify(lu), lu.join() === '240,noire,192');
+    for (const pc of [50, 70, 125, 200, 85]) {
+      await p.evaluate((v) => { repetition.changeTempo(repetition.base * v / 100); return repetition.va(repetition.repere.mesures[1].debut); }, pc); await pause(250);
+      const x = await releve(pc === 50 ? 13 : pc === 200 ? 4.5 : pc > 100 ? 7 : 9, pc > 100 ? 0.3 : 0.5), q = x.quand, k = q.length - 1, reel = (q[k] - q[0]) / k;
       juge(`vitesse ${pc} % : durée (écart en %, moins de 0,5)`, `${((reel * pc / 100 - 1) * 100).toFixed(3)} sur ${k} mesures`, k >= 5 && Math.abs(reel * pc / 100 - 1) < 0.005);
       const e = x.ecarts.map((y) => y[1]);
       juge(`vitesse ${pc} % : écart surlignage - son (ms, moins de 50)`, JSON.stringify(e), e.length >= 4 && e.every((y) => y != null && Math.abs(y) < 50));
     }
-    await p.keyboard.press('+'); const plus = await p.evaluate(() => repetition.choix.vitesse);
-    await p.keyboard.press('-'); await p.keyboard.press('-'); const moins = await p.evaluate(() => repetition.choix.vitesse);
-    juge('touches + et − (de 85)', `${plus} puis ${moins}`, plus === 90 && moins === 80);
+    await p.keyboard.press('+'); const plus = await p.evaluate(() => repetition.tempo);
+    await p.keyboard.press('-'); await p.keyboard.press('-'); const moins = await p.evaluate(() => repetition.tempo);
+    juge('touches + et − (de 204)', `${plus} puis ${moins}`, plus === 209 && moins === 199);
+    // champ du tempo tapé au clavier, borné au double ; « Revenir à 240 » rend le tempo des pistes, sans étirement
+    await p.$eval('#rep-bpm', (e) => { e.scrollIntoView({ block: 'center' }); e.focus(); e.select(); }); await p.keyboard.type('900'); await p.keyboard.press('Enter'); await pause(300);
+    const tape = await p.evaluate(() => [repetition.tempo, repetition.moteur.vitesse, document.querySelector('#rep-bpm').value, document.querySelector('#rep-origine').hidden]);
+    await clic('#rep-origine'); await pause(300);
+    const rendu = await p.evaluate(() => [repetition.choix.tempo, repetition.moteur.vitesse, document.querySelector('#rep-origine').hidden, repetition.moteur.enMarche]);
+    juge('tempo tapé (900, borné à 480), puis « Revenir à »', JSON.stringify([tape, rendu]), tape.join() === '480,2,480,false' && rendu[0] === null && rendu[1] === 1 && rendu[2] && rendu[3]);
+    await p.evaluate(() => document.activeElement?.blur());
     await p.keyboard.press(' '); await pause(100);
     const fleches = [];
     await p.evaluate(() => repetition.va(repetition.repere.mesures[4].debut));
@@ -121,12 +131,12 @@ try {
     await ouvre(ID);
     await p.evaluate(() => { repetition.choix.compte = false; });
     await clic('#rep-jouer'); await p.waitForFunction('repetition.moteur.enMarche', { timeout: 40000 });
-    for (const pc of [100, 50, 70, 85]) {
+    for (const pc of [100, 50, 70, 85, 125, 150, 200]) {
       const cents = [];
       for (const v of [0, 2]) {
         cents.push(await p.evaluate(async (vitesse, k) => {
           const L = repetition, M = L.moteur, ctx = M.ctx, N = 32768;
-          L.changeVitesse(vitesse); L.choix.reglages = Object.fromEntries(L.repere.voix.map((y, i) => [y.nom, { muet: i !== k }])); L.applique();
+          L.changeTempo(L.base * vitesse / 100); L.choix.reglages = Object.fromEntries(L.repere.voix.map((y, i) => [y.nom, { muet: i !== k }])); L.applique();
           await L.va(L.repere.mesures[3].debut);
           const a = ctx.createAnalyser(); a.fftSize = N; a.smoothingTimeConstant = 0; M.sortie.connect(a);
           await new Promise((ok) => setTimeout(ok, 1500));

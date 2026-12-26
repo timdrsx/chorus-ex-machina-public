@@ -12,7 +12,8 @@ const SUIVI_SUSPENDU = 8000;  // ms sans défilement automatique après un défi
 const GAIN_CHOEUR = 0.6;      // tout le chœur : comme le Tutti
 // silence que l'encodeur puis le décodeur MP3 ajoutent devant le son (mesuré dans Chrome : navigateur/essais/banc_repetition.py)
 const RETARD_MP3 = 1105 / 44100;
-const VITESSE_MIN = 50, PAS_VITESSE = 5;  // en %
+const VITESSE_MIN = 0.5, VITESSE_MAX = 2;  // tempo le plus lent et le plus rapide, en part du tempo des pistes
+const PAS_TEMPO = 5;          // touches + et −, en pulsations par minute
 const RESPIRATION = 0.6;      // secondes gardées avant la première mesure (Projet.avance : décompte + 0,6 s)
 
 // rang de la mesure jouée à l'instant t (secondes) : la dernière commencée ; avant la première (décompte), la première
@@ -65,6 +66,32 @@ function decompteDe(mesures, i) {
   const pas = q.temps.slice(1).map((x, k) => x - q.temps[k]);
   return { n: q.temps.length, pas: pas.length ? Math.min(...pas) : q.fin - q.debut };
 }
+
+// Chiffrage [temps, unité] de chaque mesure du MusicXML affiché (première partie), dans l'ordre du repère
+function chiffrages(xml) {
+  const partie = /<part\s[^>]*>([\s\S]*?)<\/part>/.exec(xml)?.[1] || '';
+  let ts = [4, 4];
+  return partie.split(/<measure\b/).slice(1).map(m => {
+    const x = /<beats>\s*(\d+)\s*<\/beats>\s*<beat-type>\s*(\d+)\s*<\/beat-type>/.exec(m);
+    return ts = x ? [+x[1], +x[2]] : ts;
+  });
+}
+
+// Tempo auquel les pistes ont été chantées : { bpm, ts }, pulsations par minute au départ (celles du décompte) et le
+// chiffrage qui en donne l'unité. Lu dans le repère : les réglages ont pu changer depuis la génération.
+function tempoPistes(mesures, ts) {
+  const i = Math.max(0, mesures.findIndex(m => m.debut != null));
+  return { bpm: Math.round(600 / decompteDe(mesures, i).pas) / 10, ts: ts[i] || [4, 4] };
+}
+
+// tempo demandé, ramené dans les bornes ; null : celui des pistes
+function tempoPermis(bpm, base) {
+  if (!(bpm > 0)) return null;
+  bpm = Math.max(Math.ceil(base * VITESSE_MIN), Math.min(Math.floor(base * VITESSE_MAX), Math.round(bpm * 10) / 10));
+  return Math.abs(bpm - base) < 0.05 ? null : bpm;
+}
+
+const nombre = x => String(x).replace('.', ',');
 
 // passage à boucler entre deux mesures choisies dans n'importe quel ordre, sans l'introduction non rendue
 function bornesBoucle(mesures, i, j) {
@@ -150,7 +177,7 @@ class MoteurRepetition {
       const c = this.sortie = ctx.createDynamicsCompressor();
       c.threshold.value = -3; c.knee.value = 0; c.ratio.value = 20; c.attack.value = 0.003; c.release.value = 0.15;
       c.connect(ctx.destination);
-      this.melange = ctx.createGain();  // toutes les voix ; va au limiteur, ou d'abord à l'étirement (vitesse < 1)
+      this.melange = ctx.createGain();  // toutes les voix ; va au limiteur, ou d'abord à l'étirement (vitesse changée)
       this.clics = ctx.createGain(); this.clics.gain.value = 0.2; this.clics.connect(ctx.destination);
       // mêmes clics que les pistes (mixage.clic) : aigu sur le premier temps
       this.sonsClic = [2000, 1500].map(f => {
@@ -177,8 +204,8 @@ class MoteurRepetition {
     this.regle(this.volumes);
   }
 
-  // Ralenti : les sources jouent moins vite (donc plus grave) et signalsmith-stretch remonte la hauteur du mélange. Chargé
-  // au premier ralenti, comme fichier (la CSP du site refuse le worklet « blob: » que le module fabrique sinon).
+  // Tempo changé : les sources jouent moins vite (donc plus grave) ou plus vite (plus aigu) et signalsmith-stretch ramène
+  // la hauteur du mélange. Chargé au premier changement, comme fichier (la CSP du site refuse le worklet « blob: » que le module fabrique sinon).
   async prepareEtirement() {
     if (!this.etire) {
       const { default: Etirement } = await import('./signalsmith-stretch.js');
@@ -238,9 +265,9 @@ class MoteurRepetition {
     this.position = t;
     const essai = this.essai = {};
     await this.ctx.resume();
-    if (this.vitesse < 1) await this.prepareEtirement();
+    if (this.vitesse !== 1) await this.prepareEtirement();
     if (this.essai !== essai || this.ferme) return;  // une autre demande est arrivée entre-temps
-    const etire = this.vitesse < 1;
+    const etire = this.vitesse !== 1;
     this.retard = etire ? this.retardEtire : 0;
     this.melange.disconnect(); this.melange.connect(etire ? this.etire : this.sortie);
     const depart = this.ctx.currentTime + 0.06;
@@ -311,7 +338,7 @@ class LecteurRepetition {
   constructor(el, id) {
     this.el = el; this.id = id; this.rang = -1;
     this.pistes = []; this.suivi = null;  // enregistrements de la page ; celui que la partition suit, ou null
-    this.choix = { ma: null, mode: 'devant', vue: 'toutes', reglages: {}, vitesse: 100, compte: true, boucle: null, enBoucle: false };
+    this.choix = { ma: null, mode: 'devant', vue: 'toutes', reglages: {}, tempo: null, compte: true, boucle: null, enBoucle: false };
     try { Object.assign(this.choix, JSON.parse(preference(`lecteur.${id}`, '{}'))); } catch { /* réglage illisible */ }
     if (!LecteurRepetition.MODES[this.choix.mode]) this.choix.mode = 'devant';
   }
@@ -332,7 +359,11 @@ class LecteurRepetition {
     if (this.ferme) return;
     const { a, b } = this.choix.boucle || {}, n = this.repere.mesures.length;
     if (!(a >= 0 && b >= a && b < n)) { this.choix.boucle = null; this.choix.enBoucle = false; }  // la partition a changé
-    if (!(this.choix.vitesse >= VITESSE_MIN && this.choix.vitesse <= 100)) this.choix.vitesse = 100;
+    const { bpm, ts } = tempoPistes(this.repere.mesures, chiffrages(this.xml));
+    this.base = bpm; this.unite = uniteTempo(ts).nom;
+    // pistes refaites à un autre tempo : le tempo choisi pour les précédentes ne vaut plus
+    this.choix.tempo = this.choix.base === bpm ? tempoPermis(this.choix.tempo, bpm) : null;
+    this.choix.base = bpm; delete this.choix.vitesse;  // (« vitesse » : en %, avant le réglage du tempo)
     this.choix.ma = maVoixDepart(this.repere.voix, this.choix.ma);
     this.moteur = new MoteurRepetition(this.repere, f => this.adresse(f));
     this.dessine();
@@ -412,9 +443,11 @@ class LecteurRepetition {
         <input type="range" id="rep-temps" min="0" max="${duree}" step="0.1" value="0" aria-label="Position dans le chant">
         <span class="petit doux" id="rep-ou"></span>
       </div>
-      <div class="rep-suivi petit" id="rep-suivi" hidden><span></span> <button class="mini" id="rep-lache" title="L'équilibre des voix, la vitesse et la boucle ne changent pas un enregistrement">Revenir aux voix réglables</button></div>
+      <div class="rep-suivi petit" id="rep-suivi" hidden><span></span> <button class="mini" id="rep-lache" title="L'équilibre des voix, le tempo et la boucle ne changent pas un enregistrement">Revenir aux voix réglables</button></div>
       <div class="rep-outils">
-        <label class="rep-champ">Vitesse <input type="range" id="rep-vitesse" min="${VITESSE_MIN}" max="100" step="${PAS_VITESSE}" value="${this.choix.vitesse}"> <span id="rep-pc" class="rep-pc"></span></label>
+        <span class="rep-champ rep-tempo">Tempo <input type="range" id="rep-tempo" min="${Math.ceil(this.base * VITESSE_MIN)}" max="${Math.floor(this.base * VITESSE_MAX)}" step="1" aria-label="Tempo">
+          <input type="number" id="rep-bpm" min="${Math.ceil(this.base * VITESSE_MIN)}" max="${Math.floor(this.base * VITESSE_MAX)}" step="any" inputmode="decimal" aria-label="Pulsations par minute"> à la ${this.unite}
+          <button class="mini" id="rep-origine" title="Le tempo des pistes. Les changements de tempo du chant suivent en proportion.">Revenir à ${nombre(this.base)}</button></span>
         <label class="case"><input type="checkbox" id="rep-compte"${this.choix.compte ? ' checked' : ''}> Décompte</label>
         <button id="rep-boucle" aria-pressed="false">Boucle</button>
         <span id="rep-passage" class="rep-champ" hidden>de la <select id="rep-de" aria-label="Première mesure de la boucle"></select> à la <select id="rep-a" aria-label="Dernière mesure de la boucle"></select>
@@ -438,9 +471,11 @@ class LecteurRepetition {
     vol.onclick = e => this.clic(e);
     // le choriste fait défiler pour chercher un passage : la partition ne le ramène pas en arrière pendant ce temps
     vol.onscroll = () => { if (Math.abs(vol.scrollTop - (this.defile ?? 0)) > 2) { this.libre = performance.now() + SUIVI_SUSPENDU; this.defile = vol.scrollTop; } };
-    const vitesse = $('#rep-vitesse', this.el);
-    vitesse.oninput = () => { $('#rep-pc', this.el).textContent = `${vitesse.value} %`; };
-    vitesse.onchange = () => this.changeVitesse(+vitesse.value);
+    const tempo = $('#rep-tempo', this.el), bpm = $('#rep-bpm', this.el);
+    tempo.oninput = () => { bpm.value = tempo.value; };
+    tempo.onchange = () => this.changeTempo(+tempo.value);
+    bpm.onchange = () => this.changeTempo(+bpm.value);
+    $('#rep-origine', this.el).onclick = () => this.changeTempo(this.base);
     $('#rep-compte', this.el).onchange = e => { this.choix.compte = e.target.checked; this.retient(); if (this.choix.enBoucle) this.relance(); };
     const options = this.repere.mesures.map((m, i) => m.debut == null ? '' : `<option value="${i}">${esc(nomMesure(m))}</option>`).join('');
     for (const s of ['#rep-de', '#rep-a']) $(s, this.el).innerHTML = options;
@@ -449,7 +484,7 @@ class LecteurRepetition {
     $('#rep-boucle', this.el).onclick = () => this.basculeBoucle();
     $('#rep-choisir', this.el).onclick = () => { this.choisit = this.choisit ? null : []; this.montreOutils(); };
     // un bouton cliqué à la souris rend la main au clavier : Espace lance l'écoute, pas ce bouton une seconde fois
-    this.el.addEventListener('pointerup', e => { const b = e.target.closest('button, input'); if (b) setTimeout(() => b.blur()); });
+    this.el.addEventListener('pointerup', e => { const b = e.target.closest('button, input:not([type=number])'); if (b) setTimeout(() => b.blur()); });
     this.touche ??= e => this.clavier(e);
     document.addEventListener('keydown', this.touche);
     this.dessineVoix();
@@ -514,12 +549,17 @@ class LecteurRepetition {
     this.montre(this.instant());
   }
 
-  // --- vitesse, boucle, clavier ---
+  // --- tempo, boucle, clavier ---
 
-  changeVitesse(pc) {
-    pc = Math.max(VITESSE_MIN, Math.min(100, pc));
-    if (pc === this.choix.vitesse) return;
-    this.choix.vitesse = pc; this.retient(); this.montreOutils();
+  get tempo() { return this.choix.tempo ?? this.base; }
+  get vitesse() { return this.tempo / this.base; }
+
+  // bpm : pulsations par minute au départ ; un champ vide ou illisible garde le tempo en cours
+  changeTempo(bpm) {
+    const t = bpm > 0 ? tempoPermis(bpm, this.base) : this.choix.tempo, change = t !== this.choix.tempo;
+    this.choix.tempo = t; this.montreOutils();
+    if (!change) return;
+    this.retient(); this.ou = null;
     this.relance();
   }
 
@@ -551,13 +591,14 @@ class LecteurRepetition {
   }
 
   montreOutils() {
-    const { vitesse, enBoucle, boucle: b } = this.choix;
-    $('#rep-vitesse', this.el).value = vitesse; $('#rep-pc', this.el).textContent = `${vitesse} %`;
+    const { enBoucle, boucle: b } = this.choix;
+    $('#rep-tempo', this.el).value = $('#rep-bpm', this.el).value = this.tempo;
+    $('#rep-origine', this.el).hidden = this.choix.tempo == null;
     $('#rep-boucle', this.el).setAttribute('aria-pressed', enBoucle);
     $('#rep-passage', this.el).hidden = !enBoucle;
     if (b) { $('#rep-de', this.el).value = b.a; $('#rep-a', this.el).value = b.b; }
     $('#rep-choisir', this.el).setAttribute('aria-pressed', !!this.choisit);
-    $('#rep-aide', this.el).textContent = !this.choisit ? 'Choisis une mesure sur la partition pour partir de là. Clavier : Espace, ← →, B (boucle), + et − (vitesse).'
+    $('#rep-aide', this.el).textContent = !this.choisit ? 'Choisis une mesure sur la partition pour partir de là. Clavier : Espace, ← →, B (boucle), + et − (tempo).'
       : this.choisit.length ? 'Choisis la dernière mesure du passage.' : 'Choisis la première mesure du passage.';
     $$('.mesure-boucle', this.el).forEach(x => x.remove());
     if (enBoucle && b) (this.gMesures || []).slice(b.a, b.b + 1).forEach(g => this.cadre(g, 'mesure-boucle'));
@@ -570,8 +611,8 @@ class LecteurRepetition {
     else if (k === 'ArrowLeft') this.va(debutMesure(M, t - M[i].debut > 1 ? i : i - 1));  // d'abord au début de celle-ci
     else if (k === 'ArrowRight') { if (i + 1 < M.length) this.va(M[i + 1].debut); }
     else if (k.toLowerCase() === 'b') this.basculeBoucle();
-    else if (k === '+' || k === '=') this.changeVitesse(this.choix.vitesse + PAS_VITESSE);
-    else if (k === '-') this.changeVitesse(this.choix.vitesse - PAS_VITESSE);
+    else if (k === '+' || k === '=') this.changeTempo(this.tempo + PAS_TEMPO);
+    else if (k === '-') this.changeTempo(Math.max(1, this.tempo - PAS_TEMPO));
     else if (k === 'Escape' && this.choisit) { this.choisit = null; this.montreOutils(); }
     else return;
     e.preventDefault();
@@ -601,12 +642,12 @@ class LecteurRepetition {
   // compte : décompte avant de partir ; dans une boucle, le décompte choisi revient à chaque tour
   async lance(t, compte) {
     const m = this.moteur, boucle = this.boucle();
-    m.vitesse = this.choix.vitesse / 100;
+    m.vitesse = this.vitesse;
     try { await m.joue(t, { boucle, compte: compte || !!(boucle && this.choix.compte) }); }
     catch (e) {
-      console.warn('ralenti indisponible :', e);
-      m.coupe(); m.vitesse = 1; this.choix.vitesse = 100; this.retient(); this.montreOutils(); this.arrete();
-      toast('Le ralenti ne marche pas dans ce navigateur : vitesse remise à 100 %.', true);
+      console.warn('changement de tempo indisponible :', e);
+      m.coupe(); m.vitesse = 1; this.choix.tempo = null; this.retient(); this.montreOutils(); this.arrete();
+      toast(`Le changement de tempo ne marche pas dans ce navigateur : retour à ${nombre(this.base)}.`, true);
       return;
     }
     if (this.ferme || !m.enMarche) return;
@@ -696,7 +737,8 @@ class LecteurRepetition {
     const { mesures, duree } = this.repere, i = mesureA(mesures, t);
     if (!this.glisse) $('#rep-temps', this.el).value = t;
     const decompte = this.suivi ? t < debutMesure(mesures, 0) - 0.05 : this.moteur.enDecompte();
-    const ou = `${decompte ? 'décompte' : nomMesure(mesures[i])} · ${enClair(t)} / ${enClair(duree)}`;
+    const v = this.suivi ? 1 : this.vitesse;  // durées au tempo choisi
+    const ou = `${decompte ? 'décompte' : nomMesure(mesures[i])} · ${enClair(t / v)} / ${enClair(duree / v)}`;
     if (this.ou !== ou) $('#rep-ou', this.el).textContent = this.ou = ou;
     if (!this.gMesures?.[i]) return;
     if (i !== this.rang) this.montreMesure(i);

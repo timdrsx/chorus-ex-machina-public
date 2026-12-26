@@ -97,9 +97,10 @@ un PC x64. Options : `--port N`, `--sans-navigateur`,
    - **Répéter** (`web/repetition.js`) : la partition suit le son : mesure en cours surlignée, trait rouge à l'endroit chanté ;
      cliquer une mesure y va. Écouter un des enregistrements (MP3) de la liste, version lente comprise, fait suivre la
      partition de la même façon ; « Revenir aux voix réglables » rend la main au mélange. « Ma voix » et trois équilibres (ma voix devant, tout le chœur, sans ma voix), ou un volume par voix sous « Régler
-     chaque voix ». Vitesse de 50 à 100 % sans changer la hauteur. Boucle : bouton, listes « de la mesure … à la mesure … »
+     chaque voix ». Tempo réglable après coup, en pulsations par minute, de la moitié au double de celui des pistes, sans changer la
+     hauteur ni rien régénérer (les changements de tempo du chant suivent en proportion ; les MP3 à télécharger, eux, gardent le leur). Boucle : bouton, listes « de la mesure … à la mesure … »
      ou deux clics sur la partition ; décompte facultatif avant de partir et avant chaque tour. Clavier : Espace, ← →
-     (mesure), B (boucle), + et − (vitesse). Les choix sont retenus par chant dans le navigateur. Des pistes faites avant
+     (mesure), B (boucle), + et − (tempo). Les choix sont retenus par chant dans le navigateur. Des pistes faites avant
      le lecteur demandent une fois « Préparer le lecteur » (rien n'est rechanté si les réglages n'ont pas changé). Il joue
      la vitesse normale : avec des versions lentes seulement, il n'est pas proposé ;
    - écoute et téléchargement (MP3 un par un ou zip).

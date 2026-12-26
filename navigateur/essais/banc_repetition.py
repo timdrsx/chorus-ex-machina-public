@@ -7,7 +7,7 @@ sans tête, piloté par banc_repetition.mjs. Mesures :
   - écart entre l'attaque entendue et le surlignage de la mesure, au début puis près de la fin après un clic sur la
     partition (critère 4 : moins de 50 ms) ;
   - pistes d'avant le lecteur : « Préparer le lecteur » les complète, puis le lecteur s'ouvre ;
-  - boucle : 20 tours, dérive (critère 6 : moins de 5 ms), clics du décompte ; vitesse 50, 70 et 85 % : durée à 0,5 %,
+  - boucle : 20 tours, dérive (critère 6 : moins de 5 ms), clics du décompte ; tempo de 50 à 200 % de celui des pistes : durée à 0,5 %,
     hauteur à 10 cents (critère 7) et mesure surlignée ; clavier, choix du passage sur la partition ;
   - enregistrements (MP3) de la page, vitesse normale et lente : la partition et le trait suivent (moins de 50 ms) ;
   - équilibre des voix, « n'afficher que ma voix », réglages retenus ; erreurs de la page.
@@ -123,7 +123,7 @@ def main():
         fil.start()
         while not srv.started:
             time.sleep(0.05)
-        # trois Chrome à la fois (suivi ; boucle et vitesse ; hauteur) : le banc tient en 1 min 30
+        # trois Chrome à la fois (suivi ; boucle et tempo ; hauteur) : le banc tient en 1 min 30
         banc, vif, tenu, ancien = idents
         ps = [subprocess.Popen([node, str(RACINE / 'navigateur' / 'essais' / 'banc_repetition.mjs'), partie,
                                 f'http://127.0.0.1:{port}/', a, b, str(MODULES), CHROME, opt.get('captures', '')],

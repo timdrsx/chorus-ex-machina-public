@@ -88,6 +88,30 @@ def test_un_tour():
     assert r == {'duree': 6, 'jeu': 0, 'de': 4, 'musique': 0, 'clics': []}
 
 
+def test_tempo_des_pistes():
+    # introduction non rendue, puis levée : la pulsation est celle du décompte, l'unité vient du chiffrage
+    m = [{'debut': None, 'fin': None, 'temps': []}, {'debut': 4.6, 'fin': 5.2, 'temps': [4.6]},
+         {'debut': 5.2, 'fin': 6.5333, 'temps': [5.2, 5.8667]}]
+    assert _js(f'tempoPistes({json.dumps(m)}, [[4, 4], [6, 8], [6, 8]])') == {'bpm': 90, 'ts': [6, 8]}
+    x = ('<score-partwise><part-list><part-name>A</part-name></part-list><part id="P1"><measure number="1"><attributes><time>'
+         '<beats>6</beats> <beat-type>8</beat-type></time></attributes></measure><measure number="2"/><measure number="3">'
+         '<time><beats>2</beats><beat-type>2</beat-type></time></measure></part><part id="P2"><measure/></part></score-partwise>')
+    assert _js(f'chiffrages({json.dumps(x)})') == [[6, 8], [6, 8], [2, 2]]
+    assert _js("chiffrages('')") == []
+
+
+def test_tempo_choisi():
+    # plus lent, plus rapide, hors bornes (moitié et double), celui des pistes, illisible
+    assert _js('[60, 96.54, 10, 500, 72.52, 0, NaN, null].map(x => tempoPermis(x, 72.5))') == [60, 96.5, 37, 145, None, None,
+                                                                                               None, None]
+
+
+def test_un_tour_plus_rapide():
+    # au double : les clics et la musique durent deux fois moins
+    r = _js('prepareTour({t0: 4.6, fin: 8.6, vitesse: 2, compte: {n: 4, pas: 1}, debut: 0.6})')
+    assert r['clics'] == [0, 0.5, 1, 1.5] and r['musique'] == 2 and r['duree'] == 4 and abs(r['jeu'] - 1.7) < 1e-9
+
+
 def test_trait_dans_la_mesure():
     # 4/4 dont le dernier temps traîne (« rit. ») ; notes aux temps 1, 3 et 4, place de chacune dans la mesure
     m = "{debut: 10, fin: 16, temps: [10, 11, 12, 13]}"

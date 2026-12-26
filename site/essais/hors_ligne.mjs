@@ -235,9 +235,9 @@ try {
     const r = { ouverture_s: +((Date.now() - t) / 1000).toFixed(1) };
     Object.assign(r, await page.evaluate(() => ({ voix: repetition.repere.voix.length, mesures: repetition.repere.mesures.length, gravees: repetition.gMesures.length })));
     assert.equal(r.gravees, r.mesures, `${etiquette} : mesures affichées et repère`);
-    // le lecteur retient vitesse et boucle d'un passage à l'autre : c'est voulu, on repart de 100 % sans boucle
-    r.retenu = await page.evaluate(() => [repetition.choix.vitesse, repetition.choix.enBoucle]);
-    await page.evaluate(() => { repetition.changeVitesse(100); if (repetition.choix.enBoucle) repetition.basculeBoucle(); repetition.moteur.position = 0;
+    // le lecteur retient tempo et boucle d'un passage à l'autre : c'est voulu, on repart du tempo des pistes sans boucle
+    r.retenu = await page.evaluate(() => [Math.round(repetition.vitesse * 100), repetition.choix.enBoucle]);
+    await page.evaluate(() => { repetition.changeTempo(repetition.base); if (repetition.choix.enBoucle) repetition.basculeBoucle(); repetition.moteur.position = 0;
       const c = document.getElementById('rep-compte'); if (c.checked) c.click(); document.getElementById('rep-jouer').scrollIntoView({ block: 'center' }); });
     // la note du tempo (« ♩ = 72 ») : police de Verovio chargée malgré la CSP
     r.police = await page.waitForFunction(() => !document.querySelector('#rep-partition .tempo') || [...document.fonts].some((f) => f.family === 'Leipzig' && f.status === 'loaded'), { timeout: 5_000 }).then(() => true, () => false);
@@ -251,10 +251,10 @@ try {
     r.memoire_mo = [mo, Math.round(memoire())];  // avant et après le décodage des voix
     r.normal = await ecoute(5);
     // passage de deux mesures, décompte, 70 % : le module de ralenti se charge maintenant
-    await page.evaluate(() => { repetition.poseBoucle(2, 3); document.getElementById('rep-compte').click(); repetition.changeVitesse(70); });
-    await page.waitForFunction('repetition.moteur.enMarche && repetition.moteur.vitesse === 0.7', { timeout: 60_000 });
+    await page.evaluate(() => { repetition.poseBoucle(2, 3); document.getElementById('rep-compte').click(); repetition.changeTempo(repetition.base * 0.7); });
+    await page.waitForFunction('repetition.moteur.enMarche && Math.abs(repetition.moteur.vitesse - 0.7) < 0.01', { timeout: 60_000 });
     r.ralenti = await ecoute(9);
-    r.etire = await page.evaluate(() => !!repetition.moteur.etire && repetition.choix.vitesse === 70);
+    r.etire = await page.evaluate(() => !!repetition.moteur.etire && Math.round(repetition.vitesse * 100) === 70);
     await capture('lecteur-' + etiquette);
     await page.evaluate(() => repetition.bascule());
     assert.ok(r.normal.marche && r.normal.pic > 0.02 && r.normal.avance > 4 && !r.normal.mesures.includes(-1), `${etiquette} : écoute ${JSON.stringify(r.normal)}`);
@@ -311,7 +311,7 @@ try {
     const id = res.etapes.chant_en_ligne.id;
     await ouvrePistes(id);
     res.etapes.lecteur_hors_ligne = await repete('hors-ligne');
-    assert.deepEqual(res.etapes.lecteur_hors_ligne.retenu, [70, true], 'hors ligne : vitesse et boucle retenues');
+    assert.deepEqual(res.etapes.lecteur_hors_ligne.retenu, [70, true], 'hors ligne : tempo et boucle retenus');
     dit(`Lecteur hors ligne : ${JSON.stringify(res.etapes.lecteur_hors_ligne)}`);
     res.etapes.lecteur_chant_d_avant = await prepareAncien(id);
     dit(`Chant d'avant le lecteur : ${JSON.stringify(res.etapes.lecteur_chant_d_avant)}`);

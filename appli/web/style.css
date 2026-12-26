@@ -385,7 +385,9 @@ main:has(#atelier) { max-width: 1500px; }
 .rep-outils { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; margin-top: .8rem; }
 .rep-outils .case { margin: 0; }
 .rep-outils input[type=range] { width: 9rem; accent-color: var(--accent); }
-.rep-pc { min-width: 3.2rem; font-variant-numeric: tabular-nums; }
+.rep-tempo { flex-wrap: wrap; }
+.rep-tempo input[type=number] { width: 4.6rem; font-variant-numeric: tabular-nums; }
+@media (max-width: 600px) { .rep-outils .rep-tempo input[type=range] { width: 5.5rem; } }
 #rep-passage { flex-wrap: wrap; }
 #rep-passage select { max-width: 11rem; }
 .mesure-boucle { fill: #9cc4f5; fill-opacity: .35; stroke: none; }
@@ -418,7 +420,7 @@ select { max-width: 100%; }
 
 /* téléphone */
 @media (max-width: 720px) {
-  /* enregistrement écouté : vitesse, décompte et boucle n'agissent pas sur lui ; sans eux la partition tient à l'écran */
+  /* enregistrement écouté : tempo, décompte et boucle n'agissent pas sur lui ; sans eux la partition tient à l'écran */
   .rep-suit .rep-outils, .rep-suit #rep-aide { display: none; }
   .rep-lecture { scroll-margin-top: 3rem; }
   /* le nom défile avec la page, les étapes restent en haut */

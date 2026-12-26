@@ -343,7 +343,8 @@ async function veilleGeneration(id) {
 }
 
 // L'écran est demandé dès l'appui, avant toute attente : Safari le refuse sans geste récent.
-async function lanceGeneration(id, avant = null) {
+async function lanceGeneration(id, avant = null, suite = false) {
+  if (!suite) window.CHORUS_SITE?.nouveauChant?.();  // iPhone : les chutes d'avant sont oubliées, la carte graphique ressert
   ecran?.garde(true, 'lancement');
   try { await avant?.(); await api.envoie('POST', `/api/projets/${id}/generer`, {}); veilleGeneration(id); }
   catch (e) { toast(e.message, true); }
@@ -2950,6 +2951,11 @@ async function vuePistes() {
   const P = etat.P;
   let arretVu = false;
   vue().innerHTML = `<h1>Pistes — ${esc(P.titre)}</h1><div id="pistes"><div class="spinner"></div></div>`;
+  // iPhone : la page est tombée pendant ce chant et il a repris seul ; dit une fois les pistes faites aussi, pour comprendre
+  const chutes = () => {
+    const t = window.CHORUS_SITE?.trace?.(P.id);
+    return t ? `<details class="petit doux" id="gen-chutes"><summary>La page s’est fermée pendant le chant, qui a repris seul</summary><pre style="white-space:pre-wrap;user-select:text">${esc(t)}</pre></details>` : '';
+  };
   const suivre = async () => {
     if (etat.etape !== 4) return;
     let j;
@@ -2989,15 +2995,16 @@ async function vuePistes() {
         <p class="doux petit">${Math.floor(ecoule / 60)} min ${ecoule % 60} s écoulées${reste != null ? ` · environ ${Math.ceil(reste / 60)} min restantes` : resteEst != null ? ` · environ ${Math.ceil(resteEst / 60)} min restantes (estimation)` : ''}.
         Le calcul se fait sur ton appareil ; les lignes déjà chantées avec les mêmes réglages sont reprises telles quelles.</p>
         ${ecran ? `<p class="petit" id="gen-ecran">${ecran.allume ? 'L’écran reste allumé pendant le calcul.' : 'Ne laisse pas l’écran s’éteindre : le calcul se mettrait en pause.'} Garde cette page ouverte : si tu quittes le navigateur, le calcul peut s’arrêter.</p>` : ''}
+        ${window.CHORUS_SITE?.trace?.(P.id) ? '<p class="petit">La page s’est fermée pendant le chant : il a repris où il en était.</p>' : ''}
         ${window.CHORUS_SITE?.lenteur?.() ? `<p class="alerte petit">${esc(window.CHORUS_SITE.lenteur())}</p>` : ''}
         ${lignes.map(([n, v]) => `<div class="prog-ligne"><span>${esc(n)}</span><div class="barre-prog"><div style="width:${v * 100}%"></div></div><span class="petit doux">${Math.round(v * 100)} %</span></div>`).join('')}`;
       sondage = setTimeout(suivre, 1000);
       return;
     }
     if (j.etat === 'erreur') {
-      el.innerHTML = `<div class="carte"><h2>${j.coupee ? 'La génération s’est arrêtée' : 'La génération a échoué'}</h2>${blocErreur(j.message, j.detail ?? (j.coupee ? window.CHORUS_SITE?.trace?.() : null))}
+      el.innerHTML = `<div class="carte"><h2>${j.coupee ? 'La génération s’est arrêtée' : 'La génération a échoué'}</h2>${blocErreur(j.message, j.detail ?? (j.coupee ? window.CHORUS_SITE?.trace?.(P.id) : null))}
         <div class="actions"><button data-va="3">← Réglages</button>${j.coupee ? '<button class="principal" id="gen-reprend">Continuer la génération</button>' : ''}</div></div>`;
-      if (j.coupee) $('#gen-reprend').onclick = async () => { await lanceGeneration(P.id); suivre(); };
+      if (j.coupee) $('#gen-reprend').onclick = async () => { await lanceGeneration(P.id, null, true); suivre(); };
       return;
     }
     const f = j.fichiers || [];
@@ -3013,6 +3020,7 @@ async function vuePistes() {
       <div class="actions" style="margin-top:0"><h2 style="margin:0">${f.length} fichiers prêts</h2><span class="espace"></span>
         ${j.zip ? `<a class="bouton principal" href="${url(j.zip)}">Tout télécharger (.zip)</a>` : ''}</div>
       <p class="doux petit">${esc(j.message || (j.quand ? 'Générées le ' + j.quand : ''))}. Chaque piste commence par le décompte.${j.lecteur ? ' La partition suit celle que tu écoutes.' : ''}</p>
+      ${chutes()}
       ${f.map(x => `<div class="piste"><span>${esc(x.replace(/\.mp3$/, '').replace(P.titre + ' - ', ''))}</span>
         <audio controls preload="none" src="${url(x)}"></audio><a class="bouton mini" href="${url(x)}" download>MP3</a></div>`).join('')}
       <p class="petit doux" style="margin-top:1rem">Voix : Albus Korde from LUNAI Project et Llane Crow from LUNAI Project (lunaiproject.github.io) — usage non commercial, crédits à mentionner si tu partages. Piano : Salamander Grand Piano, Alexander Holm (CC BY 3.0).</p>

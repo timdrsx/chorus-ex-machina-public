@@ -20,7 +20,10 @@ const taches = new Set();
 const CHANT = q.has('chant');
 let chantFini = false;
 // où en est le chant et ce qu'il tient en mémoire : gardé par la page, pour savoir ce qui l'a fait tomber (api.js)
-const trace = (x) => { if (CHANT) postMessage({ type: 'trace', trace: { ...x, python_mo: python_mo() } }); };
+const contexte = {};  // projet et voix en cours
+const trace = (x) => {
+  if (CHANT) postMessage({ type: 'trace', trace: { ...x, ...contexte, python_mo: python_mo(), moteur_s: Math.round(performance.now() / 1000) } });
+};
 async function renouvelle(chant) {
   await stockage.synchronise();
   console.info(`Mémoire du moteur remplacé : Python ${python_mo()} Mo, onnxruntime ${stats?.memoire_wasm?.mo ?? 0} Mo`);
@@ -79,10 +82,13 @@ self.chorusSite = {
   taille: (ident, ...sous) => stockage.taille(ident, ...sous),
   modeChant: CHANT,
   trace: (etape) => trace({ etape }),
+  chante: (projet, voix) => Object.assign(contexte, { projet, voix }),
+  tombee: q.has('tombee'),
   renouvelle,
   finChant: () => { chantFini = CHANT; },
   chargeStem: (ident, nom) => stockage.chargeStem(ident, nom),
   oublieStems: (ident) => stockage.oublieStems(ident),
+  effacePhrases: (ident) => stockage.effacePhrases(ident),
   chargeStems: (ident) => stockage.chargeStems(ident),
   stemsFinis: (ident) => { stockage.stemsFinis(ident).catch(signale('stemsFinis')); },
   synchronise: () => stockage.synchronise(),

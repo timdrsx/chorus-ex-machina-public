@@ -213,6 +213,23 @@ export class Stockage {
     return this.exclusif(async () => { this.etape = 'oublieStems'; this.evince(ident, '/stems/'); });
   }
 
+  // Phrases gardées pendant un chant sur iPhone (site_web, PHRASE) : plus utiles une fois la génération finie ou arrêtée.
+  effacePhrases(ident) {
+    return this.exclusif(async () => {
+      this.etape = 'effacePhrases';
+      let h;
+      try { h = await this.poignee(`${ident}/stems`); } catch { return; }
+      const noms = [];
+      for await (const n of h.keys()) if (n.startsWith('phrase-')) noms.push(n);
+      for (const n of noms) {
+        const rel = `${ident}/stems/${n}`;
+        try { this.FS.unlink(`${RACINE}/${rel}`); } catch { /* hors de la mémoire */ }
+        this.connus.delete(rel);
+        try { await h.removeEntry(n); } catch { /* déjà partie */ }
+      }
+    });
+  }
+
   async stemsFinis(ident) {
     await this.synchronise();
     return this.exclusif(async () => {

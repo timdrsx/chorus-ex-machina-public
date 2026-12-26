@@ -46,8 +46,8 @@
 
   // Trace du chant sur iPhone (travail_site.mjs) : iOS ferme la page sans prévenir ni laisser d'erreur. La dernière trace dit à
   // l'ouverture suivante si la page est tombée (elle n'a pas été quittée) et où ; si c'était avec la carte graphique,
-  // cet appareil chante ensuite sur le processeur : plus lent, moitié moins de mémoire.
-  const TRACE = 'chorus-trace', PROCESSEUR = 'chorus-chant-processeur-2';
+  // ce chant finit sur le processeur : plus lent, moitié moins de mémoire. Le suivant réessaie la carte graphique.
+  const TRACE = 'chorus-trace', PROCESSEUR = 'chorus-chant-processeur-3', CHUTES = 'chorus-chutes';
   const memo = (cle, x) => {
     try {
       if (x === undefined) return JSON.parse(localStorage.getItem(cle));
@@ -58,13 +58,19 @@
   const tombee = memo(TRACE);
   memo(TRACE, null);
   if (tombee?.calcul === 'webgpu') memo(PROCESSEUR, 1);
+  if (tombee) memo(CHUTES, [...(memo(CHUTES) ?? []), tombee].slice(-5));
+  // rouverte dans les dix minutes : le temps écoulé affiché compte depuis la demande (site_web.reprend_generation)
+  const deSuite = !!tombee && Date.now() - Date.parse(tombee.quand) < 600_000;
   let calcul = null;
   function noteTrace(t) {
     if (t) calcul = t.calcul ?? calcul;
     memo(TRACE, t && { ...t, calcul, quand: new Date().toISOString() });
   }
   addEventListener('pagehide', () => memo(TRACE, null));
-  window.CHORUS_SITE.trace = () => (tombee ? `La page est tombée : ${JSON.stringify(tombee)}` : null);
+  // chutes de la page pendant le chant de ce projet, gardées jusqu'à la génération suivante
+  window.CHORUS_SITE.trace = (projet) => (memo(CHUTES) ?? []).filter((t) => t.projet === projet)
+    .map((t) => `La page est tombée : ${JSON.stringify(t)}`).join('\n') || null;
+  window.CHORUS_SITE.nouveauChant = () => { memo(CHUTES, null); memo(PROCESSEUR, null); };
 
   async function demarreMoteur() {
     // site public (site/assemble.mjs) : pret() de site/web/site.mjs d'abord (fichiers lourds en cache, avec
@@ -110,6 +116,7 @@
     const requete = new URLSearchParams(location.search);
     if (chant) requete.set('chant', '1');
     if (chant && memo(PROCESSEUR)) requete.set('ep', 'wasm');
+    if (deSuite) requete.set('tombee', '1');
     calcul = null;
     w = new Worker(`${new URL('travail_site.mjs', ICI).pathname}?${requete}`, { type: 'module' });
     w.onmessage = ({ data: m }) => {

@@ -22,7 +22,6 @@
     --logo-bleu: #6f8fd1;
     --erreur: #f28b82; --ombre: none; color-scheme: dark;
   }
-  .partition svg { filter: invert(.9) hue-rotate(180deg); }
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
@@ -91,7 +90,8 @@ label.case { display: inline-flex; align-items: center; gap: .35rem; margin-righ
 .onglets { display: flex; gap: .3rem; border-bottom: 1px solid var(--ligne); margin-bottom: 1rem; }
 .onglets button { border: none; border-bottom: 2px solid transparent; border-radius: 0; background: none; color: var(--doux); }
 .onglets button.actif { border-bottom-color: var(--accent); color: var(--accent); font-weight: 600; }
-.partition { background: #fff; border-radius: 8px; padding: .5rem; overflow-x: auto; }
+/* du papier, dans les deux thèmes : fond blanc et encre noire, sans prendre la couleur du texte ni l'inverser */
+.partition { background: #fff; color: #000; color-scheme: light; border-radius: 8px; padding: .5rem; overflow-x: auto; }
 .partition svg { display: block; margin: 0 auto 1rem; max-width: 100%; height: auto; }
 .pages img { width: 100%; border: 1px solid var(--ligne); border-radius: 6px; margin-bottom: 1rem; background: #fff; }
 .lecteur { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; padding: .6rem; background: var(--fond); border-radius: 8px; margin-bottom: 1rem; position: sticky; top: 3.6rem; z-index: 5; }
@@ -379,7 +379,7 @@ main:has(#atelier) { max-width: 1500px; }
 .rep-vue .case { margin: 0; }
 .rep-lecture { scroll-margin-top: 5rem; }
 .rep-suivi { margin-top: .5rem; }
-/* trait de lecture, par-dessus la partition ; toujours sur fond clair ou inversé : un rouge lisible sur les deux */
+/* trait de lecture, par-dessus la partition  */
 .trait-lecture { position: absolute; left: 0; top: 0; width: 2px; background: #e0202b; border-radius: 1px; pointer-events: none; will-change: transform; }
 #rep-partition { max-height: 62vh; overflow: auto; position: relative; cursor: pointer; }
 .rep-outils { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.2rem; margin-top: .8rem; }

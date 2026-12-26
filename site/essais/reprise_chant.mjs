@@ -80,6 +80,21 @@ await essai(true, async ({ id, ouvre, travail }) => {
   }
   critere('iPhone : cette fois sur le processeur', ep === 'wasm', ep);
   critere('iPhone : et mène aux pistes', t.etat === 'fini' && t.fichiers.length > 0, t);
+  const trace = await page.evaluate((i) => window.CHORUS_SITE.trace(i), id);
+  critere('iPhone : la chute reste notée (voix, étape, mémoire)', /webgpu/.test(trace) && /"voix":"[^"]+"/.test(trace) && /moteur_s/.test(trace), trace);
+  // partition lisible en thème sombre (papier blanc, encre noire)
+  await page.emulateMediaFeatures([{ name: 'prefers-color-scheme', value: 'dark' }]);
+  await page.setViewport({ width: 402, height: 874, deviceScaleFactor: 2 });
+  await page.evaluate((i) => { location.hash = `#/p/${i}/4`; }, id);
+  await page.waitForSelector('#rep-partition svg g.note', { timeout: 60_000 });
+  await dort(1500);
+  const encre = await page.evaluate(() => { const s = document.querySelector('#rep-partition svg'), n = s.querySelector('g.note use, g.note path');
+    return [getComputedStyle(s).filter, getComputedStyle(n).fill, getComputedStyle(s.parentElement).color]; });
+  critere('thème sombre : partition en noir sur blanc', encre[0] === 'none' && encre[1] === 'rgb(0, 0, 0)', encre);
+  critere('la chute est dite sur la page des pistes', !!await page.$('#gen-chutes'));
+  if (arg('--capture')) { await (await page.$('#rep-partition')).scrollIntoView(); await page.screenshot({ path: arg('--capture') }); }
+  await page.evaluate(() => window.CHORUS_SITE.nouveauChant());
+  critere('une nouvelle génération repart sur la carte graphique', await page.evaluate(() => !Object.keys(localStorage).some((k) => /processeur-3|chutes/.test(k))));
 });
 await essai(false, async ({ id, ouvre, travail, coupe }) => {
   const page = await ouvre();

@@ -18,6 +18,7 @@ Ici, seulement ce qui change entre un serveur à fils et un Worker de navigateur
     Audiveris). La lecture des scans (paquets Python et modèles de homr, 158 Mo) n'est chargée qu'au premier scan
     (_installe_scans) : le Worker télécharge les modèles avec leur progression, puis homr_lecteur est branché.
 """
+import hashlib
 import json
 import re
 import time
@@ -103,15 +104,17 @@ OPFS = 'chorus-projets'  # dossier des projets dans l'OPFS (navigateur/site/stoc
 def ligne_chantee(P, cle):
     """La ligne est-elle déjà chantée (api.estimation) ? stems/ reste dans l'OPFS hors d'une génération : on y regarde
     sans rien recopier (stockage.mjs garde tous les fichiers d'un projet dans OPFS/chorus-projets/<id>/)."""
-    if (P.dir / 'stems' / f'{cle}.npy').exists():
-        return True
+    return (P.dir / 'stems' / f'{cle}.npy').exists() or _dans_stems(P.id, f'{cle}.npy')
+
+
+def _dans_stems(ident, nom):
     import js
 
     async def cherche():
         try:
             h = await (await js.navigator.storage.getDirectory()).getDirectoryHandle(OPFS)
-            h = await (await h.getDirectoryHandle(P.id)).getDirectoryHandle('stems')
-            await h.getFileHandle(f'{cle}.npy')
+            h = await (await h.getDirectoryHandle(ident)).getDirectoryHandle('stems')
+            await h.getFileHandle(nom)
             return True
         except Exception:  # noqa: BLE001 - absent (NotFoundError) : pas encore chantée
             return False
@@ -141,9 +144,13 @@ def _deja_chantee(P, f):
 def _lit_ligne(P, f):
     """La ligne chantée, sans en garder une copie dans le système de fichiers de Pyodide (en mémoire lui aussi)."""
     _js().trace('mixage')
-    _attend(_js().chargeStem(P.id, f.name))
+    return _lit_stem(P.id, f)
+
+
+def _lit_stem(ident, f):
+    _attend(_js().chargeStem(ident, f.name))
     x = np.load(f)
-    _attend(_js().oublieStems(P.id))
+    _attend(_js().oublieStems(ident))
     return x
 
 
@@ -167,12 +174,35 @@ def reprend_generation(P):
         return False
     f.write_text(str(deja + 1))
     _js().synchronise()  # sans attendre : une autre requête passerait ici avant que la génération soit inscrite
-    return True
+    # page tombée et rouverte de suite : le temps écoulé compte depuis la demande, pas depuis la chute
+    demande = P.etat.get('generation_demandee')
+    return demande if _js().tombee and demande is not True else True
 
 
 # --- génération : une ligne après l'autre, chacune écrite dès qu'elle est chantée ---------------------------------
 
 _STEMS = [None]
+PHRASE = 'phrase-'  # stems/phrase-<empreinte>.npy : phrases déjà chantées, le temps d'une génération sur iPhone
+
+
+def _phrase(c, t):
+    """La phrase c de la ligne t sur iPhone : gardée dans l'OPFS dès qu'elle est chantée. Une voix suivante la reprend dans un
+    moteur neuf, et une page tombée ne perd que la phrase en cours. Renvoie ((t0, son), chantée ici)."""
+    f = _STEMS[0] / f'{PHRASE}{hashlib.sha1(repr(c).encode()).hexdigest()[:20]}.npy'
+    ident = f.parent.parent.name
+    if _dans_stems(ident, f.name):
+        try:
+            x = _lit_stem(ident, f)
+            return (float(np.frombuffer(x[:2].tobytes(), np.float64)[0]), x[2:]), False
+        except (ValueError, EOFError):  # page tombée pendant son écriture : rechantée
+            pass
+    t0, son = projet._rend_phrase((t['banque'], t['style'], t['notes'], t['gap'], t['p']))
+    son = son.astype(np.float32)
+    f.parent.mkdir(exist_ok=True)
+    np.save(f, np.concatenate([np.frombuffer(np.float64(t0).tobytes(), np.float32), son]))  # t0 exact, puis le son
+    _attend(_js().synchronise())
+    _attend(_js().oublieStems(ident))
+    return (t0, son), True
 
 
 def synthese_site(taches, tmap, progres=None, coeurs=None, arret=None):
@@ -187,8 +217,14 @@ def synthese_site(taches, tmap, progres=None, coeurs=None, arret=None):
     derniere = {(t['banque'], t['style'], k): i for i, (t, phs) in enumerate(zip(taches, phrases)) for k, _, _ in phs}
     for i, (t, phs) in enumerate(zip(taches, phrases)):
         cles = [((t['banque'], t['style'], k), k) for k, _, _ in phs]
+        neuves = 0
+        if chant_seul:
+            _js().chante(_STEMS[0].parent.name, t['nom'])
         for n, ((c, _), (k, gap, notes)) in enumerate(zip(cles, phs)):
-            if c not in rendus:
+            if c not in rendus and chant_seul:
+                rendus[c], neuve = _phrase(c, {**t, 'notes': notes, 'gap': gap})
+                neuves += neuve
+            elif c not in rendus:
                 t0, son = projet._rend_phrase((t['banque'], t['style'], notes, gap, t['p']))
                 rendus[c] = t0, son.astype(np.float32)  # assemble le fait aussi ; en 64 bits, le double de place
             if progres:
@@ -206,8 +242,11 @@ def synthese_site(taches, tmap, progres=None, coeurs=None, arret=None):
             del rendus[c]
         if chant_seul:
             _attend(_js().oublieStems(_STEMS[0].parent.name))
-            if not rendus:  # rien à partager avec les lignes suivantes : elles se chantent dans un moteur neuf, et le
-                _moteur_neuf()  # mixage, après la dernière, aussi
+            if neuves or i == len(taches) - 1:  # la voix suivante se chante dans un moteur neuf, et le mixage aussi
+                del audio
+                rendus.clear()
+                _moteur_neuf()
+            rendus.clear()
         else:
             out[t['nom']] = (t['cle'], audio)
         del audio
@@ -219,6 +258,8 @@ def _generer_site(generer):
         if _js().peuDeMemoire() and not _js().modeChant:
             _moteur_neuf()
         _STEMS[0] = self.dir / 'stems'
+        if _js().modeChant:
+            _js().chante(self.id, None)
         try:
             r = generer(self)
             # pistes faites : la page lance « chorus:pistes » (compteur anonyme du site public, nombre de MP3 seul)
@@ -230,6 +271,8 @@ def _generer_site(generer):
         finally:
             _STEMS[0] = None
             (self.dir / REPRISES).unlink(missing_ok=True)
+            if _js().modeChant:
+                _js().effacePhrases(self.id)
             _js().stemsFinis(self.id)
     return g
 

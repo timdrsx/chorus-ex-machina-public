@@ -646,15 +646,16 @@ def generer(ident):
     return {'ok': True}
 
 
-def _lance_generation(P):
+def _lance_generation(P, debut=None):
     # inscrite tout de suite, avant toute attente : un sondage arrivé avant le début de la tâche la voit, et une
     # seconde demande (ou la reprise d'une génération coupée) est refusée au lieu d'en lancer une autre
-    TRAVAUX[P.id] = {'etat': 'en cours', 'debut': time.time(), 'message': 'Préparation…', 'lignes': {},
+    debut = debut or time.time()  # reprise de suite (site) : l'heure de la demande
+    TRAVAUX[P.id] = {'etat': 'en cours', 'debut': debut, 'message': 'Préparation…', 'lignes': {},
                      'fichiers': []}
     try:
         AVANT_GENERATION(P)
         if REPRISE:
-            P.etat['generation_demandee'] = True
+            P.etat['generation_demandee'] = debut
             P.sauve()
     except BaseException:
         TRAVAUX.pop(P.id, None)
@@ -720,9 +721,8 @@ def travail(ident):
     if j is None and REPRISE and P.etat.get('generation_demandee') and P.etat.get('statut') == 'pret':
         debut = REPREND_GENERATION(P)
         if debut:
-            _lance_generation(P)  # génération coupée (onglet fermé) : les lignes déjà chantées ne sont pas refaites
-            if debut is not True:
-                TRAVAUX[ident]['debut'] = debut
+            # génération coupée (onglet fermé) : les lignes déjà chantées ne sont pas refaites
+            _lance_generation(P, None if debut is True else debut)
         else:  # relancée d'elle-même, elle ferait retomber la page à chaque ouverture, sans qu'on puisse l'arrêter
             P.etat.pop('generation_demandee', None)
             P.sauve()

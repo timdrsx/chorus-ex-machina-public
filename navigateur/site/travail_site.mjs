@@ -86,7 +86,10 @@ async function requete(m) {
   let brut = null;
   let nom = null;
   let octets = null;
-  if (m.corps && m.corps.byteLength) {
+  if (m.nom != null) {  // fichier déposé, remis tel quel par la page (api.js, envoieFichier)
+    nom = m.nom;
+    octets = new Uint8Array(m.corps);
+  } else if (m.corps && m.corps.byteLength) {
     if ((m.contenu ?? '').startsWith('multipart/form-data')) {
       const f = (await new Response(m.corps, { headers: { 'content-type': m.contenu } }).formData()).get('fichier');
       if (f && typeof f !== 'string') {

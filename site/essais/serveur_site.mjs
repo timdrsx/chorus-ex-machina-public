@@ -6,7 +6,7 @@
 //   (node:sqlite) qui suit le même schéma (<dossier>/d1/schema.sql) ;
 // - journal de toutes les requêtes reçues (pour vérifier ce que reçoit le compteur et ce qui est téléchargé).
 // Lancer depuis la racine : node site/essais/serveur_site.mjs [--dossier site/dist] [--port 8655] [--base <fichier.sqlite>]
-// En module : demarre({ dossier, port, base }) -> { url, journal, base, ferme() }.
+// En module : demarre({ dossier, port, base, transforme(chemin, octets) }) -> { url, journal, base, ferme() }.
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -61,7 +61,7 @@ function fausseD1(fichier, schema) {
   };
 }
 
-export async function demarre({ dossier = 'site/dist', port = 8655, base = null } = {}) {
+export async function demarre({ dossier = 'site/dist', port = 8655, base = null, transforme = (chemin, b) => b } = {}) {
   const racine = path.resolve(dossier);
   const pub = path.join(racine, 'public');
   const entetes = lisEntetes(fs.readFileSync(path.join(pub, '_headers'), 'utf8'));
@@ -116,7 +116,7 @@ export async function demarre({ dossier = 'site/dist', port = 8655, base = null 
     if (!cible) {
       return envoie(404, { ...h, 'Content-Type': TYPES['.html'] }, fs.readFileSync(path.join(pub, '404.html')));
     }
-    const b = fs.readFileSync(cible);
+    const b = transforme(chemin, fs.readFileSync(cible));
     envoie(200, { 'Content-Type': TYPES[path.extname(cible)] ?? 'application/octet-stream',
                   'Cache-Control': 'public, max-age=0, must-revalidate', ...h, 'Content-Length': b.length }, b);
   });

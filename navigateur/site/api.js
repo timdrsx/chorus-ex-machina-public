@@ -86,7 +86,7 @@
       const id = ++suivant;
       attente.set(id, ok);
       const corps = m.corps ?? null;
-      w.postMessage({ id, type: 'api', methode: m.methode, chemin: m.chemin, contenu: m.contenu, corps },
+      w.postMessage({ id, type: 'api', methode: m.methode, chemin: m.chemin, contenu: m.contenu, nom: m.nom, corps },
         corps ? [corps] : []);
     });
   }
@@ -142,10 +142,27 @@
     }
   })();
 
+  // Fichier déposé : remis au moteur sans passer par le Service Worker. Safari (iPhone, iPad, Mac) y vide le corps d'un
+  // envoi FormData qui contient un fichier : le moteur ne recevait rien (« La demande envoyée à l'appli est incomplète »).
+  async function envoieFichier(u, o) {
+    const f = o.body.get('fichier');
+    const corps = f instanceof File ? await f.arrayBuffer() : null;
+    let r;
+    try {
+      await moteurPret;
+      r = await auMoteur({ methode: o.method ?? 'POST', corps, nom: corps ? f.name : null,
+                           chemin: decodeURIComponent(new URL(u, location.href).pathname) });
+    } catch (e) {
+      r = enPanne(e);
+    }
+    return new Response(r.corps, { status: r.statut, headers: r.entetes });
+  }
+
   // fetch d'app.js : attend que le Service Worker tienne la page (sinon /api/… partirait vers le serveur de fichiers)
   const fetchOrigine = window.fetch.bind(window);
   window.fetch = async (u, o) => {
     if (!String(u instanceof Request ? u.url : u).includes('/api/')) return fetchOrigine(u, o);
+    if (o?.body instanceof FormData) return envoieFichier(u, o);
     await swPret;
     try {
       return await fetchOrigine(u, o);

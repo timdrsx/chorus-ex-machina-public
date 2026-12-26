@@ -3,6 +3,13 @@
 Tous les scripts se lancent **depuis la racine** : `python -X utf8 essais/<script>.py`. Le tableau des bancs et de
 leurs chiffres de référence est dans les règles du projet ; le détail de chacun est dans l'en-tête de son script.
 
+## Accélérer sans rien changer : `identite_lecture.py`
+
+Empreinte exacte de tout ce que l'appli tire de chacun des 321 PDF numériques (~4 min par passage avec `essais\wsl.cmd`) :
+`identite_lecture.py avant.json` sur l'ancien code, `apres.json` sur le nouveau, puis `identite_lecture.py avant.json apres.json`
+(code 1 au moindre écart). Les deux codes doivent voir les mêmes données (`appli/outils`, `outil/voix`), sur
+le même Python. Rapport rapport interne.
+
 ## Après une fusion : `apres_fusion.py`
 
 ```

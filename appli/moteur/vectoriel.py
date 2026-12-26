@@ -198,7 +198,7 @@ def glyphes_page(page, noms=None, polices_formes=None):
     noms = noms or {}
     masques = texte_pdf.caches(page)
     traces = [dict(t, chars=[c for c in t['chars'] if (t['seqno'], c[2][0], c[2][1], c[0]) not in masques])
-              for t in page.get_texttrace()]
+              for t in texte_pdf.trace_texte(page)]
     par_police = defaultdict(list)
     for t in traces:
         par_police[t['font']].append(t)
@@ -642,7 +642,7 @@ def accolades_page(page, portees):
         if a is not None and b is not None and a < b:
             out.update(range(a, b + 1))
     sp = float(np.median([p.sp for p in portees]))
-    for t in page.get_texttrace():
+    for t in texte_pdf.trace_texte(page):
         if t['size'] > ACCOLADE_TAILLE * sp:
             for c in t['chars']:
                 x, y = c[2]
@@ -1875,9 +1875,7 @@ def _paroles(sst, idx, syl, parties, mrec):
             if texte_pdf.BOUCHE_FERMEE.match(s['t']):
                 mine.append(dict(s, muet=True))  # garde le rang de sa ligne, mais ne se chante pas
                 continue
-            if texte_pdf.INDICATION.match(s['t']) or (s['t'].lower() == 'a' and any(
-                    o['t'].lower() == 'tempo' and abs(o['y'] - s['y']) < 1 and 0 < o['x0'] - s['x'] < 8 * st.sp
-                    for o in syl)):
+            if texte_pdf.indication(s, syl):
                 continue
             mine.append(s)
         lignes_y = []
@@ -1950,7 +1948,7 @@ def _tempos(sg, sst, mrec, page):
     """Indications « ♩ = 90 » au-dessus du système : figure de note puis nombre écrit à sa droite."""
     out = []
     spans = []
-    for b in page.get_text('rawdict')['blocks']:
+    for b in texte_pdf.texte_brut(page)['blocks']:
         for ln in b.get('lines', []):
             for s in ln['spans']:
                 spans.append((''.join(c['c'] for c in s['chars']), s['origin'][0], s['origin'][1]))

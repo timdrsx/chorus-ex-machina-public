@@ -118,16 +118,30 @@ ARPA_API = {'AA': 'ɑ', 'AE': 'æ', 'AH': 'ʌ', 'AO': 'ɔ', 'AW': 'aʊ', 'AY': '
 _cmu = None
 
 
+def _lit_cmu():
+    """{mot: sa première prononciation, en texte}. Comme cmudict.dict() (« # » : commentaire ; « mot(2) » : autre
+    prononciation du mot), sans découper les 135 000 lignes : deux fois plus long, à chaque démarrage."""
+    import cmudict
+    d = {}
+    with cmudict.dict_stream() as f:
+        lignes_ = f.read().decode('utf-8').splitlines()
+    for x in lignes_:
+        m, _, sons = x.partition('#')[0].strip().partition(' ')
+        if m.endswith(')'):
+            m = re.sub(r'\(\d+\)$', '', m)
+        d.setdefault(m, sons)
+    return d
+
+
 def cmu(mot):
     global _cmu
     if _cmu is None:
-        import cmudict
-        _cmu = cmudict.dict()
-    prons = _cmu.get(mot)
-    if not prons:
+        _cmu = _lit_cmu()
+    pron = _cmu.get(mot)
+    if pron is None:
         return None
     out = []
-    for a in prons[0]:
+    for a in pron.split():
         base = a.rstrip('012')
         ph = ARPA_API[base]
         if base == 'AH' and a.endswith('0'):
@@ -679,6 +693,7 @@ def _sans_marques(p):
     return p.replace('ː', '').replace('̯', '').replace('͡', '')
 
 
+@functools.lru_cache(maxsize=20000)
 def cout_phonemes(a, b):
     """Coût de mettre le phonème a en face de b : nul si égaux, faible pour une variante (longueur, r roulé),
     moyen entre deux voyelles ou deux consonnes, fort entre une voyelle et une consonne."""
@@ -699,24 +714,38 @@ def aligne_phonemes(a, b, indel=INDEL):
     """Alignement de deux suites de phonèmes : ([(i, j)] avec i ou j None pour un ajout ou une perte, coût)."""
     n, m = len(a), len(b)
     D = [[j * indel for j in range(m + 1)]]
+    couts = {x: [cout_phonemes(x, y) for y in b] for x in set(a)}
     for i in range(1, n + 1):
-        prec, ligne_ = D[-1], [i * indel]
-        ai = a[i - 1]
-        for j in range(1, m + 1):
-            ligne_.append(min(prec[j - 1] + cout_phonemes(ai, b[j - 1]), prec[j] + indel, ligne_[j - 1] + indel))
+        prec = D[-1]
+        v = i * indel
+        ligne_ = [v]
+        diag = prec[0]
+        for c, haut in zip(couts[a[i - 1]], prec[1:]):
+            # le plus petit de : phonèmes en face (diag + c), perte (haut + indel), ajout (v + indel)
+            v += indel
+            if haut + indel < v:
+                v = haut + indel
+            if diag + c < v:
+                v = diag + c
+            ligne_.append(v)
+            diag = haut
         D.append(ligne_)
     i, j, out = n, m, []
     while i > 0 or j > 0:
         if i > 0 and j > 0 and D[i][j] == D[i - 1][j - 1] + cout_phonemes(a[i - 1], b[j - 1]):
             out.append((i - 1, j - 1))
             i, j = i - 1, j - 1
-        elif i > 0 and D[i][j] == D[i - 1][j] + indel:
+        elif i > 0 and (j == 0 or D[i][j] == D[i - 1][j] + indel):  # j == 0 : i * indel arrondi autrement
             out.append((i - 1, None))
             i -= 1
         else:
             out.append((None, j - 1))
             j -= 1
     return out[::-1], D[n][m]
+
+
+# (les voix d'un chœur chantent les mêmes phrases, transcrites à chaque demande : résumé, tâches, prononciation)
+_aligne_vu = functools.lru_cache(maxsize=1000)(aligne_phonemes)
 
 
 def projette(phrase, groupes):
@@ -729,7 +758,7 @@ def projette(phrase, groupes):
         proprio += [k] * len(g)
     if not ref or not phrase:
         return None, 1.0
-    paires, cout = aligne_phonemes(phrase, ref)
+    paires, cout = _aligne_vu(tuple(phrase), tuple(ref))
     out = [[] for _ in groupes]
     attente = []
     for i, j in paires:

@@ -47,29 +47,19 @@ class Morceau:
 
 
 class Lettre:
-    """Morceaux d'une même lettre (le i et son point, le e et son accent)."""
+    """Morceaux d'une même lettre (le i et son point, le e et son accent). Sa boîte est tenue à jour par ajoute :
+    demandée des millions de fois par page, elle n'est pas recalculée à chaque fois."""
+    __slots__ = ('ms', 'cle', 'x0', 'y0', 'x1', 'y1')
+
     def __init__(self, m):
         self.ms = [m]
         self.cle = None
+        self.x0, self.y0, self.x1, self.y1 = m.x0, m.y0, m.x1, m.y1
 
     def ajoute(self, m):
         self.ms.append(m)
-
-    @property
-    def x0(self):
-        return min(m.x0 for m in self.ms)
-
-    @property
-    def x1(self):
-        return max(m.x1 for m in self.ms)
-
-    @property
-    def y0(self):
-        return min(m.y0 for m in self.ms)
-
-    @property
-    def y1(self):
-        return max(m.y1 for m in self.ms)
+        self.x0, self.y0 = min(self.x0, m.x0), min(self.y0, m.y0)
+        self.x1, self.y1 = max(self.x1, m.x1), max(self.y1, m.y1)
 
 
 def _morceaux(page, portees):

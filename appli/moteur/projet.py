@@ -1,5 +1,6 @@
 """Un projet = une partition déposée, ses réglages, ses pistes. Enchaîne les étapes."""
 import copy
+import gc
 import hashlib
 import io
 import json
@@ -19,6 +20,10 @@ import numpy as np
 
 from . import (agogique, cession, chant, couplets as mcouplets, edition, langue as mlangue, lecture, lignes as mlignes,
                metronome, mixage, paroles, parties as mparties, separation, synthese_externe)
+
+# Lire et écrire une partition (music21 surtout) crée des millions de petits objets : le ramasse-miettes de Python, réglé
+# d'origine pour passer tous les 700, prenait ~15 % du temps de lecture. Il passe moins souvent ; rien d'autre ne change.
+gc.set_threshold(100_000, 10, 10)
 
 RACINE = Path(__file__).resolve().parent.parent / 'projets'
 RACINE.mkdir(exist_ok=True)
@@ -48,6 +53,10 @@ def _json(x):
     raise TypeError(type(x))
 
 
+def _copie_lignes(lignes):
+    return {nom: dict(L, evts=[dict(e) for e in L['evts']]) for nom, L in lignes.items()}
+
+
 def liste():
     out = []
     for d in sorted(RACINE.iterdir(), key=lambda d: -d.stat().st_mtime):
@@ -68,6 +77,7 @@ class Projet:
             raise KeyError(ident)
         self.etat = json.loads((self.dir / 'etat.json').read_text(encoding='utf-8'))
         self._part = None
+        self._lignes = {}  # lignes() déjà construites
 
     # --- stockage -----------------------------------------------------------------
     @classmethod
@@ -565,10 +575,23 @@ class Projet:
 
     # --- étape 2 : structure et contrôle ------------------------------------------------
     def lignes(self):
+        """Lignes chantées. Une lecture les demande une dizaine de fois (réglages, contrôle, résumé, départ, tâches…) :
+        elles sont gardées tant que la partition lue, la structure et ce que les réglages en changent (couplet, langues,
+        accent) restent les mêmes. Chaque appel reçoit ses propres évènements."""
         r = self.etat.get('reglages', {})
-        L = mlignes.toutes(self.partition, self.etat['structure'], r.get('couplet', 'auto'))
+        part, couplet = self.partition, r.get('couplet', 'auto')
+        cle = pickle.dumps((self.etat['structure'], couplet))
+        if self._lignes.get('part') is not part or self._lignes.get('cle') != cle:
+            self._lignes = {'part': part, 'cle': cle, 'lues': mlignes.toutes(part, self.etat['structure'], couplet),
+                            'annotees': {}}
+        garde = self._lignes
+        if not r.get('langues'):
+            return _copie_lignes(garde['lues'])
         # langue de chaque mot décidée une fois pour toutes les voix (langue.py)
-        return mlangue.annote(L, r) if r.get('langues') else L
+        cle = pickle.dumps((r['langues'], r.get('accent', 'natif')))
+        if cle not in garde['annotees']:
+            garde['annotees'] = {cle: mlangue.annote(_copie_lignes(garde['lues']), r)}
+        return _copie_lignes(garde['annotees'][cle])
 
     def controle(self):
         mlignes.musicxml_controle(self.partition, self.lignes(), self.dir / 'controle.musicxml')

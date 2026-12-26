@@ -202,12 +202,17 @@ class Bibliotheque:
                 self._images.clear()  # le serveur tourne longtemps : la mémoire reste bornée
             # chanfrein : distance moyenne (en côtés d'image) de l'encre de l'un à l'encre de l'autre, dans les deux sens
             e = im.ravel() > 0.5
-            ch = ((self.dist @ e / e.sum() if e.any() else 1.0)
+            ch = ((self.dist @ e.astype(np.float64) / e.sum() if e.any() else 1.0)  # (en réels : même produit, plus vite)
                   + self._encre @ _distances(e.reshape(N, N)).ravel() / self._n_encre) / N
             # écart des images par paquets de lignes (un grand tableau temporaire coûte plus cher que le calcul) ;
             # valeurs multiples de 1/16, exactes en float32
             q = im.ravel().astype(np.float32)
-            dim = np.concatenate([np.abs(self.im[i:i + 256] - q).sum(1) for i in range(0, len(self.im), 256)]) / np.float64(N * N)
+            dim, tampon, uns = np.empty(len(self.im), np.float32), np.empty((256, N * N), np.float32), np.ones(N * N, np.float32)
+            for i in range(0, len(self.im), 256):
+                x = self.im[i:i + 256]
+                b = np.subtract(x, q, out=tampon[:len(x)])
+                dim[i:i + 256] = np.abs(b, out=b) @ uns
+            dim = dim / np.float64(N * N)
             self._images[cle] = dim + CHANFREIN * ch
         return self._images[cle]
 
@@ -293,6 +298,7 @@ class Langue:
     def __init__(self, comptes):
         self.c = comptes
         self.n = max(1, sum(v for k, v in comptes.items() if len(k) == 1))
+        self._couts = {}
 
     @classmethod
     def apprend(cls, syllabes):
@@ -318,7 +324,15 @@ class Langue:
         return cls(json.loads(chemin.read_text(encoding='utf-8')))
 
     def cout(self, t):
-        """-log P du texte (lettres seules), lettre par lettre : trigramme, bigramme, unigramme mêlés."""
+        """-log P du texte (lettres seules), lettre par lettre : trigramme, bigramme, unigramme mêlés. Gardé : le
+        départage des glyphes hésitants redemande les mêmes mots à chaque essai."""
+        if t not in self._couts:
+            if len(self._couts) > 50000:
+                self._couts.clear()  # le serveur tourne longtemps : la mémoire reste bornée
+            self._couts[t] = self._cout(t)
+        return self._couts[t]
+
+    def _cout(self, t):
         s = '^' + _forme(t) + '$'
         if len(s) < 3:
             return 0.0
@@ -431,8 +445,9 @@ def _lignes_de_lettres(page, garder, illisible, police_de, tables, tol=1.0, coll
     polices côte à côte font un seul mot : « â » sans table de caractères et « me » lisible). -> {police : lignes},
     un caractère de la police étant son numéro de glyphe, un autre sa lettre (la plus ressemblante s'il est
     illisible), None si inconnue. police_de : {origine arrondie d'un caractère illisible : sa police}."""
+    from . import texte_pdf
     cars = []
-    for t in page.get_texttrace():
+    for t in texte_pdf.trace_texte(page):
         if not garder(t['font']):
             continue
         for c in t['chars']:
@@ -747,8 +762,9 @@ def dechiffre(page, garder, tous=False):
     """Caractères illisibles de la page (code sans correspondance Unicode), dans les polices que garder(nom)
     accepte -> {(x, y) de l'origine, arrondis : lettre reconnue}. Vide (et rapide) sans caractère illisible.
     tous : chaque caractère tenu pour illisible (banc d'essai, essais/banc_lettres.py)."""
+    from . import texte_pdf
     illisible = (lambda u: True) if tous else _illisible
-    spans = [t for t in page.get_texttrace() if garder(t['font']) and any(illisible(c[0]) for c in t['chars'])]
+    spans = [t for t in texte_pdf.trace_texte(page) if garder(t['font']) and any(illisible(c[0]) for c in t['chars'])]
     if not spans:
         return {}
     doc = page.parent

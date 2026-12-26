@@ -77,6 +77,10 @@ async function copie(py, url, dest) {
   py.FS.writeFile(dest, new Uint8Array(await rep.arrayBuffer()));
 }
 
+// Plusieurs fichiers [adresse, destination] demandés ensemble : l'un après l'autre, chacun attend l'aller-retour du
+// précédent (le navigateur, lui, limite de lui-même les demandes simultanées).
+const copies = (py, paires) => Promise.all(paires.map(([url, dest]) => copie(py, url, dest)));
+
 // Phase (en tours) de la fondamentale au début de chaque trame, calculée comme la source l_sin_gen du vocodeur
 // (float32) : avance f0 * 512 / 44100 par trame, ramenée dans [-0,5 ; 0,5[, cumulée, modulo 1.
 function phasesDepart(f0) {
@@ -270,9 +274,8 @@ export async function pythonMoteur({ dit = () => {} } = {}) {
   const roues = await (await fetch('/paquets/liste.json')).json();
   await py.pyimport('micropip').install(roues.filter((r) => !/pymupdf/.test(r)).map((r) => location.origin + '/paquets/' + r));
   dit('Chargement du moteur…');
-  for (const f of (await liste('/appli/moteur/')).filter((f) => !f.includes('__pycache__'))) {
-    await copie(py, '/appli/moteur/' + f, '/travail/appli/moteur/' + f);
-  }
+  await copies(py, (await liste('/appli/moteur/')).filter((f) => !f.includes('__pycache__'))
+    .map((f) => ['/appli/moteur/' + f, '/travail/appli/moteur/' + f]));
   return py;
 }
 
@@ -368,11 +371,8 @@ export async function demarre({ ep = 'webgpu', voc = 'auto', ht = 'auto', cache 
   stats.demarrage_s.python = secondes(t);
   t = performance.now();
   dit('Chargement des voix…');
-  for (const b of ['llane', 'albus']) {
-    for (const f of (await liste(`/voix/${b}/`)).filter(FICHIERS_VOIX)) {
-      await copie(py, `/voix/${b}/${f}`, `/travail/outil/voix/${b}/${f}`);
-    }
-  }
+  await Promise.all(['llane', 'albus'].map(async (b) => copies(py, (await liste(`/voix/${b}/`)).filter(FICHIERS_VOIX)
+    .map((f) => [`/voix/${b}/${f}`, `/travail/outil/voix/${b}/${f}`]))));
   await copie(py, '/py/synthese_web.py', '/travail/navigateur/py/synthese_web.py');
   await moteurs(stats, ep, voc, ht, cache, tampons);
   py.globals.set('GRAINE', graine);
@@ -389,7 +389,7 @@ S.espeak_navigateur()
   return { py, stats };
 }
 
-export { copie, liste };
+export { copie, copies, liste };
 
 // Copie un projet déjà lu (etat.json, partition.pkl) depuis une adresse du serveur, ou depuis des fichiers choisis
 // par l'utilisateur ({nom: Uint8Array}), dans /travail/projets/<id>/.

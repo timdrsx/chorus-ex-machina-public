@@ -1,7 +1,11 @@
 """Mixages : ta ligne en avant (ou seule), le chœur entier, clics de décompte, piano guide."""
+import contextlib
 import functools
 import io
+import os
+import sys
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from fractions import Fraction as F
 from pathlib import Path
 
@@ -192,6 +196,22 @@ def _encode(son, debit):
     return enc.encode((son * 32767).astype(np.int16).tobytes()) + enc.flush()
 
 
+def _ensemble(taches, n):
+    """Résultats des tâches (mixer et encoder un MP3 de n échantillons), dans l'ordre. Sur l'ordinateur, plusieurs à la
+    fois : l'encodeur et NumPy ne tiennent pas le verrou de Python, et chaque fichier est le même, octet pour octet, que
+    l'un après l'autre. Moins de tâches ensemble pour un long chant (~40 octets par échantillon chacune, 2 Go en tout).
+    Un appelant qui s'arrête (génération annulée) abandonne celles qui n'ont pas commencé."""
+    fils = min(len(taches), os.cpu_count() or 1, 8, max(1, int(2e9 / (40 * max(n, 1)))))
+    if fils < 2 or sys.platform == 'emscripten':  # (Pyodide : pas de fils)
+        yield from (t() for t in taches)
+        return
+    with ThreadPoolExecutor(fils) as ex:
+        try:
+            yield from (f.result() for f in [ex.submit(t) for t in taches])
+        finally:
+            ex.shutdown(wait=False, cancel_futures=True)  # puis « with » attend les tâches en cours
+
+
 def _places(stems, r):
     """Lignes à leur niveau et de même longueur, et place de chacune dans la stéréo du chœur (-0,6 à 0,6)."""
     n = max(len(x) for x in stems.values())
@@ -211,16 +231,19 @@ def voix_separees(stems, r, dossier, titre, au_piano=(), instruments=None):
     if instruments is not None:
         stems[INSTRUMENTS], pan[INSTRUMENTS] = instruments[:n], 0.0
     facteur = float(min(1.0, 0.95 / max(max(float(np.abs(x).max()) for x in stems.values()), 1e-9)))
-    voix = []
+    voix, taches = [], []
     for i, (k, x) in enumerate(stems.items()):
         joue = instruments is not None and k == INSTRUMENTS
         piano_seul = joue or k in au_piano
         f = dossier / f'voix-{i + 1}.mp3'
         credits = [] if piano_seul else [r['voix'].get(k, {}).get('banque')]
-        f.write_bytes(etiquette_id3(k, titre, credits) + _encode((x * facteur)[:, None], DEBIT_LECTEUR))
+        taches.append(lambda f=f, x=x, tag=etiquette_id3(k, titre, credits): f.write_bytes(
+            tag + _encode((x * facteur)[:, None], DEBIT_LECTEUR)))
         voix.append({'nom': k, 'fichier': f.name, 'place': round(float(pan[k]), 4), 'piano': piano_seul})
         if joue:
             voix[-1]['instruments'] = True
+    for _ in _ensemble(taches, n):
+        pass
     return facteur, voix
 
 
@@ -270,15 +293,18 @@ def mixe(stems, lignes, partition, tmap, transposes, r, dossier, titre, suffixe=
     banque = {k: r['voix'].get(k, {}).get('banque') for k in noms}
     tag = lambda f, ks: etiquette_id3(f.stem, titre, [banque[x] for x in ks if x not in au_piano])
     chantes = [k for k in noms if k not in au_piano]
-    if 'tutti' in sorties:
+
+    def tutti():
         g = sum(stems[k] * (1 - pan[k]) / 2 * 0.6 for k in noms) + joue * 0.3 + clics
         d = sum(stems[k] * (1 + pan[k]) / 2 * 0.6 for k in noms) + joue * 0.3 + clics
         f = dossier / f'{titre} - Tutti{suffixe}.mp3'
         mp3(f, g, d, debit, tag(f, noms))
-        fichiers.append(f)
+        return [f]
     autres_db = db(r.get('autres_db', -10))
     piano_db = r.get('piano_db')
-    for i, k in enumerate(chantes):
+
+    def ligne(k):
+        faits = []
         moi = stems[k]
         if piano_db is not None:
             moi = moi + niveau(piano(lignes[k]['evts'], tmap, transposes.get(k, 0), n), -20) * db(piano_db)
@@ -292,11 +318,17 @@ def mixe(stems, lignes, partition, tmap, transposes, r, dossier, titre, suffixe=
                 d = moi + sum(stems[o] * (1 + pan[o]) / 2 for o in autres) * autres_db + joue * autres_db / 2 + clics
             f = dossier / f'{titre} - {k}{suffixe}.mp3'
             mp3(f, g, d, debit, tag(f, noms))
-            fichiers.append(f)
+            faits.append(f)
         if 'seule' in sorties:
             f = dossier / f'{titre} - {k} (seule){suffixe}.mp3'
             mp3(f, moi + clics, None, debit, tag(f, [k]))
-            fichiers.append(f)
-        if progres:
-            progres(i + 1, len(chantes))
+            faits.append(f)
+        return faits
+    taches = [tutti] * ('tutti' in sorties)
+    # closing : génération annulée par progres, les tâches en cours finissent avant que les pistes soient effacées
+    with contextlib.closing(_ensemble(taches + [functools.partial(ligne, k) for k in chantes], n)) as faites:
+        for i, faits in enumerate(faites, 1 - len(taches)):
+            fichiers += faits
+            if progres and i > 0:
+                progres(i, len(chantes))
     return fichiers

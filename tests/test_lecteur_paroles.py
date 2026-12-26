@@ -44,3 +44,21 @@ def test_recitation_de_psalmodie_partagee(lire):
     notes_recit = [n for n in m['portees'][0]['notes'] if n['t'] == 4]
     assert {n['pitch'] for n in notes_recit} == {67, 71}
     assert all(n['paroles'][1].get('suite') == [('mi', 'middle'), ('nus', 'end')] for n in notes_recit)
+
+
+def test_mots_qui_ressemblent_a_des_indications(lire):
+    # « ad » et « fois » seuls sont des paroles ; « ad lib. », « ad libitum », « a tempo » et « 2e fois » n'en sont pas
+    def m(*mots):
+        return Mesure([[[N(('C5',), F(1), paroles={1: (x, 'single')} if x else {}) for x in mots]]])
+    part = G.Partition([G.Portee('Soprano')], [G.Systeme([0], [m('nos', 'ad', 'te', 'il'), m('a', 'trois', 'fois', 'saint')])])
+    e = G.ecarts(lire(part), part)
+    assert not e, '\n'.join(e)
+
+
+def test_indications_sur_la_ligne_des_paroles(lire):
+    for textes in (('ad', 'lib.'), ('Ad', 'libitum'), ('a', 'tempo'), ('2e', 'fois')):
+        notes = [N(('C5',), F(1), paroles={1: (x, 'single')}) for x in ('nos', 'te')]
+        notes += [N(('C5',), F(1), paroles={1: (x, 'single')}) for x in textes]
+        part = G.Partition([G.Portee('Soprano')], [G.Systeme([0], [Mesure([[notes]])])])
+        lues = [n['paroles'][1]['texte'] for n in lire(part)['portees'][0]['notes'] if n['paroles']]
+        assert lues == ['nos', 'te'], textes

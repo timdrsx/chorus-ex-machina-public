@@ -12,7 +12,7 @@
 // modèles téléchargés tout de suite, progression par dit) depuis une lecture déjà en cours, et Python finit
 // l'installation lui-même (site_web._installe_scans) : on ne relance pas de code Python depuis ici pendant qu'une
 // tâche Python attend.
-import { copie, liste } from './synthese.mjs';
+import { copie, copies, liste } from './synthese.mjs';
 
 // Code principal de homr (chantier 07q : modèle 617, qui lit deux voix par portée et les clés octaviées, faux scans
 // « moins en trop » 72,0 -> 92,2 % au contrôle) ; copié de WSL dans appli/outils/homr617 (PROVENANCE.txt). Ses trois
@@ -132,9 +132,8 @@ export async function prepareHomr(py, { ep = 'webgpu', fils = 4, ort = null, dit
   // typing_extensions (homr.model) : un seul fichier pur Python, pris au homr installé comme homr et musicxml
   await copie(py, HOMR + 'typing_extensions.py', '/travail/homr_paquets/typing_extensions.py');
   for (const paquet of ['homr']) {
-    for (const f of (await liste(HOMR + paquet + '/')).filter((f) => !f.includes('__pycache__') && !f.endsWith('.onnx'))) {
-      await copie(py, HOMR + paquet + '/' + f, '/travail/homr_paquets/' + paquet + '/' + f);
-    }
+    await copies(py, (await liste(HOMR + paquet + '/')).filter((f) => !f.includes('__pycache__') && !f.endsWith('.onnx'))
+      .map((f) => [HOMR + paquet + '/' + f, '/travail/homr_paquets/' + paquet + '/' + f]));
   }
   // fichiers vides à la place des modèles : homr en vérifie l'existence (chiffres) ; le calcul se fait ici
   for (const url of Object.values(MODELES)) {

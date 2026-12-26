@@ -9,6 +9,7 @@ Bravura, Leland, MScore, Maestro, Petrucci, Opus…). Un caractère qui ne resse
 (lettre des paroles, titre…) est laissé de côté.
 """
 import copy
+import functools
 import re
 import xml.etree.ElementTree as ET
 from pathlib import Path
@@ -137,12 +138,19 @@ def signature(encre):
 class Bibliotheque:
     def __init__(self, codes, tailles, origines, sigs):
         self.codes, self.tailles, self.origines, self.sigs = codes, tailles, origines, sigs
-        # signatures adoucies : tolèrent les petites différences de dessin d'une police à l'autre
-        self.flous = np.array([flou(x) for x in sigs], np.float32) if len(sigs) else sigs
+        self._vus = {}
+
+    # (calculées au premier besoin : la bibliothèque brute, dont _avec_nolets fait la vraie, ne sert jamais telle quelle)
+    @functools.cached_property
+    def flous(self):
+        """Signatures adoucies : tolèrent les petites différences de dessin d'une police à l'autre."""
+        return _flous(self.sigs) if len(self.sigs) else self.sigs
+
+    @functools.cached_property
+    def moyennes(self):
         # encre moyenne par case d'une grille 4 × 4 : la moyenne des |écarts de ces moyennes| ne dépasse pas la distance
         # moyenne |a - b|, de quoi écarter d'avance les formes qui ne peuvent pas être la plus proche
-        self.moyennes = _cases(self.flous) if len(sigs) else np.zeros((0, 16))
-        self._vus = {}
+        return _cases(self.flous) if len(self.sigs) else np.zeros((0, 16))
 
     @classmethod
     def charge(cls, chemin=REF):
@@ -212,7 +220,8 @@ class Bibliotheque:
             n += 64
         lot = np.concatenate([x for x, _ in faits])
         ds = np.concatenate([x for _, x in faits])
-        j = min(range(len(lot)), key=lambda k: (ds[k], lot[k]))  # à égalité, la première, comme argmin
+        egaux = np.flatnonzero(ds == ds.min())
+        j = egaux[np.argmin(lot[egaux])]  # à égalité, la première, comme argmin
         i = ok[lot[j]]
         return int(self.codes[i]), float(ds[j]), self.origines[i]
 
@@ -225,8 +234,18 @@ def _cases(sigs, n=4):
 
 def flou(sig):
     from scipy.ndimage import gaussian_filter
-    cession.cede()  # site : la bibliothèque (36 000 formes) se charge en plusieurs secondes (moteur.cession)
     return gaussian_filter(sig, 1.0)
+
+
+def _flous(sigs, paquet=256):
+    """flou() de chaque signature, par paquets : mêmes valeurs au bit près (le filtre passe ligne par ligne, puis colonne
+    par colonne, sans mêler les signatures), sept fois plus vite qu'un appel par signature."""
+    from scipy.ndimage import gaussian_filter
+    out = np.empty(sigs.shape, np.float32)
+    for i in range(0, len(sigs), paquet):
+        cession.cede()  # site : moteur.cession
+        out[i:i + paquet] = gaussian_filter(sigs[i:i + paquet], (0, 1.0, 1.0))
+    return out
 
 
 # symboles de la police de capella (capella3) que la bibliothèque ne reconnaît pas toujours : la brève carrée, barres de

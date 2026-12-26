@@ -6,6 +6,7 @@ comme du texte libre). On repère les portées du PDF (lignes horizontales), on 
 sous sa portée, et on la pose sur la note reconnue la plus proche horizontalement : la position
 d'une note dans son système se déduit des largeurs de mesures et des abscisses données par Audiveris.
 """
+import copy
 import re
 import xml.etree.ElementTree as ET
 from collections import defaultdict
@@ -27,9 +28,10 @@ ACCORD = re.compile(r"^((Do|Ré|Re|Mi|Fa|Sol|La|Si)|[A-G])(#|b|♯|♭)?(m|M|maj
 
 
 # indications qui ne sont pas des paroles (1re/2e fois, nuances écrites, structure) ; « a » n'en est une que
-# dans « a tempo » (vectoriel._paroles) : c'est aussi un mot (il a, a Cristo, Cre-a-tor)
+# dans « a tempo », « ad » que dans « ad lib. », « fois » qu'après « 1re », « 2e »… : ce sont aussi des mots (il a,
+# Cre-a-tor, « ad te », « trois fois saint »). Passer par indication(), qui regarde les voisins
 INDICATION = re.compile(r"^(\d+(re|ère|ème|e)?|1ère|dernière|fois|bis|rit\.?|rall\.?|cresc\.?|dim\.?|decresc\.?|"
-                        r"refrain|couplets?|coda|fine|d\.c\.?|d\.s\.?|solo|soli|tutti|ad|lib\.?|unisson|div\.?|"
+                        r"refrain|couplets?|coda|fine|d\.c\.?|d\.s\.?|solo|soli|tutti|ad|lib\.?|libitum|unisson|div\.?|"
                         r"bouche|fermée|b\.?\s?f\.?|mf|mp|pp|ff|p|f|sfz|tempo|lento|largo|andante|moderato|allegro)$", re.I)
 
 # « b.f. », « BF » (bouche fermée) : pas une parole, mais à la place d'une ligne de couplet, que les suivantes gardent
@@ -40,6 +42,22 @@ BOUCHE_FERMEE = re.compile(r"^(b\.?\s?f\.?|bouche|fermée)$", re.I)
 LETTRE = re.compile(r'[^\W\d_]')  # une lettre, de n'importe quelle écriture (pas un chiffre, ni un symbole)
 ETIQUETTE = re.compile(r"^([SATB](\.?\s?[&/+,-]?\s?[SATB])*|(?=[A-ZÉ])(?i:sop\w*|alt\w*|t[ée]n\w*|bas\w*|hommes|femmes|tous|"
                        r"sol[oi]|soliste|ch(œ|oe)urs?))\.?\s?:$")
+
+
+
+def indication(s, syl):
+    """La syllabe « s » est-elle une indication (nuance, « 2e fois », « ad lib. »), et non une parole ? Les mots qui sont
+    aussi des paroles se jugent à leur voisin sur la même ligne de « syl »."""
+    mot = s['t'].lower()
+    if mot not in ('a', 'ad', 'fois'):
+        return bool(INDICATION.match(s['t']))
+    ligne = [o for o in syl if o is not s and abs(o['y'] - s['y']) < 1]
+    if mot == 'fois':
+        # (« 3 fois » : le chiffre seul n'est pas une syllabe, « fois » n'a alors rien à sa gauche)
+        gauche = max((o for o in ligne if o['x'] < s['x']), key=lambda o: o['x'], default=None)
+        return gauche is None or bool(INDICATION.match(gauche['t']))
+    suite = r'tempo' if mot == 'a' else r'lib\.?|libitum\.?'
+    return any(re.fullmatch(suite, o['t'], re.I) and not o['lie'] and 0 < o['x0'] - s['x'] < 4 * s['taille'] for o in ligne)
 
 
 PEU_DE_TEXTE = 5  # syllabes en texte sous lesquelles une page est aussi lue en contours
@@ -76,6 +94,20 @@ def dessins(page):
     if getattr(page, '_dessins', None) is None:
         page._dessins = page.get_drawings(extended=True)
     return page._dessins
+
+
+def trace_texte(page):
+    """page.get_texttrace(), lu une seule fois par page (six demandes par page). À ne pas modifier."""
+    if getattr(page, '_trace_texte', None) is None:
+        page._trace_texte = page.get_texttrace()
+    return page._trace_texte
+
+
+def texte_brut(page):
+    """page.get_text('rawdict'), lu une seule fois par page. À ne pas modifier."""
+    if getattr(page, '_texte_brut', None) is None:
+        page._texte_brut = page.get_text('rawdict')
+    return page._texte_brut
 
 
 def traces(page):
@@ -132,7 +164,7 @@ def caches(page):
     """Caractères (n° d'ordre, x, y, code) d'une copie masquée de la page : hors de leur découpe ET doublés, tout près,
     par le même caractère visible (page placée deux fois, chaque copie découpée à sa zone)."""
     vis = _decoupe(page)
-    tous = [(t['seqno'], c[2][0], c[2][1], c[0]) for t in page.get_texttrace() for c in t['chars'] if chr(c[0]).strip()]
+    tous = [(t['seqno'], c[2][0], c[2][1], c[0]) for t in trace_texte(page) for c in t['chars'] if chr(c[0]).strip()]
     hors = [c for c in tous if not vis(*c[:3])]
     if not hors:
         return set()
@@ -198,7 +230,14 @@ def portees_image(page, z=4.0):
 
 
 def portees_traits(page):
-    """Portées d'une page vectorielle : groupes de 5 lignes horizontales équidistantes."""
+    """Portées d'une page vectorielle : groupes de 5 lignes horizontales équidistantes (cherchées une fois par page ;
+    chaque appel reçoit ses propres objets)."""
+    if getattr(page, '_portees_traits', None) is None:
+        page._portees_traits = _portees_traits(page)
+    return [copy.copy(st) for st in page._portees_traits]
+
+
+def _portees_traits(page):
     segs, courts = [], []  # courts : morceaux de ligne d'une portée coupée mesure par mesure
     for d in traces(page):
         for it in d['items']:
@@ -273,7 +312,7 @@ def syllabes_page(page, exclues=(), invisibles=True):
     out, tirets = [], []
     masques = {(round(x, 1), round(y, 1), u) for _, x, y, u in caches(page)}
     if not invisibles:
-        masques |= {(round(c[2][0], 1), round(c[2][1], 1), c[0]) for t in page.get_texttrace() if t['type'] == 3
+        masques |= {(round(c[2][0], 1), round(c[2][1], 1), c[0]) for t in trace_texte(page) if t['type'] == 3
                     for c in t['chars']}
 
     def texte(police):
@@ -283,7 +322,7 @@ def syllabes_page(page, exclues=(), invisibles=True):
     # caractères sans correspondance Unicode (« à » lu « 1 ») : reconnus par le dessin de leur glyphe
     lus = lettres.dechiffre(page, texte)
     # bloc de texte de chaque caractère : « son, » et « Chri » posés sans espace, mais dans deux blocs, sont deux syllabes
-    blocs = {(round(c[2][0], 1), round(c[2][1], 1)): t['seqno'] for t in page.get_texttrace() for c in t['chars']}
+    blocs = {(round(c[2][0], 1), round(c[2][1], 1)): t['seqno'] for t in trace_texte(page) for c in t['chars']}
     cur = []
 
     def ferme(lie):
@@ -299,7 +338,7 @@ def syllabes_page(page, exclues=(), invisibles=True):
 
     def bloc(c):
         return blocs.get((round(c['origin'][0], 1), round(c['origin'][1], 1)))
-    for b in page.get_text('rawdict')['blocks']:
+    for b in texte_brut(page)['blocks']:
         for ln in b.get('lines', []):
             for s in ln['spans']:
                 if not texte(s['font']):
@@ -504,7 +543,7 @@ def pose_paroles(pdf, xml_path):
                 if dessous - x['y'] < min(x['y'] - p.bottom, 3 * p.sp) and style(x) != style_p:
                     continue
                 accord = ACCORD.match(x['t']) and re.search(r'[m7#b♯♭/°+]|sus|maj|dim|add|^[A-G]$', x['t'][1:] or x['t'])
-                if accord or INDICATION.match(x['t']) or not (p.x0 - 5 < x['x'] < p.x1 + 5):
+                if accord or indication(x, syl) or not (p.x0 - 5 < x['x'] < p.x1 + 5):
                     continue
                 par_couloir[i].append(x)
             for i, xs in par_couloir.items():

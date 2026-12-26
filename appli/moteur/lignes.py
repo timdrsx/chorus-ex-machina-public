@@ -263,6 +263,7 @@ def _rattrape(line, emprunt, avec, couplet):
         ly = _couplet(x['paroles'], x['passage'], couplet)
         if ly:
             syl.setdefault(x['t'], (ly, x['mesure']))
+    instants = sorted(syl)
     derniere = {e['mesure']: e['t'] for e in line if e.get('texte') and e['mesure'] in avec}
 
     def reprise(t, mesure, ly):
@@ -286,8 +287,9 @@ def _rattrape(line, emprunt, avec, couplet):
             ly = syl[e['t']][0]
             e = dict({k: v for k, v in e.items() if k != 'slur'}, texte=ly['texte'], syl=ly['syl'])
         out.append(e)
-        perdues = [(t, syl[t][0]) for t in sorted(syl) if e['t'] < t < e['t'] + e['dur']
-                   and reprise(t, syl[t][1], syl[t][0])]
+        i0 = bisect.bisect_right(instants, e['t'])  # syllabes tombées pendant la note, bornes exclues
+        perdues = [(t, syl[t][0]) for t in instants[i0:bisect.bisect_left(instants, e['t'] + e['dur'], i0)]
+                   if reprise(t, syl[t][1], syl[t][0])]
         if not perdues or not out[-1].get('texte') and not out[-1].get('slur'):
             continue
         suiv = line[i + 1] if i + 1 < len(line) else None

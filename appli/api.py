@@ -63,6 +63,9 @@ def _fil(f):
 TACHE = _fil
 DORT = time.sleep
 REPRISE = False
+REPREND_GENERATION = lambda P: True  # site : faux si la génération coupée a sans doute fait tomber la page (site_web)
+COUPEE = ("La page s'est fermée pendant le chant, sans doute parce que cet appareil manquait de mémoire. Les voix déjà "
+          "terminées sont gardées : relance la génération pour continuer. Chanter une seule voix demande moins de mémoire.")
 
 
 def _taille_dossier(ident, *sous):
@@ -715,12 +718,18 @@ def travail(ident):
         g = P.etat.get('derniere_generation')
         return {'etat': 'fini' if g else 'aucun', **(g or {})}
     if j is None and REPRISE and P.etat.get('generation_demandee') and P.etat.get('statut') == 'pret':
-        _lance_generation(P)  # génération coupée (onglet fermé) : les lignes déjà chantées ne sont pas refaites
+        if REPREND_GENERATION(P):
+            _lance_generation(P)  # génération coupée (onglet fermé) : les lignes déjà chantées ne sont pas refaites
+        else:  # relancée d'elle-même, elle ferait retomber la page à chaque ouverture, sans qu'on puisse l'arrêter
+            P.etat.pop('generation_demandee', None)
+            P.sauve()
+            TRAVAUX[ident] = {'etat': 'erreur', 'coupee': True, 'debut': time.time(), 'message': COUPEE, 'lignes': {},
+                              'fichiers': []}
         j = TRAVAUX.get(ident)
     if j is None:
         g = P.etat.get('derniere_generation')
         return {'etat': 'fini' if g else 'aucun', **(g or {})}
-    if j.get('etat') == 'erreur':
+    if j.get('etat') == 'erreur' and not j.get('coupee'):
         message, detail = garde.pour_choriste(j.get('message'), 'La génération', garde.GENERATION)
         return en_json({**j, 'message': message, 'detail': detail})
     return en_json(j)

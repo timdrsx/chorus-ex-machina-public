@@ -2995,8 +2995,9 @@ async function vuePistes() {
       return;
     }
     if (j.etat === 'erreur') {
-      el.innerHTML = `<div class="carte"><h2>La génération a échoué</h2>${blocErreur(j.message, j.detail)}
-        <div class="actions"><button data-va="3">← Réglages</button></div></div>`;
+      el.innerHTML = `<div class="carte"><h2>${j.coupee ? 'La génération s’est arrêtée' : 'La génération a échoué'}</h2>${blocErreur(j.message, j.detail)}
+        <div class="actions"><button data-va="3">← Réglages</button>${j.coupee ? '<button class="principal" id="gen-reprend">Continuer la génération</button>' : ''}</div></div>`;
+      if (j.coupee) $('#gen-reprend').onclick = async () => { await lanceGeneration(P.id); suivre(); };
       return;
     }
     const f = j.fichiers || [];

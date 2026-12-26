@@ -9,6 +9,7 @@
 import { chargePdf, copie, demarre } from './synthese.mjs';
 import { prepareHomr, resteHomr, TAILLE_MODELES } from './homr_page.mjs';
 import { Stockage } from './stockage.mjs';
+import { peuDeMemoire } from './memoire_wasm.mjs';
 
 const q = new URLSearchParams(self.location.search);
 const dit = (texte) => postMessage({ type: 'etat', texte });
@@ -62,6 +63,7 @@ self.chorusSite = {
   chargeStems: (ident) => stockage.chargeStems(ident),
   stemsFinis: (ident) => { stockage.stemsFinis(ident).catch(signale('stemsFinis')); },
   synchronise: () => stockage.synchronise(),
+  peuDeMemoire,  // iPhone : un chant coupé n'y repart pas tout seul (site_web.reprend_generation)
   pistesFaites: (n) => postMessage({ type: 'pistes', n }),
   // premier scan (site_web._installe_scans) : partie JavaScript de homr, modèles téléchargés avec leur progression
   installeHomr() {

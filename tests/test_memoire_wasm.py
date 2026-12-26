@@ -20,7 +20,7 @@ WebAssembly.Memory = new Proxy(O, {{ construct(c, a) {{
   if (a[0].shared && a[0].maximum > {limite}) throw new RangeError('Out of memory');
   return new c(...a); }} }});
 console.warn = () => {{}};
-const {{ installeMemoire, memoirePartagee }} = await import({json.dumps(MODULE.as_uri())});
+const {{ installeMemoire, memoirePartagee, peuDeMemoire }} = await import({json.dumps(MODULE.as_uri())});
 installeMemoire(); installeMemoire();
 const ort = () => new WebAssembly.Memory({{ initial: 256, maximum: 65536, shared: true }});
 const r = await (async () => {{ {code} }})();
@@ -55,3 +55,9 @@ def test_refus_jusqu_au_bout_garde_l_erreur(tmp_path):
 
 def test_memoire_ordinaire_pas_touchee(tmp_path):
     assert _js(100, 'return new WebAssembly.Memory({ initial: 1, maximum: 65536 }).buffer.byteLength;', tmp_path) == 65536
+
+
+def test_peu_de_memoire_se_sait_avant_onnxruntime(tmp_path):
+    code = 'return [peuDeMemoire(), memoirePartagee.reduite];'
+    assert _js(65536, code, tmp_path) == [False, False]
+    assert _js(40000, code, tmp_path) == [True, False]

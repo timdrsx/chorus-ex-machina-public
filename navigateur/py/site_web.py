@@ -115,6 +115,24 @@ def ligne_chantee(P, cle):
     return bool(_attend(cherche()))
 
 
+REPRISES = 'reprises.txt'  # dans le projet : générations relancées d'elles-mêmes depuis la dernière ligne finie
+
+
+def reprend_generation(P):
+    """Relancer de lui-même le chant coupé par la fermeture de la page (api.REPREND_GENERATION) ? Une fois au plus sans
+    qu'une ligne de plus soit finie, et jamais sur un appareil qui a peu de mémoire (iPhone) : si c'est le chant qui a
+    fait tomber la page, elle retomberait à chaque ouverture et le site ne s'ouvrirait plus. Le compte part
+    dans l'OPFS avant le premier calcul."""
+    f = P.dir / REPRISES
+    deja = int(f.read_text() or 0) if f.exists() else 0
+    if deja >= 1 or _js().peuDeMemoire():
+        f.unlink(missing_ok=True)
+        return False
+    f.write_text(str(deja + 1))
+    _js().synchronise()  # sans attendre : une autre requête passerait ici avant que la génération soit inscrite
+    return True
+
+
 # --- génération : une ligne après l'autre, chacune écrite dès qu'elle est chantée ---------------------------------
 
 _STEMS = [None]
@@ -141,6 +159,7 @@ def synthese_site(taches, tmap, progres=None, coeurs=None, arret=None):
         if _STEMS[0] is not None:
             _STEMS[0].mkdir(exist_ok=True)
             np.save(_STEMS[0] / f"{t['cle']}.npy", audio)
+            (_STEMS[0].parent / REPRISES).unlink(missing_ok=True)
             _attend(_js().synchronise())
         out[t['nom']] = (t['cle'], audio)
     return out
@@ -158,6 +177,7 @@ def _generer_site(generer):
             return r
         finally:
             _STEMS[0] = None
+            (self.dir / REPRISES).unlink(missing_ok=True)
             _js().stemsFinis(self.id)
     return g
 
@@ -224,6 +244,7 @@ def installe():
     api.TACHE, api.DORT, api.TAILLE, api.REPRISE = tache, dort, taille, True
     api.PREPARE, api.AVANT_GENERATION = prepare, avant_generation
     api.LIGNE_CHANTEE = ligne_chantee
+    api.REPREND_GENERATION = reprend_generation
     api.FORMATS = {'.pdf', '.musicxml', '.xml', '.mxl', '.png', '.jpg', '.jpeg', '.tif', '.tiff'}
     api.FORMATS_TEXTE = 'PDF, MusicXML (.musicxml, .mxl) ou image de la partition (.png, .jpg, .tif)'
     api.FORMATS_CORRIGE = ('.musicxml', '.xml', '.mxl')

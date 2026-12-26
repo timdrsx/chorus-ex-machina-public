@@ -13,9 +13,12 @@ const PALIERS = [16384, 12288, 8192, 6144];
 // reduite : l'appareil a refusé la réservation d'origine (peu d'adresses, donc peu de mémoire par page)
 export const memoirePartagee = { reduite: false, max_mo: null, memoire: null };
 
+let Vraie = WebAssembly.Memory;
+
 export function installeMemoire() {
   const Origine = WebAssembly.Memory;
   if (Origine.chorus) return;
+  Vraie = Origine;
   const garde = (m, pages) => {
     memoirePartagee.memoire = m;
     memoirePartagee.max_mo = pages / 16;
@@ -44,4 +47,13 @@ export function installeMemoire() {
       }
     },
   });
+}
+
+// L'appareil refuse-t-il la réservation d'origine (iPhone, iPad) ? Se demande avant qu'onnxruntime-web soit ouvert.
+let refus = null;
+export function peuDeMemoire() {
+  if (refus === null) {
+    try { refus = !new Vraie({ initial: 1, maximum: 65536, shared: true }); } catch (e) { refus = e instanceof RangeError; }
+  }
+  return refus;
 }

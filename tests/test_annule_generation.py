@@ -66,6 +66,27 @@ def test_annulee_pendant_le_chant_puis_relancee(chant, monkeypatch):
     assert api.travail(chant)['etat'] == 'fini'
 
 
+@pytest.mark.parametrize('vitesses, sorties', [([1.0], ['avec_choeur', 'seule', 'tutti']), ([1.0, 0.7], ['seule'])])
+def test_avancement_de_l_assemblage(chant, monkeypatch, vitesses, sorties):
+    """L'assemblage avance à chaque MP3, voix du lecteur comprises, jusqu'à 1 au dernier ; un arrêt demandé alors est suivi."""
+    projet.Projet(chant).maj_reglages({'vitesses': vitesses, 'sorties': sorties})
+    monkeypatch.setattr(mixage.os, 'cpu_count', lambda: 1)  # l'un après l'autre
+    vus = []
+    monkeypatch.setattr(mixage, '_encode', lambda son, debit: vus.append(projet.TRAVAUX[chant]['assemblage']) or b'TRAMES')
+    _genere(chant)
+    j = api.travail(chant)
+    assert j['etat'] == 'fini' and j['assemblage'] == 1.0
+    assert vus[0] == 0 and vus == sorted(set(vus)) and max(vus) < 1  # un pas par fichier, jamais fini avant le dernier
+
+    def encode(son, debit):
+        if projet.TRAVAUX[chant]['assemblage'] > 0.5:
+            projet.TRAVAUX[chant]['annule'] = True
+        return b'TRAMES'
+    monkeypatch.setattr(mixage, '_encode', encode)
+    _genere(chant)
+    assert api.travail(chant)['etat'] != 'fini'
+
+
 def test_les_pistes_d_avant_restent(chant, monkeypatch):
     _genere(chant)
     avant = api.travail(chant)['fichiers']

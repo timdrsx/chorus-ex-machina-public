@@ -10,6 +10,7 @@ import { chargePdf, copie, demarre } from './synthese.mjs';
 import { prepareHomr, resteHomr, TAILLE_MODELES } from './homr_page.mjs';
 import { Stockage } from './stockage.mjs';
 import { peuDeMemoire } from './memoire_wasm.mjs';
+import { COMBIEN, ferme } from './mp3_lot.mjs';
 
 const q = new URLSearchParams(self.location.search);
 // téléphone (hors iPhone, laissé tel quel en attendant sa mesure) : méthode rapide par défaut (site_web._qualite_telephone)
@@ -97,6 +98,8 @@ self.chorusSite = {
   synchronise: () => stockage.synchronise(),
   peuDeMemoire,  // iPhone, iPad
   telephone: TELEPHONE,
+  mp3Ensemble: Number(q.get('mp3') ?? COMBIEN),  // ?mp3=0 : l'un après l'autre, ici (site/essais/assemblage.mjs)
+  fermeMp3: ferme,
   pistesFaites: (n) => postMessage({ type: 'pistes', n }),
   // premier scan (site_web._installe_scans) : partie JavaScript de homr, modèles téléchargés avec leur progression
   installeHomr() {
@@ -132,7 +135,8 @@ const pret = (async () => {
   S.reprend.callPromising().catch(signale('reprise'));  // lectures et générations coupées par la fermeture de l'onglet
   // pendant un calcul long, l'OPFS suit (un onglet fermé reprend où il en était)
   setInterval(() => { if (taches.size) stockage.synchronise().catch(signale('synchronise')); }, 3000);
-  postMessage({ type: 'pret', stats: { ...m.stats, peu_de_memoire: peuDeMemoire(), telephone: TELEPHONE } });
+  postMessage({ type: 'pret', stats: { ...m.stats, peu_de_memoire: peuDeMemoire(), telephone: TELEPHONE,
+    mp3_ensemble: peuDeMemoire() ? 1 : self.chorusSite.mp3Ensemble || 1 } });
 })();
 pret.catch((e) => postMessage({ type: 'panne', texte: String(e?.message ?? e), pile: String(e?.stack ?? '') }));
 

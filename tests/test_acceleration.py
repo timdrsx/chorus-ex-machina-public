@@ -71,6 +71,52 @@ def test_mp3_ensemble_identiques(tmp_path, monkeypatch):
     assert vus == [(i, 4) for i in range(1, 5)] and len(ensemble[1]) > 4
 
 
+class _Ailleurs:
+    """Comme site_web._Mp3Ensemble : les fichiers s'écrivent plus tard, deux en cours au plus."""
+    def __init__(self):
+        self.cours, self.max = [], 0
+
+    def ajoute(self, chemin, etiquette, pcm, debit, ecrit):
+        if len(self.cours) == 2:
+            self.ecrit()
+        self.cours.append((chemin, etiquette, pcm, debit, ecrit))
+        self.max = max(self.max, len(self.cours))
+
+    def ecrit(self):
+        chemin, etiquette, pcm, debit, ecrit = self.cours.pop(0)
+        import lameenc
+        enc = lameenc.Encoder()
+        enc.set_bit_rate(debit)
+        enc.set_in_sample_rate(mixage.SR)
+        enc.set_channels(pcm.shape[1])
+        enc.set_quality(2)
+        chemin.write_bytes(etiquette + enc.encode(pcm.tobytes()) + enc.flush())
+        if ecrit:
+            ecrit()
+
+    def finit(self):
+        while self.cours:
+            self.ecrit()
+
+    def oublie(self):
+        self.cours.clear()
+
+
+def test_mp3_encodes_ailleurs(tmp_path, monkeypatch):
+    """Site : MP3 encodés dans des Workers à part ; mêmes fichiers, tous écrits au retour, rien en cours après un arrêt."""
+    ici = _mixe(tmp_path / 'a')
+    ailleurs = _Ailleurs()
+    monkeypatch.setattr(mixage.sys, 'platform', 'emscripten')
+    monkeypatch.setattr(mixage, 'ENSEMBLE', [ailleurs])
+    assert _mixe(tmp_path / 'b') == ici and ailleurs.max == 2
+
+    def arrete(i, n):
+        raise cession.GenerationArretee
+    with pytest.raises(cession.GenerationArretee):
+        _mixe(tmp_path / 'c', arrete)
+    assert not ailleurs.cours
+
+
 def test_mp3_annules_n_ecrivent_plus(tmp_path):
     """Génération annulée pendant le mixage : au retour de mixe, plus aucun fil n'écrit (les pistes sont effacées)."""
     def arrete(i, n):

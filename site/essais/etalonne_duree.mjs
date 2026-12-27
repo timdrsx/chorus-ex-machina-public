@@ -12,7 +12,7 @@ for (const f of process.argv.slice(2)) {
   for (const p of JSON.parse(fs.readFileSync(f, 'utf8')).partitions) {
     if (p.etat !== 'fini' || !p.compte) continue;
     const ep = p.ep ?? 'webgpu';
-    const s = { portable: formule(p.compte, ep, null), essai: formule(p.compte, ep, p.vitesse) };
+    const s = { portable: formule(p.compte, ep, null, p.mp3_ensemble).tout, essai: formule(p.compte, ep, p.vitesse, p.mp3_ensemble).tout };
     for (const k of Object.keys(s)) ecarts[k].push(s[k] / p.generation_s - 1);
     console.log(`${p.fichier.split(/[\\/]/).pop()} (${ep}, qualité ${p.compte.qualite}) : réel ${p.generation_s.toFixed(0)} s, `
       + Object.entries(s).map(([k, v]) => `${k} ${v.toFixed(0)} s (${pc(v / p.generation_s - 1)})`).join(', '));

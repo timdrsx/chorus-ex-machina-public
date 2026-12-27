@@ -60,13 +60,14 @@ def cede():
 
 
 _SCAN = [False]  # la lecture d'un scan est en cours : de longs calculs d'un seul bloc (homr)
+_GENERE = [False]  # génération : un MP3 encodé d'un seul bloc prend une seconde ou plus, la page doit pouvoir demander où elle en est
 
 
 def _cede_moteur():
     """cede() pour moteur.cession : seulement dans un appel suspendable (tâche, requête) ; ailleurs, rien."""
     from pyodide.ffi import can_run_sync
     if can_run_sync():
-        if _SCAN[0]:
+        if _SCAN[0] or _GENERE[0]:
             _attend(_js().laissePasser(150))
         else:
             cede()
@@ -206,6 +207,37 @@ def _phrase(c, t):
     return t0, son
 
 
+class _Mp3Ensemble:
+    """mixage.ENSEMBLE : MP3 encodés dans des Workers à part, plusieurs à la fois (mp3_lot.mjs), pendant que Python mélange le
+    suivant ; même encodeur, mêmes octets. Pas sur iPhone (un Worker de plus par fichier en cours, mémoire comptée)."""
+    def __init__(self, combien):
+        self.combien, self.cours = combien, []
+
+    def ajoute(self, chemin, etiquette, pcm, debit, ecrit):
+        while len(self.cours) >= self.combien:
+            self._recolte()
+        import js
+        # la promesse en échec rend None : le fichier est alors encodé ici
+        self.cours.append((js.chorus.mp3Lot(np.ascontiguousarray(pcm), projet.mixage.SR, pcm.shape[1], debit), chemin, etiquette, pcm, debit, ecrit))
+
+    def _recolte(self):
+        promesse, chemin, etiquette, pcm, debit, ecrit = self.cours.pop(0)
+        r = _attend(promesse)
+        if r is None or not hasattr(r, 'to_bytes'):
+            import js
+            r = js.chorus.mp3(np.ascontiguousarray(pcm), projet.mixage.SR, pcm.shape[1], debit)
+        chemin.write_bytes(etiquette + r.to_bytes())
+        if ecrit:
+            ecrit()
+
+    def finit(self):
+        while self.cours:
+            self._recolte()
+
+    def oublie(self):
+        self.cours.clear()
+
+
 class _AuMixage(BaseException):
     """iPhone : toutes les lignes sont chantées et gardées dans l'OPFS ; la génération repart de là, sans les modèles."""
 
@@ -259,6 +291,7 @@ def _generer_site(generer):
         if _js().peuDeMemoire() and not _js().modeChant:
             _moteur_neuf()
         _STEMS[0] = self.dir / 'stems'
+        _GENERE[0] = True
         if _js().modeChant:
             _js().chante(self.id, None)
         try:
@@ -276,10 +309,12 @@ def _generer_site(generer):
             return r
         finally:
             _STEMS[0] = None
+            _GENERE[0] = False
             (self.dir / REPRISES).unlink(missing_ok=True)
             if _js().modeChant:
                 _js().effacePhrases(self.id)
             _js().stemsFinis(self.id)
+            _js().fermeMp3()
     return g
 
 
@@ -373,6 +408,8 @@ def installe():
     if _js().telephone:
         projet.Projet.__init__, projet.Projet.reglages_defaut = _qualite_telephone(projet.Projet.__init__, projet.Projet.reglages_defaut)
     projet.synthese = synthese_site
+    if not _js().peuDeMemoire() and int(_js().mp3Ensemble):
+        projet.mixage.ENSEMBLE[0] = _Mp3Ensemble(int(_js().mp3Ensemble))
     projet.Projet.generer = _generer_site(projet.Projet.generer)
     projet.Projet._progres_lecture = _progres_site(projet.Projet._progres_lecture)
     # longues boucles du moteur (systèmes du lecteur vectoriel, images des pages, parties) : la main est rendue au

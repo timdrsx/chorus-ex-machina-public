@@ -186,7 +186,7 @@ if (APPLI === 'prototype') {
   h = remplace(h, '<script type="module" src="index.mjs"></script>', '<script type="module" src="/site/entree-prototype.mjs"></script>');
   h = remplace(h, '</body>', PIED + '\n</body>');
   ajoute(coquille, '/chanter/', Buffer.from(h));
-  for (const f of ['index.mjs', 'moteur_page.mjs', 'travail.mjs', 'synthese.mjs', 'tampons_gpu.mjs', 'appels_python.mjs', 'memoire_wasm.mjs']) ajoute(coquille, '/chanter/' + f, path.join(NAV, f));
+  for (const f of ['index.mjs', 'moteur_page.mjs', 'travail.mjs', 'synthese.mjs', 'tampons_gpu.mjs', 'appels_python.mjs', 'memoire_wasm.mjs', 'mp3_lot.mjs', 'mp3_travail.mjs']) ajoute(coquille, '/chanter/' + f, path.join(NAV, f));
 } else if (APPLI === 'web') {
   const W = path.join(RACINE, 'appli', 'web');
   let h = lit(path.join(W, 'index.html'));
@@ -206,6 +206,7 @@ if (APPLI === 'prototype') {
   ajoute(coquille, '/chanter/tampons_gpu.mjs', path.join(NAV, 'tampons_gpu.mjs'));  // importé par synthese.mjs (07b)
   ajoute(coquille, '/chanter/appels_python.mjs', path.join(NAV, 'appels_python.mjs'));  // importé par synthese.mjs
   ajoute(coquille, '/chanter/memoire_wasm.mjs', path.join(NAV, 'memoire_wasm.mjs'));  // importé par synthese.mjs
+  for (const f of ['mp3_lot.mjs', 'mp3_travail.mjs']) ajoute(coquille, '/chanter/' + f, path.join(NAV, f));  // encodeur MP3
   ajoute(coquille, '/chanter/homr_page.mjs', path.join(NAV, 'homr_page.mjs'));  // lecture des scans (07h), au premier scan
   // homr : paquets Python purs et les modèles que nomme homr_page.mjs (dossier HOMR de homr_page.mjs : code principal
   // de homr depuis le chantier 07q, appli/outils/homr617), à la demande (pas au premier chargement)

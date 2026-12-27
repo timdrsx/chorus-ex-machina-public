@@ -197,7 +197,7 @@ async function vueAccueil() {
 // Accueil : les générations en cours, à côté du nom de leur partition ; le lien mène alors droit aux pistes. Une
 // génération qui finit pendant que la page est affichée le dit aussi (celles d'avant, non : rien de neuf à signaler).
 function etiquetteGeneration(t, suivie) {
-  if (t?.etat === 'en cours') return { texte: t.annule ? 'arrêt en cours' : t.attente ? 'en attente de son tour' : t.fait >= 1 ? 'mixage des pistes' : `génération en cours · ${Math.floor(t.fait * 100)} %`, classe: 'encours' };
+  if (t?.etat === 'en cours') return { texte: t.annule ? 'arrêt en cours' : t.attente ? 'en attente de son tour' : t.fait >= 1 ? 'assemblage des pistes' : `génération en cours · ${Math.floor(t.fait * 100)} %`, classe: 'encours' };
   if (suivie && t?.etat === 'fini') return { texte: 'pistes prêtes', classe: 'ok' };
   if (suivie && t?.etat === 'erreur') return { texte: 'génération échouée', classe: 'attention' };
   return null;
@@ -2989,8 +2989,12 @@ async function vuePistes() {
       const lignes = Object.entries(j.lignes || {});
       const fait = lignes.length ? lignes.reduce((s, [, v]) => s + v, 0) / lignes.length : 0;
       const ecoule = Math.round(Date.now() / 1000 - j.debut);
-      const reste = fait > 0.03 ? Math.round(ecoule * (1 - fait) / fait) : null;
       const est = derniereEstimation?.id === P.id ? derniereEstimation : null;
+      // assemblage (mélange des voix et MP3) après le chant : sa durée annoncée s'ajoute à ce que dit l'avancement du chant
+      const x = j.assemblage || 0, A = est?.assemblage || 0;
+      const chante = Math.max(0, ecoule - A * x);
+      const reste = fait > 0.03 && (fait < 1 || A) ? Math.round(chante * (1 - fait) / fait + A * (1 - x)) : null;
+      const avance = A && fait > 0.03 ? ecoule / Math.max(1, ecoule + reste) : 0.9 * fait + 0.1 * x;
       const resteEst = reste == null && est ? Math.max(0, est.secondes - ecoule) : null;
       if (!$('#gen-suivi')) {
         el.innerHTML = '<div class="carte"><div id="gen-suivi"></div><div id="gen-arret"></div></div>';
@@ -2999,12 +3003,12 @@ async function vuePistes() {
       if (j.annule) { arretVu = true; $('#gen-arret').innerHTML = ''; }
       $('#gen-suivi').innerHTML = j.annule ? '<h2>Arrêt en cours…</h2><p class="doux petit">Le calcul s’arrête dans quelques instants.</p>' : j.attente ? `<h2>En attente</h2><p>${esc(j.message.replace(/^En attente : l/, 'L'))}</p>
         <p class="doux petit">Une seule génération à la fois : celle-ci commencera toute seule. Garde cette page ouverte ; tu peux aller voir une autre partition pendant ce temps.</p>` : `<h2>${esc(j.message)}</h2>
-        <div class="barre-prog" style="margin:.5rem 0 1rem"><div style="width:${(fait * 100).toFixed(1)}%"></div></div>
+        <div class="barre-prog" style="margin:.5rem 0 1rem"><div style="width:${(avance * 100).toFixed(1)}%"></div></div>
         <p class="doux petit">${Math.floor(ecoule / 60)} min ${ecoule % 60} s écoulées${reste != null ? ` · environ ${Math.ceil(reste / 60)} min restantes` : resteEst != null ? ` · environ ${Math.ceil(resteEst / 60)} min restantes (estimation)` : ''}.
         Le calcul se fait sur ton appareil ; les lignes déjà chantées avec les mêmes réglages sont reprises telles quelles.</p>
         ${ecran ? `<p class="petit" id="gen-ecran">${ecran.allume ? 'L’écran reste allumé pendant le calcul.' : 'Ne laisse pas l’écran s’éteindre : le calcul se mettrait en pause.'} Garde cette page ouverte : si tu quittes le navigateur, le calcul peut s’arrêter.</p>` : ''}
         ${window.CHORUS_SITE?.trace?.(P.id) ? '<p class="petit">La page s’est fermée pendant le chant : il a repris où il en était.</p>' : ''}
-        ${lignes.map(([n, v]) => `<div class="prog-ligne"><span>${esc(n)}</span><div class="barre-prog"><div style="width:${v * 100}%"></div></div><span class="petit doux">${Math.round(v * 100)} %</span></div>`).join('')}`;
+        ${(lignes.length ? [...lignes, ['Assemblage des pistes', x]] : []).map(([n, v]) => `<div class="prog-ligne"><span>${esc(n)}</span><div class="barre-prog"><div style="width:${v * 100}%"></div></div><span class="petit doux">${Math.round(v * 100)} %</span></div>`).join('')}`;
       sondage = setTimeout(suivre, 1000);
       return;
     }

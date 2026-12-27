@@ -98,7 +98,7 @@ def test_seulement_ma_voix_generation_les_autres_au_piano(tmp_path, monkeypatch)
         return {t['nom']: (t['cle'], np.full(int(tmap.total * chant.SR) + 10, 0.1, np.float32)) for t in taches}
     ecrits = {}
     monkeypatch.setattr(projet, 'synthese', synthese)
-    monkeypatch.setattr(mixage, 'mp3', lambda f, g, d=None, debit=160, etiquette=b'': ecrits.__setitem__(f.name, (g, d, etiquette)))
+    monkeypatch.setattr(mixage, 'mp3', lambda f, g, d=None, debit=160, etiquette=b'', ecrit=None: ecrits.__setitem__(f.name, (g, d, etiquette)))
     # les MP3 ne sont pas écrits (mp3 remplacé) : le zip n'a rien à prendre
     monkeypatch.setattr(projet.zipfile.ZipFile, 'write', lambda self, *a, **k: None)
     P.generer()

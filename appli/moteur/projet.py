@@ -922,7 +922,7 @@ class Projet:
         avant = TRAVAUX.get(self.id) or {}
         TRAVAUX[self.id] = job = {'etat': 'en cours', 'message': 'Préparation…',
                                   'debut': avant['debut'] if avant.get('etat') == 'en cours' and avant.get('debut') else time.time(),
-                                  'lignes': {}, 'fichiers': []}
+                                  'lignes': {}, 'assemblage': 0.0, 'fichiers': []}
         if avant.get('etat') == 'en cours' and avant.get('annule'):  # annulée avant même d'avoir commencé
             job['annule'] = True
 
@@ -949,6 +949,9 @@ class Projet:
                     else:
                         a_faire.append(t)
                         job['lignes'][t['nom'] + suffixe] = 0.0
+                for v in vitesses[vi + 1:]:  # versions lentes à venir : comptées dans l'avancement dès le début
+                    for t in taches:
+                        job['lignes'].setdefault(f"{t['nom']} (lent x{v:g})" if v != 1 else t['nom'], 0.0)
                 job['message'] = f'Chant de synthèse{suffixe}…'
                 if a_faire:
                     def prog(nom, x, suffixe=suffixe):
@@ -965,7 +968,7 @@ class Projet:
                 if not mixe:
                     shutil.rmtree(pistes, ignore_errors=True)
                     mixe = True
-                job['message'] = f'Mixages{suffixe}…'
+                job['message'] = f'Assemblage des pistes{suffixe}…'
                 lig = self.lignes()
                 tr = {t['nom']: t['p']['transpose'] for t in taches}
                 au_piano = ()
@@ -983,11 +986,20 @@ class Projet:
                 # une fois pour les pistes et pour le lecteur ; les lignes brutes quittent la mémoire
                 places = mixage._places(stems, r)
                 stems = places[1]
+                sorties = r.get('sorties', ['avec_choeur', 'seule', 'tutti'])
+                nb = ('tutti' in sorties) + len([k for k in stems if k not in au_piano]) * len({'avec_choeur', 'seule'} & set(sorties))
+                nb += (len(stems) + (joue is not None)) * (vitesse == 1)  # voix séparées du lecteur
+                faits = []
+
+                def ecrit(faits=faits, vi=vi, nb=nb):
+                    faits.append(1)
+                    arret()
+                    job['assemblage'] = min(1.0, (vi + len(faits) / max(1, nb)) / len(vitesses))
                 job['fichiers'] += [f.name for f in mixage.mixe(stems, lig, self.partition, tmap, tr, r, pistes,
                                                                 titre, suffixe, au_piano=au_piano, instruments=joue,
-                                                                progres=lambda *_: arret(), places=places)]
+                                                                progres=lambda *_: arret(), places=places, ecrit=ecrit)]
                 if vitesse == 1:
-                    self._lecteur(stems, lig, tmap, pistes / 'lecteur', titre, au_piano, joue, places)
+                    self._lecteur(stems, lig, tmap, pistes / 'lecteur', titre, au_piano, joue, places, ecrit)
                     job['lecteur'] = True
             job.setdefault('lecteur', False)  # versions lentes seulement
             with zipfile.ZipFile(pistes / f'Pistes - {titre}.zip', 'w', zipfile.ZIP_STORED) as z:
@@ -1013,12 +1025,12 @@ class Projet:
             job['etat'] = 'erreur'
             job['message'] = f'{type(e).__name__}: {e}'
 
-    def _lecteur(self, stems, lignes, tmap, dossier, titre, au_piano, instruments=None, places=None):
+    def _lecteur(self, stems, lignes, tmap, dossier, titre, au_piano, instruments=None, places=None, ecrit=None):
         """Ce que demande le lecteur de répétition (chantier 11), à la vitesse 1 : voix séparées, partition affichée
         (copie : controle.musicxml est réécrit à chaque relecture) et repère de temps, écrit en dernier. Hors du zip
         et de la liste des pistes."""
         facteur, voix = mixage.voix_separees(stems, self.etat['reglages'], dossier, titre, au_piano,
-                                             instruments, places)
+                                             instruments, places, ecrit)
         source = self.dir / 'controle.musicxml'
         if not source.exists():
             self.controle()

@@ -174,13 +174,33 @@ def accompagnement(evts, tmap, n, volume_db):
     return niveau(piano(evts, tmap, 0, n), -20 + volume_db)
 
 
-def mp3(chemin, gauche, droite=None, debit=160, etiquette=b''):
+def mp3(chemin, gauche, droite=None, debit=160, etiquette=b'', ecrit=None):
     droite = gauche if droite is None else droite
     st = np.stack([gauche, droite], 1)
     pic = np.abs(st).max()
     if pic > 0.95:
         st *= 0.95 / pic
-    Path(chemin).write_bytes(etiquette + _encode(st, debit))
+    _ecrit(chemin, etiquette, st, debit, ecrit)
+
+
+# Site : encode les MP3 dans des Workers à part, plusieurs à la fois (site_web._Mp3Ensemble) : ajoute(chemin, étiquette, pcm, débit,
+# ecrit) écrit le fichier plus tard, finit() attend tous les fichiers, oublie() les abandonne. None : l'un après l'autre, ici.
+ENSEMBLE = [None]
+
+
+def _ecrit(chemin, etiquette, son, debit, ecrit=None):
+    """Écrit le MP3 d'un son déjà à son niveau ; ecrit() est appelé quand le fichier est là (progression)."""
+    if ENSEMBLE[0] is not None:
+        ENSEMBLE[0].ajoute(Path(chemin), etiquette, _pcm(son), debit, ecrit)
+    else:
+        Path(chemin).write_bytes(etiquette + _encode(son, debit))
+        if ecrit:
+            ecrit()
+    cession.cede()
+
+
+def _pcm(son):
+    return (son * 32767).astype(np.int16)
 
 
 def _encode(son, debit):
@@ -193,7 +213,7 @@ def _encode(son, debit):
     enc.set_in_sample_rate(SR)
     enc.set_channels(son.shape[1])
     enc.set_quality(2)
-    return enc.encode((son * 32767).astype(np.int16).tobytes()) + enc.flush()
+    return enc.encode(_pcm(son).tobytes()) + enc.flush()
 
 
 def _ensemble(taches, n):
@@ -203,7 +223,13 @@ def _ensemble(taches, n):
     Un appelant qui s'arrête (génération annulée) abandonne celles qui n'ont pas commencé."""
     fils = min(len(taches), os.cpu_count() or 1, 8, max(1, int(2e9 / (40 * max(n, 1)))))
     if fils < 2 or sys.platform == 'emscripten':  # (Pyodide : pas de fils)
-        yield from (t() for t in taches)
+        try:
+            yield from (t() for t in taches)
+            if ENSEMBLE[0] is not None:
+                ENSEMBLE[0].finit()
+        finally:
+            if ENSEMBLE[0] is not None:
+                ENSEMBLE[0].oublie()  # rien après finit() ; génération annulée : les fichiers en cours ne s'écrivent pas
         return
     with ThreadPoolExecutor(fils) as ex:
         try:
@@ -220,7 +246,7 @@ def _places(stems, r):
     return n, stems, {k: -0.6 + 1.2 * i / max(len(stems) - 1, 1) for i, k in enumerate(stems)}
 
 
-def voix_separees(stems, r, dossier, titre, au_piano=(), instruments=None, places=None):
+def voix_separees(stems, r, dossier, titre, au_piano=(), instruments=None, places=None, ecrit=None):
     """Un MP3 mono par ligne, sans clics, pour le lecteur de répétition (chantier 11) : la page les mélange. Un seul
     facteur pour toutes (celui de mp3() est propre à chaque fichier et fausserait l'équilibre). Renvoie le facteur et,
     par ligne, son nom, son fichier, sa place dans la stéréo du Tutti et si elle est jouée au piano. instruments : leur son
@@ -238,8 +264,8 @@ def voix_separees(stems, r, dossier, titre, au_piano=(), instruments=None, place
         piano_seul = joue or k in au_piano
         f = dossier / f'voix-{i + 1}.mp3'
         credits = [] if piano_seul else [r['voix'].get(k, {}).get('banque')]
-        taches.append(lambda f=f, x=x, tag=etiquette_id3(k, titre, credits): f.write_bytes(
-            tag + _encode((x * facteur)[:, None], DEBIT_LECTEUR)))
+        taches.append(lambda f=f, x=x, tag=etiquette_id3(k, titre, credits): _ecrit(
+            f, tag, (x * facteur)[:, None], DEBIT_LECTEUR, ecrit))
         voix.append({'nom': k, 'fichier': f.name, 'place': round(float(pan[k]), 4), 'piano': piano_seul})
         if joue:
             voix[-1]['instruments'] = True
@@ -277,7 +303,7 @@ def debuts_mesures(partition, tmap):
 
 
 def mixe(stems, lignes, partition, tmap, transposes, r, dossier, titre, suffixe='', progres=None, au_piano=(),
-          instruments=None, places=None):
+          instruments=None, places=None, ecrit=None):
     """Écrit les MP3 demandés. stems : {ligne: audio} ; places : ce qu'en a déjà tiré _places. Renvoie la liste des fichiers. au_piano : lignes jouées au
     piano et non chantées (réglage 'seulement') : elles restent dans le chœur, sans fichiers à elles ni crédit de
     voix. instruments : leur son (accompagnement), au centre du tutti et de « ta ligne + le chœur », jamais dans « seule »."""
@@ -299,7 +325,7 @@ def mixe(stems, lignes, partition, tmap, transposes, r, dossier, titre, suffixe=
         g = sum(stems[k] * (1 - pan[k]) / 2 * 0.6 for k in noms) + joue * 0.3 + clics
         d = sum(stems[k] * (1 + pan[k]) / 2 * 0.6 for k in noms) + joue * 0.3 + clics
         f = dossier / f'{titre} - Tutti{suffixe}.mp3'
-        mp3(f, g, d, debit, tag(f, noms))
+        mp3(f, g, d, debit, tag(f, noms), ecrit)
         return [f]
     autres_db = db(r.get('autres_db', -10))
     piano_db = r.get('piano_db')
@@ -318,11 +344,11 @@ def mixe(stems, lignes, partition, tmap, transposes, r, dossier, titre, suffixe=
                 g = moi + sum(stems[o] * (1 - pan[o]) / 2 for o in autres) * autres_db + joue * autres_db / 2 + clics
                 d = moi + sum(stems[o] * (1 + pan[o]) / 2 for o in autres) * autres_db + joue * autres_db / 2 + clics
             f = dossier / f'{titre} - {k}{suffixe}.mp3'
-            mp3(f, g, d, debit, tag(f, noms))
+            mp3(f, g, d, debit, tag(f, noms), ecrit)
             faits.append(f)
         if 'seule' in sorties:
             f = dossier / f'{titre} - {k} (seule){suffixe}.mp3'
-            mp3(f, moi + clics, None, debit, tag(f, [k]))
+            mp3(f, moi + clics, None, debit, tag(f, [k]), ecrit)
             faits.append(f)
         return faits
     taches = [tutti] * ('tutti' in sorties)

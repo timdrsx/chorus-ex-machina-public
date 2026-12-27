@@ -59,6 +59,7 @@ def genere(tmp_path, monkeypatch):
         sons.append((np.array(son), debit))
         return b'TRAMES'
     monkeypatch.setattr(mixage, '_encode', encode)
+    monkeypatch.setattr(mixage.os, 'cpu_count', lambda: 1)  # sons gardés dans l'ordre des fichiers
 
     def synthese(taches, tmap, progres=None, coeurs=None, arret=None):
         n = int((tmap.total + 0.5) * SR)

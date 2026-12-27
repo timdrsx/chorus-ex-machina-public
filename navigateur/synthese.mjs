@@ -18,6 +18,7 @@ import { loadPyodide } from '/node_modules/pyodide/pyodide.mjs';
 import { createMp3Encoder } from '/node_modules/wasm-media-encoders/dist/esnext/index.mjs';
 import EspeakModule from '/node_modules/@echogarden/espeak-ng-emscripten/espeak-ng.js';
 import { gpuPic, installeRecyclage, vide } from './tampons_gpu.mjs';
+import { encode, encodeAPart } from './mp3_lot.mjs';
 import { appelsRapides } from './appels_python.mjs';
 import { installeMemoire, memoirePartagee, peuDeMemoire } from './memoire_wasm.mjs';
 
@@ -26,7 +27,6 @@ installeMemoire();  // avant le chargement d'onnxruntime-web, ici comme dans hom
 const MODELES = '/livraisons/modeles/web/';
 const CACHE = 'chorus-modeles-v3';  // à changer quand un modèle change
 const TYPES = { Float32Array: 'float32', BigInt64Array: 'int64', Int32Array: 'int32', Uint8Array: 'bool' };
-const BLOC_MP3 = 4096;
 // Vocodeur par morceaux au-delà d'une longueur de phrase (essais/vocodeur_morceaux.py) : en WebGPU, il rend du bruit
 // à partir de 4 096 trames (2^21 échantillons, 47,5 s d'un seul souffle ; faisabilite/vocodeur_long.html) ; en
 // WASM, sa mémoire croît avec la phrase (2 Go pour 51 s). Morceaux de 1 024 trames avec 32 trames de marge de part
@@ -371,19 +371,16 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
     // PCM int16 entrelacé (numpy) -> MP3 à débit constant
     mp3(pcm, sr, canaux, debit) {
       const b = pcm.getBuffer();
-      const x = b.data;
-      const n = x.length / canaux;
-      const voies = Array.from({ length: canaux }, () => new Float32Array(n));
-      for (let i = 0; i < n; i++) for (let c = 0; c < canaux; c++) voies[c][i] = x[i * canaux + c] / 32768;
+      const out = encode(encodeur, b.data, sr, canaux, debit);
       b.release();
-      encodeur.configure({ sampleRate: sr, channels: canaux, bitrate: debit });
-      const morceaux = [];
-      for (let i = 0; i < n; i += BLOC_MP3) morceaux.push(encodeur.encode(voies.map((v) => v.subarray(i, i + BLOC_MP3))).slice());
-      morceaux.push(encodeur.finalize().slice());
-      const out = new Uint8Array(morceaux.reduce((s, m) => s + m.length, 0));
-      let k = 0;
-      for (const m of morceaux) { out.set(m, k); k += m.length; }
       return out;
+    },
+    // le même, dans un Worker à part : promesse des octets, null en cas d'échec ; le son est copié tout de suite
+    mp3Lot(pcm, sr, canaux, debit) {
+      const b = pcm.getBuffer();
+      const x = b.data.slice();
+      b.release();
+      return encodeAPart(x, sr, canaux, debit);
     },
     progres: () => {},
   };

@@ -137,6 +137,7 @@ try {
       }
       e.vitesse = await page.evaluate(() => JSON.parse(localStorage.getItem('chorus-vitesse')));
       e.ep = await page.evaluate(() => window.CHORUS_SITE.stats.ep);
+      e.mp3_ensemble = await page.evaluate(() => window.CHORUS_SITE.stats.mp3_ensemble);
       dit(`essai de vitesse : ${JSON.stringify(e.vitesse)} ; calcul ${e.ep}`);
       e.annonce = await page.$eval('#estimation', (x) => x.textContent.trim()).catch(() => null);
       e.compte = (await api('GET', `/api/projets/${ident}/estimation`)).json;

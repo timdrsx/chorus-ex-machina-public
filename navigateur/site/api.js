@@ -305,7 +305,7 @@
   // d'avant (correction). Seules les passes suivent la qualité : l'étape finale prend toujours le même temps. Étalonnée le 2026-12-27
   // sur 9 générations du portable (site/essais/duree_chant.mjs, puis etalonne_duree.mjs qui relit cette fonction).
   // --- durée (début)
-  function secondesChant(c, ep, vitesse) {
+  function secondesChant(c, ep, vitesse, ensemble = 1) {
     // l'essai de vitesse sur ce portable : sert là où il n'est pas fait (iPhone)
     const REFERENCE = { webgpu: { pass: 0.0071, base: 0.032, final: 0.138 }, wasm: { pass: 0.037, base: 0.023, final: 0.545 } };
     const HAUTEUR = { webgpu: 0.045, wasm: 0.12 };  // courbe de hauteur et paroles : suit la vitesse d'une passe
@@ -314,7 +314,9 @@
     const x = vitesse?.[ep]?.final ? vitesse[ep] : REFERENCE[ep];
     const reste = vitesse?.wasm?.final ? vitesse.wasm.final / REFERENCE.wasm.final : 1;  // mixage : toujours sur le processeur
     const chant = REEL[ep] * cout(x, ep, c.qualite || 20) * c.secondes_chantees + 0.1 * reste * c.phrases;
-    return 2 * reste + chant + 0.0165 * reste * c.duree_musique * c.fichiers;
+    // MP3 : un cinquième du temps à mélanger, le reste à encoder, plusieurs fichiers à la fois (mp3_lot.mjs)
+    const assemblage = 0.0165 * (0.2 + 0.8 / ensemble) * reste * c.duree_musique * c.fichiers;
+    return { tout: 2 * reste + chant + assemblage, assemblage };
   }
   // --- durée (fin)
   window.CHORUS_SITE.estimeGeneration = (c) => {
@@ -322,12 +324,14 @@
     if (!c || !s) return null;
     const ep = s.ep === 'webgpu' ? 'webgpu' : 'wasm';
     const cle = `${ep} ${c.qualite || 20}`;
-    const secondes = secondesChant(c, ep, vitesse) * (c.lignes ? vitesse?.correction[cle] ?? 1 : 1);
+    const d = secondesChant(c, ep, vitesse, window.CHORUS_SITE.stats.mp3_ensemble);
+    const correction = c.lignes ? vitesse?.correction[cle] ?? 1 : 1;
+    const secondes = d.tout * correction;
     const min = secondes / 60;
     const duree = min < 1.5 ? 'moins de 2 min' : min < 10 ? `environ ${Math.round(min)} min`
       : min < 60 ? `environ ${Math.round(min / 5) * 5} min` : `environ ${Math.floor(min / 60)} h ${String(Math.round(min % 60 / 5) * 5).padStart(2, '0')}`;
     const repris = c.lignes_reprises ? ` (${c.lignes_reprises} déjà chantée${c.lignes_reprises > 1 ? 's' : ''}, reprise${c.lignes_reprises > 1 ? 's' : ''})` : '';
-    return { secondes: Math.round(secondes), cle, ep, lent: ep === 'wasm', duree,
+    return { secondes: Math.round(secondes), assemblage: d.assemblage * correction, cle, ep, lent: ep === 'wasm', duree,
              texte: `Durée estimée : ${duree} pour ${c.lignes} ligne${c.lignes > 1 ? 's' : ''} à chanter${repris}.` };
   };
 

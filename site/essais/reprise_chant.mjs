@@ -39,12 +39,18 @@ async function essai(iphone, scenario) {
     }
     return page;
   };
-  const travail = (page, id) => page.evaluate(async (i) => (await fetch(`/api/projets/${i}/travail`)).json(), id);
+  // la page change au départ du chant sur iPhone (/neuve/) : redemandé à la suivante
+  const travail = async (page, id) => {
+    for (let n = 0; ; n++) {
+      try { return await page.evaluate(async (i) => { await window.CHORUS_SITE.pret; return (await fetch(`/api/projets/${i}/travail`)).json(); }, id); }
+      catch (e) { if (n > 60) throw e; await dort(500); }
+    }
+  };
   // coupe : page fermée pendant la première ligne ; ce qui a été demandé est déjà dans l'OPFS
   const coupe = async (page, id) => {
     for (const f = Date.now() + 90_000; Date.now() < f;) {
       const t = await travail(page, id);
-      if (t.etat === 'en cours' && (await page.evaluate(() => window.CHORUS_SITE.diag()))?.stats?.appels.hauteur) break;
+      if (t.etat === 'en cours' && (await page.evaluate(() => window.CHORUS_SITE.diag()).catch(() => null))?.stats?.appels.hauteur) break;
       await dort(50);
     }
     // comme iOS : la page est tuée, elle n'est pas prévenue (pas de « pagehide »)
@@ -74,7 +80,7 @@ await essai(true, async ({ id, ouvre, travail }) => {
   critere('iPhone : le chant repart seul', (await travail(page, id)).etat === 'en cours');
   let ep = null, t = null;
   for (const f = Date.now() + 150_000; Date.now() < f; await dort(300)) {
-    ep = (await page.evaluate(() => JSON.parse(localStorage.getItem('chorus-trace'))?.calcul ?? null)) ?? ep;
+    ep = (await page.evaluate(() => JSON.parse(localStorage.getItem('chorus-trace'))?.calcul ?? null).catch(() => null)) ?? ep;
     t = await travail(page, id);
     if (t.etat !== 'en cours') break;
   }

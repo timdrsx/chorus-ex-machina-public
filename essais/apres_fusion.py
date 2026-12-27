@@ -7,11 +7,15 @@ désignés par une empreinte de leur chemin, jamais par leur nom ni leur contenu
 
 Usage (depuis la racine) :
   python -X utf8 essais/apres_fusion.py [--rapide] [--appli=<dossier appli>] [--reference [--force]]
-                                        [--seul=banc1,banc2] [--travail=<dossier>] [-j=N]
+                                        [--seul=banc1,banc2] [--travail=<dossier>] [-j=N] [--verite=<dossier appli>]
   --rapide        : ~7 min au lieu de ~11 min 30 s (bancs les plus longs écartés ou échantillonnés plus fort) ;
   --appli=dossier : mesure le moteur de ce dossier (révision extraite par `git archive <rév> appli | tar -x -C d`,
                     puis --appli=d/appli) avec les bancs de ce dépôt ; les tests ne tournent pas (ceux de ce dépôt
                     testent ce moteur-ci), sauf si le dossier parent de l'appli a son propre `tests/` ;
+                    À extraire dans le dépôt (livraisons/fige/<rév>, le moteur trouve .venv-wsl en remontant), avec
+                    appli/outils relié à celui du dépôt : sinon les scans seraient mesurés sans leurs outils ;
+  --verite=dossier : la vérité des paroles des faux scans, de la greffe et des notes répétées est lue par ce moteur-là
+                    (une révision d'avant). Un recul qui disparaît ainsi vient de la vérité, pas de la lecture ;
   --reference     : réécrit la référence avec cette passe, seulement si elle ne recule nulle part (ou avec --force) ;
                     une passe --rapide ne met à jour que les bancs qu'elle a mesurés ;
   --seul=...      : seulement ces bancs (noms du tableau) ;
@@ -50,6 +54,7 @@ from jeux import jeu  # noqa: E402
 OPTS = dict(a.lstrip('-').split('=', 1) if '=' in a else (a.lstrip('-'), True) for a in sys.argv[1:])
 RAPIDE = bool(OPTS.get('rapide'))
 APPLI = Path(OPTS['appli']).resolve() if OPTS.get('appli') else None
+VERITE = Path(OPTS['verite']).resolve() if OPTS.get('verite') else None
 COEURS = int(OPTS.get('j') or os.cpu_count() or 4)
 REF = Path(OPTS['ref']).resolve() if OPTS.get('ref') else ICI / 'apres_fusion_ref.json'
 RELIRE = Path(OPTS['relire']) if OPTS.get('relire') else None
@@ -144,6 +149,16 @@ def _arm_utilisable(py, env):
         return r.returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def outils_absents(appli, racine=RACINE):
+    """Ce qu'une révision extraite ne trouve pas alors que ce dépôt l'a (elle lirait les scans avec homr 0.7.0 au lieu du
+    617, ou sans PP-OCR : faux reculs, sans message). Liste vide : elle a les mêmes outils."""
+    trouve = any((d / '.venv-wsl' / 'interpreteur.txt').exists() for d in appli.parents)
+    ici = any((d / '.venv-wsl' / 'interpreteur.txt').exists() for d in (racine, *racine.parents))
+    return ([".venv-wsl (extraire dans livraisons/fige/<rév> du dépôt)"] if ici and not trouve else []) + (
+        ['appli/outils (le relier par une jonction)'] if (racine / 'appli' / 'outils').is_dir()
+        and not (appli / 'outils').is_dir() else [])
 
 
 # --- lecture des sorties ----------------------------------------------------------------------------------------
@@ -493,6 +508,8 @@ def lance(liste, T):
                 e['CHORUS_APPLI'] = str(APPLI)
                 e['PYTHONPATH'] = os.pathsep.join([str(ICI / 'autre_appli')] + ([e['PYTHONPATH']]
                                                                                  if e.get('PYTHONPATH') else []))
+            if VERITE:
+                e['CHORUS_VERITE'] = str(VERITE)
             cmd = py + ['-X', 'utf8'] + [a.format(T=T) for a in b['cmd']]
             journal = open(T / f"{b['nom']}.txt", 'w', encoding='utf-8')
             cwd = RACINE
@@ -592,6 +609,12 @@ def main():
         if pourquoi:
             print(f'  navigateur : sauté ({pourquoi})', flush=True)
             liste = [b for b in liste if b['nom'] != 'navigateur']
+    if APPLI and not RELIRE and any(b['py'] == 'x64' for b in liste) and outils_absents(APPLI):
+        sys.exit(f"--appli : {APPLI} n'a pas {' ni '.join(outils_absents(APPLI))} ; ses chiffres des scans seraient faux")
+    if VERITE and not (VERITE / 'moteur' / '__init__.py').is_file():
+        sys.exit(f'--verite : pas de moteur dans {VERITE}')
+    if VERITE and OPTS.get('reference'):
+        sys.exit('--verite sert à expliquer un recul, pas à écrire la référence')
     T = RELIRE or Path(OPTS.get('travail') or RACINE / 'livraisons' / 'Q' / datetime.now().strftime('%Y%m%d-%H%M%S'))
     T.mkdir(parents=True, exist_ok=True)
     rev = subprocess.run(['git', 'rev-parse', '--short', 'HEAD'], cwd=RACINE, capture_output=True, text=True).stdout.strip()

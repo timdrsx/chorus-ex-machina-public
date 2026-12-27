@@ -22,6 +22,7 @@ livraisons/T/pages/<jeu>-homr/ ; la vérité est la même.
 Usage : python -X utf8 essais/banc_doute.py prepare [controle] [-j=4] [--homr]
         python -X utf8 essais/banc_doute.py mesure [controle] [--regle] [--sortie=f.json] [--detail]
         python -X utf8 essais/banc_doute.py tout [--sortie=f.json]   (les trois, pour apres_fusion.py)
+        python -X utf8 essais/banc_doute.py notes [controle] [--homr] [--regle]   (la note entourée dans la mesure)
         python -X utf8 essais/banc_doute.py vrais    (parties d'un projet, corrigées à la main)
 """
 import json
@@ -163,9 +164,12 @@ def _seq(notes):
     return sorted(notes, key=lambda n: (n[1], n[2], n[0]))
 
 
-def etiquettes(lu, verite):
+def etiquettes(lu, verite, detail=None):
     """{(portée lue, rang de mesure): nombre de notes fausses (en trop, de travers, ou manquantes)} pour chaque mesure
-    de chaque portée lue de la page (0 = juste). lu = doute.lit(...) de la partition retenue."""
+    de chaque portée lue de la page (0 = juste). lu = doute.lit(...) de la partition retenue. detail (liste) reçoit chaque
+    faute : (sorte, portée lue, mesure, place, hauteur), sorte = trop, duree, place (seulement décalée) ou manque."""
+    fin = detail is not None  # la note exacte compte : notes répétées départagées par leur place
+    detail = [] if detail is None else detail
     lues = []
     for k, p in enumerate(lu['portees']):
         ns = [(n['pitch'], mi, n['t'], n['dur']) for mi, m in enumerate(p['mesures']) for n in m['notes']
@@ -192,6 +196,7 @@ def etiquettes(lu, verite):
         if x and j not in vers:  # portée lue qui ne ressemble à aucune portée de la vérité : tout est en trop
             for n in x:
                 faux[(j, n[1])] += 1
+                detail.append(('trop', j, n[1], n[2], n[0]))
     for k, v in vraies:
         js = [j for j in vers if vers[j] == k]
         if not js:
@@ -204,7 +209,9 @@ def etiquettes(lu, verite):
             for mi in {n[1] for n in v}:
                 iv = [i for i, n in enumerate(v) if n[1] == mi]
                 ix = [i for i, n in enumerate(x) if n[1] == mi]
-                for i, j in zip(iv, arbitre.aligne([v[i][0] for i in iv], [x[i][0] for i in ix])):
+                lien = doute.aligne_places([(v[i][0], v[i][2]) for i in iv], [(x[i][0], x[i][2]) for i in ix]) if fin \
+                    else arbitre.aligne([v[i][0] for i in iv], [x[i][0] for i in ix])
+                for i, j in zip(iv, lien):
                     a[i] = ix[j] if j is not None else None
         else:
             a = arbitre.aligne([n[0] for n in v], [n[0] for n in x])
@@ -216,14 +223,17 @@ def etiquettes(lu, verite):
             if a[i] is None:
                 q = next((q for q in places[i::-1] + places[i:] if q is not None), (js[0], n[1]))
                 faux[(q[0], n[1]) if meme_grille else q] += 1
+                detail.append(('manque', q[0], n[1] if meme_grille else q[1], n[2], n[0]))
                 continue
             y = x[a[i]]
             utilisees.add(a[i])
             if y[3] != n[3] or (meme_grille and (y[1] != n[1] or y[2] != n[2])):
                 faux[(y[4], y[1])] += 1
+                detail.append(('duree' if y[3] != n[3] else 'place', y[4], y[1], y[2], y[0]))
         for i, y in enumerate(x):
             if i not in utilisees:
                 faux[(y[4], y[1])] += 1
+                detail.append(('trop', y[4], y[1], y[2], y[0]))
     return faux
 
 
@@ -242,6 +252,76 @@ def une_page(d):
                      for f in c['fins'].values())
         out.append((u['portee'], u['mesure'], faux.get((u['portee'], u['mesure']), 0), u['signaux'], ancien))
     return str(d), verite['f'], out
+
+
+# --- la note douteuse dans la mesure ------------------------------------------------------------------------------
+
+def une_page_notes(d):
+    """[(mesure fausse, [(signaux, note fausse)])] de chaque mesure de portée montrée par l'appli dans une page."""
+    verite = json.loads((d / 'verite.json').read_text(encoding='utf-8'))
+    E = doute.Contexte.depuis_omr(d / 'omr')
+    lu = doute.lit(E.racine)
+    fautes = {}
+    detail = []
+    faux = etiquettes(lu, verite, detail)
+    for x in detail:
+        fautes.setdefault((x[1], x[2]), []).append(x)
+    montrees = {(u['portee'], u['mesure']) for u in doute.signaux(lu, E)
+                if doute.indice(u['signaux'], doute.poids_de(E)) >= doute.seuil_de(E)}
+    out = []
+    for cle, couples in doute.signaux_notes(lu, E, montrees).items():
+        els = [n for n, _ in couples]
+        fs = fautes.get(cle, [])
+        # une note seulement décalée est la suite d'une autre faute : elle ne compte que s'il n'y en a pas d'autre
+        fs = [f for f in fs if f[0] != 'place'] or fs
+        ids = set()
+        for sorte, _, _, t, h in fs:
+            if sorte == 'manque':
+                ids.add(doute.couvre(els, t))
+            else:
+                ids.update(i for i, n in enumerate(els) if n['pitch'] == h and n['t'] == t)
+        out.append((bool(faux.get(cle)), [(n, s, i in ids) for i, (n, s) in enumerate(couples)]))
+    return out
+
+
+def notes(jeu, opts):
+    """Dans les mesures montrées et vraiment fausses : l'appli entoure-t-elle une note fausse ? Comparé à la première note
+    de la mesure (l'ancien anneau rouge). --regle : poids réappris (réglage seulement)."""
+    with ProcessPoolExecutor(int(opts.get('j', 4))) as ex:
+        mes = [m for l in ex.map(une_page_notes, pages(jeu)) for m in l]
+    homr = jeu.endswith('-homr')
+    poids = doute.POIDS_NOTES_HOMR if homr else doute.POIDS_NOTES
+    if opts.get('regle'):
+        if not jeu.startswith('reglage'):
+            sys.exit('On ne règle que sur le réglage.')
+        poids = regle([(0, 0, x, s) for f, m in mes if f for _, s, x in m], doute.SIGNAUX_NOTES)
+        print('POIDS_NOTES =', json.dumps(poids, ensure_ascii=False))
+    fausses = [m for f, m in mes if f and any(x for _, _, x in m)]
+    # « localisées » : au plus la moitié des notes de la mesure sont fausses, les seules où le choix de la note compte
+    r = {'jeu': jeu, 'montrees': len(mes), 'toutes': _bilan_notes(fausses, poids),
+         'localisees': _bilan_notes([m for m in fausses if 2 * sum(x for _, _, x in m) <= len(m)], poids)}
+    for nom in ('toutes', 'localisees'):
+        x = r[nom]
+        print(f"{jeu}, mesures fausses {nom} : {x['mesures']} sur {len(mes)} montrées ; une note fausse entourée dans "
+              f"{x['touche']:.1%} (première note de la mesure : {x['premiere']:.1%}) ; {x['par_mesure']:.2f} notes "
+              f"entourées par mesure, {x['precision']:.1%} fausses (au hasard {x['hasard']:.1%})")
+    return r
+
+
+def _bilan_notes(fausses, poids):
+    touche = premiere = entourees = bonnes = hasard = 0
+    for m in fausses:
+        vrai = {id(n) for n, _, x in m if x}
+        ch = doute.choisit_notes([(n, s) for n, s, _ in m], poids)
+        touche += any(id(n) in vrai for n in ch)
+        entourees += len(ch)
+        bonnes += sum(id(n) in vrai for n in ch)
+        un = next((n for n, _, _ in m if n['pitch'] is not None), m[0][0])
+        premiere += id(un) in vrai
+        hasard += len(vrai) / len(m)
+    n = max(1, len(fausses))
+    return {'mesures': len(fausses), 'touche': touche / n, 'premiere': premiere / n, 'hasard': hasard / n,
+            'precision': bonnes / max(1, entourees), 'par_mesure': entourees / n}
 
 
 def pages(jeu):
@@ -337,10 +417,10 @@ def rappel_a_effort(lignes, score, parts=(0.1, 0.2, 0.3, 0.5)):
     return out
 
 
-def regle(lignes):
+def regle(lignes, noms=None):
     """Régression logistique (numpy, L2) des signaux sur « mesure fausse » ; renvoie les poids."""
     import numpy as np
-    noms = list(doute.POIDS['signaux'])
+    noms = list(noms or doute.POIDS['signaux'])
     X = np.array([[x[3].get(k, 0.0) for k in noms] for x in lignes], float)
     y = np.array([1.0 if x[2] else 0.0 for x in lignes])
     w, b = np.zeros(len(noms)), 0.0
@@ -417,6 +497,8 @@ if __name__ == '__main__':
     jeu = 'controle' if 'controle' in args else 'reglage'
     if args and args[0] == 'prepare':
         prepare(jeu, int(opts.get('j', 4)), bool(opts.get('homr')))
+    elif args and args[0] == 'notes':
+        notes(f'{jeu}-homr' if opts.get('homr') else jeu, opts)
     elif args and args[0] == 'tout':
         # banc d'après fusion (apres_fusion.py) : réglage, contrôle et vrais scans, cache préparé s'il manque (~1 min 30)
         r = {}

@@ -30,7 +30,8 @@ from pathlib import Path
 ICI = Path(__file__).resolve().parent
 sys.path.insert(0, str(ICI.parent / 'appli'))
 sys.path.insert(0, str(ICI))
-from moteur import arbitre, lecture, ocr_paroles, paroles_scan, place_paroles, rattache_paroles, texte_connu, vectoriel  # noqa: E402
+from moteur import arbitre, lecture, ocr_paroles, paroles_scan, place_paroles, rattache_paroles, texte_connu  # noqa: E402
+import verite_pdf  # noqa: E402
 
 LIGNES = None  # diagnostic : lignes de la vérité mal lues (manque, notes lues, vrai, lu)
 EXEMPLES = None  # diagnostic : liste où noter les erreurs de traits d'union (essais/diag_traits.py)
@@ -247,14 +248,15 @@ def _syls(n):
 
 def effectives(notes):
     """Syllabes de chaque note, à défaut celles d'une autre note de la portée au même instant (comme lignes.py :
-    une voix sans paroles prend celles écrites sous la portée au même instant)."""
+    une voix sans paroles prend celles écrites sous la portée au même instant). Une note « propres » a déjà les siennes
+    (voix_paroles.py) : sans syllabe, c'est un mélisme, elle n'emprunte rien à l'autre voix."""
     propres = [_syls(n) for n in notes]
     instant = {}
     for n, s in zip(notes, propres):
         d = instant.setdefault(F(n['t']), {})
         for k, t in s.items():
             d.setdefault(k, t)
-    return [s or dict(instant[F(n['t'])]) for n, s in zip(notes, propres)]
+    return [s if s or n.get('propres') else dict(instant[F(n['t'])]) for n, s in zip(notes, propres)]
 
 
 def associe(ref_modele, mesures, lu_modele):
@@ -539,7 +541,7 @@ def mesure_chant(r, lecteurs=('audiveris', 'homr'), variantes=(), jeu='reglage')
         except Exception as e:  # noqa: BLE001
             print(f"page sautée : {Path(r['f']).stem} p{p['page']} : {type(e).__name__}: {e}", file=sys.stderr)
             continue
-        ref = ref or vectoriel.lire_modele(r['f'])
+        ref = ref or verite_pdf.lire(r['f'])
         mesures = set(p['mesures'])
         m = retenu(lus, xml_audiveris=xa if variantes else None) if lus else None
         # une page qu'un lecteur n'a pas lue : toutes ses syllabes manquent

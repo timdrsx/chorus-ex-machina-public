@@ -123,7 +123,7 @@ if (fs.existsSync(path.join(DIR_MODELES, 'ppocr.json'))) {
 
 // ---- coquille ----
 const WEB = path.join(SITE, 'web');
-for (const f of ['site.mjs', 'site.css', 'entree-prototype.mjs', 'entree-web.js', 'icone-192.png', 'icone-512.png', 'icone-masquable-512.png']) {
+for (const f of ['site.mjs', 'site.css', 'entree-prototype.mjs', 'entree-web.js', 'neuve.js', 'icone-192.png', 'icone-512.png', 'icone-masquable-512.png']) {
   ajoute(coquille, '/site/' + f, path.join(WEB, f));
 }
 ajoute(coquille, `/site/textes/${LANGUE}.json`, path.join(SITE, 'textes', `${LANGUE}.json`));
@@ -166,6 +166,10 @@ for (const [nom, url] of [['accueil', '/'], ['credits', '/credits/'], ['licence'
                           ['mentions-legales', '/mentions-legales/'], ['vie-privee', '/vie-privee/']]) {
   ajoute(coquille, url, page(nom, url));
 }
+// passage vers une page neuve avant le chant, sur iPhone (neuve.js)
+ajoute(coquille, '/neuve/', Buffer.from(`<!doctype html><html lang="${LANGUE}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
+  + `<meta name="robots" content="noindex"><title>Chorus ex machina</title><link rel="stylesheet" href="/appli/web/style.css"></head>`
+  + `<body><p style="text-align:center;margin-top:40vh">Préparation du chant…</p><script src="/site/neuve.js"></script></body></html>`));
 const page404 = page('404', '/404');  // servi par Pages pour toute adresse inconnue (hors coquille)
 
 // ---- l'appli (/chanter/) ----
@@ -356,6 +360,10 @@ ecrit('/_headers', Buffer.from(`# En-têtes de Cloudflare Pages (assemblés par 
   X-Content-Type-Options: nosniff
   Referrer-Policy: no-referrer
   Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()
+
+# sans COOP : le navigateur change de processus (site/web/neuve.js)
+/neuve/*
+  ! Cross-Origin-Opener-Policy
 
 /sw.js
   Cache-Control: no-cache

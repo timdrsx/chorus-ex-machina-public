@@ -25,7 +25,8 @@ sys.path.insert(0, str(ICI))
 import banc_scans as B  # noqa: E402
 import debordements as D  # noqa: E402
 import eval_paroles as EP  # noqa: E402
-from moteur import lecture, vectoriel  # noqa: E402
+import verite_pdf  # noqa: E402
+from moteur import lecture  # noqa: E402
 
 
 def utile(portees):
@@ -42,7 +43,7 @@ def un_chant(r):
         xh = B.xml_homr(lec)  # lecture du homr de l'appli (0.7.0 ou 617)
         if 'xml' not in lec.get('audiveris', {}) or not xh:
             continue
-        ref = ref or vectoriel.lire_modele(r['f'])
+        ref = ref or verite_pdf.lire(r['f'])
         mesures = set(p['mesures'])
         with tempfile.TemporaryDirectory() as t:
             out = Path(t) / 'omr'

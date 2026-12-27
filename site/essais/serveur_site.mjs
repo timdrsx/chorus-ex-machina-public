@@ -29,11 +29,13 @@ function lisEntetes(texte) {
       const motif = new RegExp('^' + ligne.trim().replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*') + '$');
       regles.push({ motif, entetes: [] });
     } else {
+      if (ligne.trim().startsWith('! ')) { regles.at(-1).entetes.push([ligne.trim().slice(2), null]); continue; }  // en-tête retiré
       const i = ligne.indexOf(':');
       regles.at(-1).entetes.push([ligne.slice(0, i).trim(), ligne.slice(i + 1).trim()]);
     }
   }
-  return (chemin) => Object.fromEntries(regles.filter((r) => r.motif.test(chemin)).flatMap((r) => r.entetes));
+  return (chemin) => Object.fromEntries(Object.entries(Object.fromEntries(regles.filter((r) => r.motif.test(chemin)).flatMap((r) => r.entetes)))
+    .filter(([, v]) => v !== null));
 }
 
 // Fausse base D1 : prepare(sql).bind(...).run() / .all(), batch([...]) dans une transaction.

@@ -69,8 +69,12 @@
   // chutes de la page pendant le chant de ce projet, gardées jusqu'à la génération suivante
   window.CHORUS_SITE.trace = (projet) => (memo(CHUTES) ?? []).filter((t) => t.projet === projet)
     .map((t) => `La page est tombée : ${JSON.stringify(t)}`).join('\n') || null;
+  // durée annoncée au départ : gardée pour la page rouverte pendant le chant (moteur neuf de l'iPhone, page tombée)
+  const ESTIMATION = 'chorus-estimation';
+  window.CHORUS_SITE.estimation = (projet) => { const e = memo(ESTIMATION); return e?.id === projet ? e : null; };
   window.CHORUS_SITE.nouveauChant = (estimation) => {
     memo(CHUTES, null);
+    memo(ESTIMATION, estimation);
     chrono = estimation ? { ...estimation, debut: Date.now() } : null;
   };
 
@@ -82,6 +86,10 @@
       try { await window.CHORUS_AVANT_MOTEUR(); } catch (e) { rejettePret(e); return undefined; }
     }
     if (!navigator.locks) return lanceWorker();
+    // page neuve du chant : l'ancienne peut tenir le verrou un instant de plus
+    for (let i = 0; suiteDuChant && i < 20 && (await navigator.locks.query()).held.some((v) => v.name === 'chorus-moteur'); i++) {
+      await new Promise((ok) => setTimeout(ok, 500));
+    }
     await new Promise((ok) => {
       navigator.locks.request('chorus-moteur', { ifAvailable: true }, (verrou) => {
         if (!verrou) {
@@ -97,9 +105,27 @@
     });
   }
 
-  // iPhone : le chant et le mixage se font chacun dans un Worker neuf (site_web._moteur_neuf), l'ancien rend sa mémoire.
+  // iPhone : le chant part d'une page neuve (rapport 29). Remplacer seulement le Worker faisait tomber la page 6 à 8 s plus tard :
+  // la mémoire de la lecture n'était pas encore rendue. /neuve/ fait changer de processus, puis cette page se rouvre et lance
+  // directement le moteur du chant, sans celui de la lecture. Le reste passe par l'OPFS (suite.txt, site_web._moteur_neuf).
+  const CHANT = 'chorus-chant';
+  const enChant = memo(CHANT);
+  const suiteDuChant = !!enChant && Date.now() - enChant.quand < 600_000;
+  function pageNeuve() {
+    w.terminate();
+    w = null;
+    attendMoteur();
+    moteurPret.catch(() => {});
+    dit('Préparation du chant…');
+    const hash = location.hash.replace(/\/3$/, '/4');  // la page des pistes, si l'appli n'y était pas encore passée
+    memo(CHANT, { quand: Date.now(), url: location.pathname + location.search + hash, chrono });
+    location.replace('/neuve/');
+  }
+
+  // iPhone : le chant et le mixage se font dans un moteur neuf (site_web._moteur_neuf), puis un moteur ordinaire reprend.
   // Les lectures (GET) restées sans réponse sont redemandées au nouveau ; un envoi ne l'est pas, il a pu être fait.
   async function renouvelle(chant) {
+    if (chant && new URL(ICI).pathname.startsWith('/chanter/')) return pageNeuve();  // pas sur le serveur de développement
     w.terminate();
     w = null;
     attendMoteur();
@@ -112,9 +138,11 @@
     }
     await new Promise((ok) => setTimeout(ok, 3000));  // Safari rend la mémoire de l'ancien avec retard
     lanceWorker(chant);
+    return undefined;
   }
 
-  function lanceWorker(chant = false) {
+  function lanceWorker(chant = suiteDuChant && !!memo(CHANT)) {
+    memo(CHANT, null);  // page tombée ensuite : la suivante s'ouvre comme d'habitude
     const requete = new URLSearchParams(location.search);
     // iPad qui se présente comme un Mac : un Worker ne voit pas l'écran tactile (memoire_wasm.mjs)
     if (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) requete.set('ios', 1);
@@ -196,7 +224,7 @@
   })().catch((e) => console.warn('essai de vitesse', e)));
 
   // durée réelle d'un chant contre la durée annoncée : la suivante en tient compte (chaleur, longueur des phrases…)
-  let chrono = null;
+  let chrono = suiteDuChant ? enChant.chrono ?? null : null;
   document.addEventListener('visibilitychange', () => { if (document.hidden) chrono = null; });  // écran éteint : temps faussé
   function apprend() {
     const c = chrono;

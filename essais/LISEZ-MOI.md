@@ -29,6 +29,11 @@ retour 1 s'il y a un recul, 2 si un banc a planté.
 - `--appli=<dossier>/appli` mesure une autre révision du moteur avec les bancs d'ici :
   `git archive <rév> appli | tar -x -C <dossier>`. Le paquet `moteur` est alors pris dans ce dossier par
   `essais/autre_appli/sitecustomize.py` (variable `CHORUS_APPLI`), dans tous les processus des bancs.
+  L'extraire dans `livraisons/fige/<rév>` et y relier `appli/outils` (jonction, à retirer seule ensuite) : ailleurs, le
+  moteur ne trouve ni homr 617 ni PP-OCR ; la commande le refuse au lieu de donner de faux chiffres.
+- `--verite=<dossier>/appli` : **la lecture recule-t-elle, ou la vérité a-t-elle changé ?** La vérité des paroles des faux
+  scans, de la greffe et des notes répétées est lue par notre moteur ; la faire lire par une révision d'avant. Un recul qui
+  disparaît vient de la vérité (rapport `34-reculs-verite-des-bancs.md`).
 - `--seul=pdf,parties` : quelques bancs seulement ; `--travail=<dossier>` : où vont les journaux (défaut
   `livraisons/Q/<date-heure>`, hors git) ; `-j=N` : cœurs occupés.
 - **Navigateur** (passe complète seulement, chantier 04b) : `navigateur/essais/banc_navigateur.py` lit et chante un
@@ -64,6 +69,7 @@ worktree : `CHORUS_DONNEES` = racine du dépôt principal. Rapport : rapport int
 ```
 python -X utf8 essais/banc_doute.py prepare [controle]   # une fois : greffe refaite par page de faux scan (~1 min 30 en tout)
 python -X utf8 essais/banc_doute.py mesure [controle] [--regle]   # ~5 s : rappel / précision selon le seuil
+python -X utf8 essais/banc_doute.py notes [controle] [--homr] [--regle]   # la note entourée est-elle la fausse ? (~1 min)
 python -X utf8 essais/banc_doute.py vrais                 # parties d'un projet, corrigées à la main
 python -X utf8 essais/banc_doute.py tout --sortie=f.json  # les trois (apres_fusion.py), cache préparé s'il manque
 ```

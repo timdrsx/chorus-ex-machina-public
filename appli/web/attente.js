@@ -52,7 +52,7 @@ class EcranAllume {
   constructor(nav = navigator, doc = document) {
     this.nav = nav; this.doc = doc; this.raisons = new Set(); this.verrou = null; this.attente = null;
     doc.addEventListener('visibilitychange', () => this.accorde());
-    doc.addEventListener('click', () => this.accorde());
+    for (const e of ['click', 'touchend']) doc.addEventListener(e, () => this.accorde());  // iPhone : pas de « click » hors d'un bouton
   }
   get voulu() { return this.raisons.size > 0; }
   get allume() { return !!this.verrou && !this.verrou.released; }

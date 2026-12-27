@@ -84,24 +84,35 @@ try {
   await page.evaluate((i) => { location.hash = `#/p/${i}/3`; }, id);
   await page.waitForSelector('#lancer', { timeout: 120_000 });
   // trace du moteur (api.js) : ce que Safari compte à la page, Python + onnxruntime + tampons de la carte graphique
-  await page.evaluate(() => { const vrai = Storage.prototype.setItem; window.compte = { total_mo: 0 };
+  const neuves = [];  // le chant doit partir d'une page neuve (/neuve/), hors de l'isolement de l'appli
+  page.on('framenavigated', (f) => { const p = new URL(f.url()).pathname; if (f === page.mainFrame() && (neuves.at(-1) ?? '/chanter/') !== p) neuves.push(p); });
+  const compteur = () => { const vrai = Storage.prototype.setItem; window.compte = { total_mo: 0 };
     Storage.prototype.setItem = function (k, v) { if (k === 'chorus-trace') { const x = JSON.parse(v), s = x.python_mo + (x.onnx_mo ?? 0) + (x.gpu_mo ?? 0);
-      if (s > window.compte.total_mo) window.compte = { total_mo: s, ...x }; } return vrai.call(this, k, v); }; });
+      if (s > window.compte.total_mo) window.compte = { total_mo: s, ...x }; } return vrai.call(this, k, v); }; };
+  await page.evaluateOnNewDocument(compteur);
+  await page.evaluate(compteur);
+  await page.waitForFunction(() => document.querySelector('#estimation')?.textContent, { timeout: 60_000 });  // durée annoncée, gardée d'une page à l'autre
+  dit(await page.evaluate(() => document.querySelector('#estimation').textContent));
   const t = Date.now();
   await page.click('#lancer');
   let tr;
   do {
     await new Promise((ok) => setTimeout(ok, 5000));
-    tr = await page.evaluate(async (i) => (await fetch(`/api/projets/${i}/travail`)).json(), id);
+    try {  // la page change au départ du chant
+      tr = await page.evaluate(async (i) => { await window.CHORUS_SITE.pret; return (await fetch(`/api/projets/${i}/travail`)).json(); }, id);
+    } catch (e) { dit('page en cours de changement : ' + e.message.slice(0, 80)); tr = {}; continue; }
+    const annonce = await page.evaluate(() => document.querySelector('#gen-suivi .doux')?.textContent.trim().split('\n')[0] ?? '').catch(() => '');
+    if (annonce) dit(annonce);
     const n = Object.values(tr.lignes ?? {});
     if (n.length) dit(`${tr.message} ${n.map((x) => Math.round(x * 100)).join(' ')} — au plus haut ${JSON.stringify(await page.evaluate(() => window.compte))}`);
     if (tr.message) phase = tr.etat === 'en cours' ? tr.message : phase;
   } while (!['fini', 'erreur', 'annule'].includes(tr.etat) && Date.now() - t < Number(arg('--arret-s', 1800)) * 1000);
   const { stats, python_mo } = await page.evaluate(async () => { await window.CHORUS_SITE.pret; return Promise.race([window.CHORUS_SITE.diag(), new Promise((ok) => setTimeout(() => ok({}), 5000))]); });
   const qualite = await page.evaluate(async (i) => (await (await fetch(`/api/projets/${i}`)).json()).reglages?.qualite, id);
-  const res = { compte: await page.evaluate(() => window.compte), limite_mo: LIMITE, etat: tr.etat, message: tr.message, detail: tr.detail, mp3: tr.fichiers?.length ?? 0,
+  const isolee = await page.evaluate(() => crossOriginIsolated);
+  const res = { neuves, isolee, compte: await page.evaluate(() => window.compte), limite_mo: LIMITE, etat: tr.etat, message: tr.message, detail: tr.detail, mp3: tr.fichiers?.length ?? 0,
     generation_s: Math.round((Date.now() - t) / 1000), qualite, rapide, calcul_s: stats?.calcul_s, memoire_wasm: stats?.memoire_wasm, vocodeur_morceaux: stats?.vocodeur_morceaux, python_mo, ...pics, phases: parPhase };
-  code = tr.etat === 'fini' && res.mp3 > 0 && qualite === 8 && rapide ? 0 : 1;
+  code = tr.etat === 'fini' && res.mp3 > 0 && qualite === 8 && rapide && isolee && neuves.join() === '/neuve/,/chanter/' ? 0 : 1;
   if (GARDE && !code) {
     fs.mkdirSync(GARDE, { recursive: true });
     for (const f of tr.fichiers) {

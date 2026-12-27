@@ -66,22 +66,16 @@ def un(args):
     sys.path.insert(0, appli)
     from moteur import vectoriel  # noqa: E402  (révision mesurée)
     from moteur import lignes as lignes_mes  # noqa: E402
-    import importlib
-    import importlib.util
-    # le paquet moteur de ce dépôt chargé sous un autre nom (lignes.py fait des imports relatifs : « from . import »)
-    if 'moteur_verite' not in sys.modules:
-        pk = importlib.util.spec_from_file_location('moteur_verite', RACINE / 'appli' / 'moteur' / '__init__.py',
-                                                    submodule_search_locations=[str(RACINE / 'appli' / 'moteur')])
-        sys.modules['moteur_verite'] = importlib.util.module_from_spec(pk)
-        pk.loader.exec_module(sys.modules['moteur_verite'])
     try:
         m = vectoriel.lire_modele(str(RACINE / pdf))
     except Exception as ex:  # noqa: BLE001
         return {'pdf': pdf, 'erreur': repr(ex)}
     if m is None:
         return {'pdf': pdf, 'illisible': True}
-    # vérité : lignes.py de ce dépôt, chargé à part (il n'importe rien du moteur)
-    lv = importlib.import_module('moteur_verite.lignes')
+    # vérité : lignes.py de ce dépôt (ou de CHORUS_VERITE), chargé à part de celui qu'on mesure
+    sys.path.insert(1, str(ICI))
+    import verite_pdf
+    lv = verite_pdf.module('lignes', RACINE / 'appli')
     v = _frac(json.loads(Path(vfich).read_text(encoding='utf-8')))
     if len(v['portees']) != len(m['portees']):
         return {'pdf': pdf, 'portees_differentes': True}  # comparaison portée par portée impossible

@@ -108,6 +108,40 @@ def test_desaccord_des_lecteurs_en_tete(tmp_path, verite):
     assert ds[1]['indice'] > seul > SUSPECTES > ds[2]['indice'], ds[:3]
 
 
+def test_la_note_douteuse_est_designee(tmp_path, verite):
+    # la 2e note de l'alto, mesure 3, lue un ton trop haut : c'est elle, et elle seule, que l'éditeur entoure
+    E = _projet(tmp_path, verite, _monte)
+    index = E.index()
+    d = next(d for d in index['doutes'] if (d['part'], d['rang']) == (1, 2))
+    notes = [x['id'] for x in index['portees'][1] if x['mesure'] == 2]
+    assert d['notes'] == [notes[1]]
+    # corrigée, la mesure ne se juge plus sur ce que lit l'autre lecteur
+    E.applique('hauteur', notes[1], pas=-1)
+    assert not [d for d in E.index()['doutes'] if (d['part'], d['rang']) == (1, 2) and d['indice'] >= doute.SEUIL]
+
+
+def test_note_perdue_le_silence_est_designe(tmp_path, verite):
+    # une noire du ténor lue comme un soupir : on entoure le soupir
+    def efface(r):
+        n = _note(r, 2, 1, 2)
+        i = list(n).index(n.find('pitch'))
+        n.remove(n.find('pitch'))
+        n.insert(i, ET.Element('rest'))
+    omr = _omr(tmp_path, verite, efface)
+    ctx = doute.Contexte.depuis_omr(omr)
+    choisies = doute._choisies(doute.lit(ctx.racine), ctx)[(2, 1)]
+    assert [(n['pitch'], n['t']) for n in choisies] == [(None, 2)]
+
+
+def test_voix_au_compte_faux_seule_designee():
+    n = [dict(id=str(i), t=i, dur=1, pitch=60, voix=v) for i, v in enumerate('1122')]
+    s = [{'compte_bon': 1.0, 'seule': 1.0}, {'compte_bon': 1.0}, {'compte': 1.0}, {'compte': 1.0, 'derniere': 1.0}]
+    ids = [x['id'] for x in doute.choisit_notes(list(zip(n, s)), doute.POIDS_NOTES)]
+    assert ids[0] == '3' and set(ids) <= {'2', '3'}
+    s[0]['absente'] = 1.0  # contestée par l'autre lecteur
+    assert '0' in [x['id'] for x in doute.choisit_notes(list(zip(n, s)), doute.POIDS_NOTES)]
+
+
 def test_compte_des_temps_toujours_montre(tmp_path, verite):
     # une noire du ténor, mesure 2, lue blanche : 5 temps au lieu de 4 ; homr a lu la même chose (aucun désaccord)
     def allonge(r):

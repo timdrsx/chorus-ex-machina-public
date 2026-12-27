@@ -44,6 +44,11 @@ try {
   const vue = () => page.evaluate(() => { const r = (s) => document.querySelector(s)?.getBoundingClientRect();
     return { mesure: rangCourant(), titre: document.querySelector('#dp-aller')?.selectedOptions[0].textContent ?? null, rien: document.querySelector('.dp-rien')?.innerText ?? null,
       doutes: mesuresDouteuses().map(([m]) => m), pastille: document.querySelector('#pastille-doutes').innerText, avant: document.querySelector('#dp-avant')?.disabled, apres: document.querySelector('#dp-apres')?.disabled,
+      // notes douteuses de la mesure : désignées par le moteur, et entourées en rouge (anneau centré sur la note)
+      designees: doutesVus().filter(d => d.rang === rangCourant()).flatMap(d => d.notes || []).length,
+      entourees: doutesVus().filter(d => d.rang === rangCourant()).flatMap(d => d.notes || []).filter(id => { const g = document.querySelector(`#dp-lu [data-id="${CSS.escape(id)}"]`), t = g && (g.querySelector(':scope > .notehead') || g); if (!t) return false;
+        const b = t.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
+        return [...document.querySelectorAll('#dp-lu > .anneau.doute')].some(a => { const c = a.getBoundingClientRect(); return Math.abs(c.left + c.width / 2 - x) < 3 && Math.abs(c.top + c.height / 2 - y) < 3; }); }).length,
       ensemble: !r('.dp-vues') || (r('.dp-vues').top >= r('.barre').bottom - 1 && r('.dp-vues').bottom <= r('.actions.suite').top + 1), large: document.documentElement.scrollWidth - innerWidth }; });
   const tape = async (s) => { await page.tap(s); await dort(900); return vue(); };
   let v = await vue();
@@ -66,9 +71,11 @@ try {
     critere('ouvre_sur_la_premiere_douteuse', D.length > 2 && v.mesure === D[0] && v.avant && new RegExp(`1 sur ${D.length}$`).test(v.titre), v.titre);
     const vus = [v.mesure];
     let ensemble = v.ensemble;
-    while (!v.apres && vus.length <= D.length) { v = await tape('#dp-apres'); vus.push(v.mesure); ensemble &&= v.ensemble; }
+    const anneaux = [[v.mesure, v.designees, v.entourees]];
+    while (!v.apres && vus.length <= D.length) { v = await tape('#dp-apres'); vus.push(v.mesure); ensemble &&= v.ensemble; anneaux.push([v.mesure, v.designees, v.entourees]); }
     critere('les_fleches_ne_passent_que_par_elles', JSON.stringify(vus) === JSON.stringify(D), vus);
     critere('original_et_lecture_ensemble', ensemble);
+    critere('notes_douteuses_entourees', anneaux.every(([, d, e]) => d > 0 && e === d), anneaux);
     v = await tape('#dp-avant');
     critere('retour_a_la_precedente', v.mesure === D.at(-2));
     const c = await page.evaluate(() => { const r = document.querySelector('.dp-vues').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });

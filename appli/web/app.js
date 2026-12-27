@@ -1015,7 +1015,8 @@ function alertesVues(vues) {
     if (pi < 0 || justes.has(`${pi}-${mi}`) || deja.has(`${pi}-${mi}`)) continue;
     // une remarque sur le nombre de temps ne tient plus quand toutes les voix tombent juste
     if (/temps|dur[ée]e|mesure/i.test(a.texte || '') && comptes(pi, mi).length && comptes(pi, mi).every(x => !x.ecart)) continue;
-    out.push({ rang: mi, part: pi, staff: 1, indice: 1, raisons: [a.texte], alerte: true });
+    const notes = (ed.index.doutes || []).find(d => d.rang === mi && d.part === pi)?.notes || [];
+    out.push({ rang: mi, part: pi, staff: 1, indice: 1, raisons: [a.texte], alerte: true, notes });
     deja.add(`${pi}-${mi}`);
   }
   return out;
@@ -1093,13 +1094,13 @@ function allerDoute(sens) {
   ouvreMesure(cible[0]);
 }
 
-// choisit une mesure : la première note de sa voix la plus douteuse est sélectionnée (corrections au clavier)
+// choisit une mesure : la note la plus douteuse de sa voix la plus douteuse est sélectionnée (corrections au clavier)
 function ouvreMesure(mi, defile = true) {
   if (ed.passage && !ed.passage.modifie) { ed.passage = null; marqueApercu([]); }
   const us = doutesVus().filter(d => d.rang === mi).sort((a, b) => b.indice - a.indice);
   const pi = us.length ? us[0].part : partiesVues().indexOf(true);
   const notes = (ed.index.portees[pi] || []).filter(x => x.mesure === mi);
-  const n = notes.find(x => !x.silence) || notes[0];
+  const n = notes.find(x => x.id === us[0]?.notes?.[0]) || notes.find(x => !x.silence) || notes[0];
   // mesure par mesure (téléphone) : aucune note choisie d'office, les outils cacheraient la moitié de l'écran
   ed.sel = n && !mesureParMesure() ? n.id : null;
   ed.mesure = `m${pi}-${mi}`;
@@ -1214,7 +1215,7 @@ function panneauDoute() {
     </div>
     ${detail ? `<div class="dp-vues">
       ${$('#v-orig') ? `<div class="dp-extrait dp-ex-scan"><span class="dp-legende">${pl?.ligne ? 'Original : place exacte inconnue, voici la ligne' : 'Original'}</span><div class="dp-place">${pl ? '' : '<p class="doux petit">Extrait de l\'original en préparation…</p>'}</div></div>` : ''}
-      <div class="dp-extrait"><span class="dp-legende">Lu par l'appli : clique une note pour la corriger</span><div id="dp-lu" class="dp-lu"></div></div>
+      <div class="dp-extrait"><span class="dp-legende">Lu par l'appli${us.some(d => d.notes?.length) ? ' (en rouge : à vérifier)' : ''} : clique une note pour la corriger</span><div id="dp-lu" class="dp-lu"></div></div>
     </div>` : ''}`;
   $('#dp-prec').onclick = () => va(-1);
   $('#dp-suiv').onclick = () => va(1);
@@ -1272,7 +1273,7 @@ function panneauMesure(el, { mi, us, pl, parts, justes }) {
     <div class="dp-info">
       ${us.length ? `<ul class="dp-raisons">${us.map(d => `<li><b>${esc(nomPartie(d.part))}</b> : ${d.raisons.length ? d.raisons.map(r => esc(r.replace(/\bvoix (\d+)\b/g, (_, v) => nomVoix(d.part, v)))).join(' ; ') : 'plusieurs petits signes'}</li>`).join('')}</ul>` : ''}
       ${faux ? `<div class="dp-comptes">${parts.map(pi => `<div><b>${esc(nomPartie(pi))}</b> ${compteHtml(pi, mi)}</div>`).join('')}</div>` : ''}
-      <p class="doux petit">${parts.length && parts.every(pi => justes.has(`${pi}-${mi}`)) ? '✓ Marquée juste. ' : ''}Touche une note pour la corriger.</p>
+      <p class="doux petit">${parts.length && parts.every(pi => justes.has(`${pi}-${mi}`)) ? '✓ Marquée juste. ' : ''}${us.some(d => d.notes?.length) ? 'En rouge : les notes à vérifier. ' : ''}Touche une note pour la corriger.</p>
     </div>`;
   brancheChoix();
   $('#dp-avant').onclick = () => va(-1);
@@ -1437,7 +1438,10 @@ function marque() { marqueDans('#v-lu'); marqueDans('#dp-lu'); cadreOriginal(); 
 // note choisie, portées douteuses et mesure courante surlignées dans une vue de la partition
 function marqueDans(racine) {
   $$(`${racine} .sel, ${racine} .douteuse, ${racine} .doute-fort, ${racine} .courante`).forEach(x => x.classList.remove('sel', 'douteuse', 'doute-fort', 'courante'));
-  for (const d of doutesVus()) {
+  // la mesure en grand entoure les notes douteuses : la portée entière n'y est colorée que si aucune note n'est désignée
+  const vusIci = doutesVus(), designees = new Set(racine === '#dp-lu' ? vusIci.filter(d => d.notes?.length).map(d => d.rang) : []);
+  for (const d of vusIci) {
+    if (designees.has(d.rang)) continue;
     const g = gMesure(d.rang, racine);
     const st = g && staffRendu(g, d.part, d.staff);
     if (st) st.classList.add('douteuse', ...(d.indice >= (ed.index.niveaux?.[0] ?? 0.5) ? ['doute-fort'] : []));
@@ -1447,7 +1451,14 @@ function marqueDans(racine) {
   for (const l of ed.index?.portees || []) for (const x of l) if (x.cache) $(`${racine} [data-id="${CSS.escape(x.id)}"]`)?.classList.add('cache');
   const el = $(racine);
   if (!el) return;
-  el.querySelectorAll(':scope > .anneau.sel').forEach(x => x.remove());
+  el.querySelectorAll(':scope > .anneau.sel, :scope > .anneau.doute').forEach(x => x.remove());
+  // la mesure en grand : les notes douteuses entourées en rouge
+  if (racine === '#dp-lu') {
+    for (const d of vusIci) {
+      if (d.rang !== mi) continue;
+      for (const id of d.notes || []) { const g = $(`${racine} [data-id="${CSS.escape(id)}"]`); if (g) anneau(el, g, 'doute', true); }
+    }
+  }
   if (ed.sel) {
     const g = $(`${racine} [data-id="${CSS.escape(ed.sel)}"]`);
     if (g) { g.classList.add('sel'); anneau(el, g, 'sel'); }
@@ -2098,8 +2109,8 @@ function noteVisee(vue, e) {
 }
 
 // anneau autour d'une note (choisie ou survolée), posé au-dessus de la partition dans le repère de la vue
-function anneau(vue, g, sorte) {
-  vue.querySelectorAll(`:scope > .anneau.${sorte}`).forEach(x => x.remove());
+function anneau(vue, g, sorte, plusieurs = false) {
+  if (!plusieurs) vue.querySelectorAll(`:scope > .anneau.${sorte}`).forEach(x => x.remove());
   if (!g) return;
   const t = $(':scope > .notehead', g) || g;
   const r = t.getBoundingClientRect(), r0 = vue.getBoundingClientRect();
@@ -3004,11 +3015,13 @@ async function vuePistes() {
       const lignes = Object.entries(j.lignes || {});
       const fait = lignes.length ? lignes.reduce((s, [, v]) => s + v, 0) / lignes.length : 0;
       const ecoule = Math.round(Date.now() / 1000 - j.debut);
-      const est = derniereEstimation?.id === P.id ? derniereEstimation : null;
+      const est = derniereEstimation?.id === P.id ? derniereEstimation : window.CHORUS_SITE?.estimation?.(P.id) ?? null;
       // assemblage (mélange des voix et MP3) après le chant : sa durée annoncée s'ajoute à ce que dit l'avancement du chant
       const x = j.assemblage || 0, A = est?.assemblage || 0;
       const chante = Math.max(0, ecoule - A * x);
-      const reste = fait > 0.03 && (fait < 1 || A) ? Math.round(chante * (1 - fait) / fait + A * (1 - x)) : null;
+      const reste = fait > 0.03 && (fait < 1 || A) ? Math.round((est
+        // au début, le temps écoulé est surtout celui du démarrage : la durée annoncée compte d'abord, puis l'avancement réel
+        ? (1 - fait) * ((1 - fait) * Math.max(0, est.secondes - A) + chante) : chante * (1 - fait) / fait) + A * (1 - x)) : null;
       const avance = A && fait > 0.03 ? ecoule / Math.max(1, ecoule + reste) : 0.9 * fait + 0.1 * x;
       const resteEst = reste == null && est ? Math.max(0, est.secondes - ecoule) : null;
       if (!$('#gen-suivi')) {
@@ -3019,9 +3032,9 @@ async function vuePistes() {
       $('#gen-suivi').innerHTML = j.annule ? '<h2>Arrêt en cours…</h2><p class="doux petit">Le calcul s’arrête dans quelques instants.</p>' : j.attente ? `<h2>En attente</h2><p>${esc(j.message.replace(/^En attente : l/, 'L'))}</p>
         <p class="doux petit">Une seule génération à la fois : celle-ci commencera toute seule. Garde cette page ouverte ; tu peux aller voir une autre partition pendant ce temps.</p>` : `<h2>${esc(j.message)}</h2>
         <div class="barre-prog" style="margin:.5rem 0 1rem"><div style="width:${(avance * 100).toFixed(1)}%"></div></div>
-        <p class="doux petit">${Math.floor(ecoule / 60)} min ${ecoule % 60} s écoulées${reste != null ? ` · environ ${Math.ceil(reste / 60)} min restantes` : resteEst != null ? ` · environ ${Math.ceil(resteEst / 60)} min restantes (estimation)` : ''}.
+        <p class="doux petit">${Math.floor(ecoule / 60)} min ${ecoule % 60} s écoulées${reste != null ? ` · environ ${Math.max(1, Math.ceil(reste / 60))} min restantes` : resteEst != null ? ` · environ ${Math.max(1, Math.ceil(resteEst / 60))} min restantes (estimation)` : ''}.
         Le calcul se fait sur ton appareil ; les lignes déjà chantées avec les mêmes réglages sont reprises telles quelles.</p>
-        ${ecran ? `<p class="petit" id="gen-ecran">${ecran.allume ? 'L’écran reste allumé pendant le calcul.' : 'Ne laisse pas l’écran s’éteindre : le calcul se mettrait en pause.'} Garde cette page ouverte : si tu quittes le navigateur, le calcul peut s’arrêter.</p>` : ''}
+        ${ecran ? `<p class="petit" id="gen-ecran">${ecran.allume ? 'L’écran reste allumé pendant le calcul.' : 'Touche l’écran une fois pour qu’il reste allumé : s’il s’éteint, le calcul se met en pause.'} Garde cette page ouverte : si tu quittes le navigateur, le calcul peut s’arrêter.</p>` : ''}
         ${window.CHORUS_SITE?.trace?.(P.id) ? '<p class="petit">La page s’est fermée pendant le chant : il a repris où il en était.</p>' : ''}
         ${(lignes.length ? [...lignes, ['Assemblage des pistes', x]] : []).map(([n, v]) => `<div class="prog-ligne"><span>${esc(n)}</span><div class="barre-prog"><div style="width:${v * 100}%"></div></div><span class="petit doux">${Math.round(v * 100)} %</span></div>`).join('')}`;
       sondage = setTimeout(suivre, 1000);

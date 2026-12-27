@@ -196,7 +196,7 @@ details summary { cursor: pointer; }
 #v-lu g.staff.doute-fort path, #v-lu g.staff.doute-fort use, #v-lu g.staff.doute-fort text,
 .dp-lu g.staff.doute-fort path, .dp-lu g.staff.doute-fort use, .dp-lu g.staff.doute-fort text { fill: #c2410c; stroke: #c2410c; }
 #v-lu g.measure.courante > g.staff > path, .dp-lu g.measure.courante > g.staff > path { stroke: #1a6ed8; stroke-width: 22px; }
-.dp-lu g.sel, .dp-lu g.sel * { fill: #d11 !important; stroke: #d11; }
+.dp-lu g.sel, .dp-lu g.sel * { fill: #1a6ed8 !important; stroke: #1a6ed8; }  /* le rouge y est gardé pour les notes douteuses */
 .dp-lu g.joue, .dp-lu g.joue * { fill: #1a6ed8 !important; }
 .dp-lu g.note, .dp-lu g.rest, .dp-lu g.mRest, .dp-lu g.chord { cursor: pointer; }
 .barre-doutes { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; background: var(--alerte-fond); color: var(--alerte);
@@ -262,12 +262,14 @@ body.atelier-ouvert { overflow: hidden; }
 .palette .groupe button kbd { margin-left: .15rem; }
 .pal-ajout button.pal-cle { border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .pal-ajout button.pal-retire:hover { border-color: var(--erreur); color: var(--erreur); }
-/* cible agrandie : la note la plus proche du pointeur est entourée ; la note choisie a un anneau rouge net */
+/* cible agrandie : la note la plus proche du pointeur est entourée ; la note choisie a un anneau net */
 #v-lu.vise, .dp-lu.vise { cursor: pointer; }
 #v-lu.glisse, .dp-lu.glisse { cursor: ns-resize; user-select: none; }
 .anneau { position: absolute; pointer-events: none; border-radius: 50%; z-index: 2; }
 .anneau.survol { border: 2px dashed #1a6ed8; background: rgba(26,110,216,.10); }
 .anneau.sel { border: 3px solid #d11; background: rgba(221,17,17,.10); box-shadow: 0 0 0 3px rgba(221,17,17,.25); animation: anneau-pulse .5s ease-out 1; }
+.dp-lu > .anneau.sel { border-color: #1a6ed8; background: rgba(26,110,216,.10); box-shadow: 0 0 0 3px rgba(26,110,216,.25); }
+.anneau.doute { border: 2px solid #d11; box-shadow: 0 0 0 1px rgba(221,17,17,.25); }  /* note douteuse (doute.py, « notes ») */
 @keyframes anneau-pulse { from { transform: scale(1.6); opacity: .3; } to { transform: scale(1); opacity: 1; } }
 #v-lu g.bouge, #v-lu g.bouge *, .dp-lu g.bouge, .dp-lu g.bouge * { fill: #1a6ed8 !important; }
 .bulle-hauteur { position: fixed; z-index: 60; transform: translateX(-50%); background: var(--texte); color: var(--fond); font-weight: 600;

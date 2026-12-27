@@ -746,6 +746,156 @@ def signaux(lu, ctx):
     return sorties
 
 
+# --- la note douteuse dans la mesure ---------------------------------------------------------------------------------
+
+# « cette note (ou ce silence) est fausse », dans une mesure montrée ; appris sur le réglage (essais/banc_doute.py notes
+# --regle), scan lu par les deux lecteurs puis par homr seul ; recopiés ici à la main
+POIDS_NOTES = {'biais': -0.562, 'signaux': {
+    'absente': 0.888, 'duree_autre': 0.836, 'decalee': 0.551, 'manque': 1.55, 'compte': -0.801, 'rupture': -0.376,
+    'derniere': 0.856, 'tessiture': 0.069, 'saut': 0.467, 'alteration': -0.255, 'nolet': 1.267, 'rare': 0.071,
+    'mot_coupe': 0.001, 'seule': 0.62, 'silence': 0.801, 'est_silence': -1.19, 'vide': 2.422}}
+POIDS_NOTES_HOMR = {'biais': 0.085, 'signaux': {
+    'absente': 1.284, 'duree_autre': 2.048, 'decalee': 0.276, 'manque': 2.093, 'compte': -0.663, 'rupture':
+    -0.242, 'derniere': 0.752, 'tessiture': 2.591, 'saut': 0.661, 'alteration': 0.435, 'nolet': 1.264, 'rare':
+    0.576, 'mot_coupe': 0.0, 'seule': 1.125, 'silence': 0.688, 'est_silence': -1.197, 'vide': 1.268}}
+SIGNAUX_NOTES = ('absente', 'duree_autre', 'decalee', 'manque', 'compte', 'rupture', 'derniere', 'tessiture', 'saut',
+                 'alteration', 'nolet', 'rare', 'mot_coupe', 'seule', 'silence', 'est_silence', 'vide')
+NOTES_MAX = 3  # notes entourées au plus dans une mesure d'une portée
+PART_NOTES = 0.75  # une note de plus est entourée si son doute vaut au moins cette part de celui de la première
+
+
+def signaux_notes(lu, ctx, voulues=None):
+    """{(portée, mesure): [(note, signaux)]} : les signaux de chaque note et de chaque silence visible (lit()), pour
+    savoir lequel entourer. voulues : seulement ces (portée, mesure)."""
+    autres = _autres(lu, ctx)
+    portees = lu['portees']
+    nm = len(lu['mesures'])
+    out = {}
+    for k, p in enumerate(portees):
+        toutes = [n for c in p['mesures'] for n in c['notes'] if n['pitch'] is not None]
+        if not toutes:
+            continue
+        hauteurs = sorted(n['pitch'] for n in toutes)
+        med = hauteurs[len(hauteurs) // 2]
+        figures = Counter((n['type'], n['points'], n['nolet']) for n in toutes)
+        gamme = _gamme(p['armure'])
+        avant, syllabe = {}, {}  # voix -> dernière hauteur, dernière syllabe (couplet 1)
+        for mi, c in enumerate(p['mesures']):
+            els = sorted((n for n in c['notes'] if not n['cache']), key=lambda n: (n['t'], n['pitch'] or 0))
+            sigs = [{} for _ in els]
+            ailleurs = {n['t'] for kk, q in enumerate(portees) if kk != k and mi < len(q['mesures'])
+                        for n in _attaques(q['mesures'][mi])}
+            chantes = [(n['t'], n['t'] + n['dur']) for kk, q in enumerate(portees) if kk != k and mi < len(q['mesures'])
+                       for n in q['mesures'][mi]['notes'] if n['pitch'] is not None]
+            for n, s in zip(els, sigs):
+                if n['pitch'] is None:
+                    s['est_silence'] = 1.0
+                    if n['pleine']:
+                        s['vide'] = 1.0
+                    if any(a < n['t'] + n['dur'] and b > n['t'] for a, b in chantes):
+                        s['silence'] = 1.0
+                    continue
+                if abs(n['pitch'] - med) > 12:
+                    s['tessiture'] = 1.0
+                if n['pitch'] % 12 not in gamme:
+                    s['alteration'] = 1.0
+                if n['nolet']:
+                    s['nolet'] = 1.0
+                if figures[(n['type'], n['points'], n['nolet'])] < 0.03 * len(toutes):
+                    s['rare'] = 1.0
+                if n['accord'] or n['lie_stop']:
+                    continue
+                if ailleurs and n['t'] not in ailleurs:
+                    s['seule'] = 1.0
+                q = avant.get(n['voix'])
+                if q is not None and abs(n['pitch'] - q) > 12:
+                    s['saut'] = 1.0
+                avant[n['voix']] = n['pitch']
+                y = n['syl'].get('1')
+                if y is not None:
+                    q = syllabe.get(n['voix'])
+                    ouvert = q in ('begin', 'middle')
+                    if (ouvert and y in ('begin', 'single')) or (not ouvert and q is not None and y in ('middle', 'end')):
+                        s['mot_coupe'] = 1.0
+                    syllabe[n['voix']] = y
+            if not els or voulues is not None and (k, mi) not in voulues:
+                continue
+            # une voix qui ne fait pas le compte : la note d'avant la première attaque que les autres voix n'ont pas
+            for v, fin in c['fins'].items():
+                if fin == c['attendu'] or (mi in (0, nm - 1) and fin < c['attendu']):
+                    continue
+                siens = [i for i, n in enumerate(els) if n['voix'] == v]
+                for i in siens:
+                    sigs[i]['compte'] = 1.0
+                if siens:
+                    sigs[siens[-1]]['derniere'] = 1.0
+                rupture = next((j for j, i in enumerate(siens) if j and ailleurs and els[i]['t'] not in ailleurs), None)
+                if rupture is not None:
+                    sigs[siens[rupture - 1]]['rupture'] = 1.0
+            if any('compte' in s for s in sigs):
+                for s in sigs:
+                    if 'compte' not in s:
+                        s['compte_bon'] = 1.0  # sa voix fait le compte, une autre de la mesure ne le fait pas
+            # ce que lit l'autre lecteur : note absente chez lui, autre durée, autre place ; note qu'il est seul à lire
+            ici = [i for i, n in enumerate(els) if n['pitch'] is not None]
+            for lue in autres.get((k, mi), {}).values():
+                hb = sorted(lue, key=lambda n: (n['t'], n['pitch']))
+                lien = aligne_places([(els[i]['pitch'], els[i]['t']) for i in ici], [(n['pitch'], n['t']) for n in hb])
+                for i, j in zip(ici, lien):
+                    if j is None:
+                        sigs[i]['absente'] = 1.0
+                    elif els[i]['dur'] != hb[j]['dur']:
+                        sigs[i]['duree_autre'] = 1.0
+                    elif els[i]['t'] != hb[j]['t']:
+                        sigs[i]['decalee'] = 1.0
+                for j in set(range(len(hb))) - {j for j in lien if j is not None}:
+                    i = couvre(els, hb[j]['t'])
+                    if i is not None:
+                        sigs[i]['manque'] = 1.0
+            out[(k, mi)] = list(zip(els, sigs))
+    return out
+
+
+def aligne_places(a, b):
+    """Pour chaque (hauteur, place) de a, le rang de sa correspondante dans b, ou None : d'abord celles de même hauteur à la
+    même place (dans une suite de notes répétées, la hauteur seule ne dit pas laquelle manque), puis les autres dans
+    l'ordre, par leur hauteur."""
+    out, libres = [None] * len(a), list(range(len(b)))
+    for i, x in enumerate(a):
+        j = next((j for j in libres if b[j] == x), None)
+        if j is not None:
+            out[i] = j
+            libres.remove(j)
+    reste = [i for i, j in enumerate(out) if j is None]
+    if reste and libres:
+        for i, j in zip(reste, arbitre.aligne([a[i][0] for i in reste], [b[j][0] for j in libres])):
+            out[i] = None if j is None else libres[j]
+    return out
+
+
+def couvre(els, t):
+    """Rang de la note ou du silence qui occupe l'instant t de la mesure (là où une note manque), sinon du plus proche."""
+    if not els:
+        return None
+    return min(range(len(els)), key=lambda i: (not els[i]['t'] <= t < els[i]['t'] + els[i]['dur'],
+                                               abs(els[i]['t'] - t)))
+
+
+def choisit_notes(couples, poids):
+    """Notes à entourer parmi [(note, signaux)] d'une mesure : la plus douteuse, et celles qui le sont presque autant."""
+    notes = []
+    for n, s in couples:
+        # une voix ne fait pas le compte : une note d'une voix juste n'est désignée que si l'autre lecteur la conteste
+        if s.get('compte_bon') and not any(s.get(x) for x in ('absente', 'duree_autre', 'manque')):
+            continue
+        z = poids['biais'] + sum(poids['signaux'].get(x, 0.0) * v for x, v in s.items())
+        notes.append((1 / (1 + math.exp(-z)), n))
+    if not notes:
+        return []
+    notes.sort(key=lambda x: (-x[0], x[1]['t'], -(x[1]['pitch'] or 0)))
+    return [n for x, n in notes[:NOTES_MAX] if x >= PART_NOTES * notes[0][0]]
+
+
 CONTEXTE = ('page_duree', 'page_desaccord', 'colonne', 'voisins')  # signaux du voisinage, pas de la mesure elle-même
 PLANCHER_DUREE = 0.5  # une voix qui ne remplit pas sa mesure est toujours montrée (c'est sûrement une erreur de lecture)
 
@@ -810,14 +960,16 @@ PROPRES = ('duree', 'chiffrage', 'page_duree')  # signaux qui suivent les correc
 
 
 def _signaux_origine(ctx):
-    """{(portée lue, rang): signaux} de la partition telle que lue, avant qu'elle ait une portée par pupitre."""
+    """{(portée lue, rang): signaux} de la partition telle que lue, avant qu'elle ait une portée par pupitre, et
+    {(portée lue, rang): [notes à entourer]}."""
     cle = (str(ctx.origine), ctx.origine.stat().st_mtime_ns)
     if cle not in _ORIGINE:
         racine = ET.parse(ctx.origine).getroot()
         dec = 0 if racine.get('entier') == '1' else ctx.decalage
         avant = Contexte(racine, ctx.lecteurs, ctx.journal, dec, grille=ctx.grille, seul=ctx.seul)
         _ORIGINE.clear()
-        _ORIGINE[cle] = {(u['portee'], u['mesure']): u['signaux'] for u in signaux(lit(racine), avant)}
+        lu = lit(racine)
+        _ORIGINE[cle] = ({(u['portee'], u['mesure']): u['signaux'] for u in signaux(lu, avant)}, _choisies(lu, avant))
     return _ORIGINE[cle]
 
 
@@ -828,7 +980,7 @@ def signaux_separes(racine, lu, ctx):
     if ctx.origine is None:
         # partition séparée dont le fichier d'origine manque : ses portées ne sont pas celles des lecteurs
         return signaux(lu, Contexte(racine, seul=ctx.seul) if racine.get('separee') == '1' else ctx)
-    avant = _signaux_origine(ctx)
+    avant, _ = _signaux_origine(ctx)
     parts = [p.findall('measure') for p in racine.findall('part')]
     rangs = racine.get('rangs') == '1'
     out = []
@@ -846,15 +998,62 @@ def signaux_separes(racine, lu, ctx):
     return out
 
 
+def _choisies(lu, ctx, voulues=None):
+    poids = POIDS_NOTES_HOMR if getattr(ctx, 'seul', False) else POIDS_NOTES
+    return {cle: choisit_notes(couples, poids) for cle, couples in signaux_notes(lu, ctx, voulues).items()}
+
+
+def notes_douteuses(racine, lu, ctx):
+    """{(portée, rang): [identifiants des notes ou silences à entourer]} de la partition corrigée. Une mesure corrigée par
+    l'utilisateur n'est plus comparée aux lecteurs ; une partition séparée en une portée par pupitre reprend les notes
+    choisies sur les portées d'avant (celles des lecteurs), retrouvées par leur place et leur hauteur."""
+    corrigees = {(k, mi) for k, p in enumerate(lu['portees']) for mi in range(len(p['mesures']))
+                 if (p['part'], mi) in ctx.vues}
+    separee = racine.get('separee') == '1'
+    if separee and ctx.origine is not None:
+        out, freres = {}, defaultdict(list)
+        _, avant = _signaux_origine(ctx)
+        parts = [p.findall('measure') for p in racine.findall('part')]
+        rangs = racine.get('rangs') == '1'
+        for k, p in enumerate(lu['portees']):
+            for mi in range(len(p['mesures'])):
+                m = parts[p['part']][mi]
+                try:
+                    cle = int((m.get('origine') or '').split()[p['staff'] - 1]), int(m.get('lu')) if rangs else mi
+                except (IndexError, TypeError, ValueError):
+                    continue  # mesure ajoutée dans l'éditeur
+                if (k, mi) not in corrigees:
+                    freres[(cle, mi)].append(k)
+        for (cle, mi), ks in freres.items():
+            for n in avant.get(cle, []):
+                trouves = [(k, x) for k in ks for x in lu['portees'][k]['mesures'][mi]['notes']
+                           if not x['cache'] and x['t'] == n['t'] and x['pitch'] == n['pitch']]
+                if not trouves:  # un silence refait par la séparation
+                    els = [(k, x) for k in ks for x in lu['portees'][k]['mesures'][mi]['notes'] if not x['cache']]
+                    i = couvre([x for _, x in els], n['t'])
+                    trouves = [] if i is None else [els[i]]
+                for k, x in trouves:
+                    if x['id'] not in out.setdefault((k, mi), []):
+                        out[(k, mi)].append(x['id'])
+    else:
+        seul = Contexte(racine, seul=ctx.seul) if separee else ctx
+        out = {cle: [n['id'] for n in ns] for cle, ns in _choisies(lu, seul).items() if cle not in corrigees}
+    if corrigees:
+        sans = Contexte(racine, seul=ctx.seul)
+        out.update({cle: [n['id'] for n in ns] for cle, ns in _choisies(lu, sans, corrigees).items()})
+    return out
+
+
 def doutes(racine, ctx=None, poids=None, seuil=None):
     """Mesures douteuses de la partition corrigée, dans l'ordre de la partition : [{'mesure' (id « m<partie>-<rang> »),
-    'rang', 'num', 'part', 'staff', 'portee', 'indice', 'raisons', 'voix'}], indice ≥ seuil, sans les mesures marquées
+    'rang', 'num', 'part', 'staff', 'portee', 'indice', 'raisons', 'voix', 'notes' (à entourer)}], indice ≥ seuil, sans les mesures marquées
     justes ; les mesures corrigées n'y restent que par le compte des temps."""
     ctx = ctx or Contexte(racine)
     seuil = seuil_de(ctx) if seuil is None else seuil
     lu = lit(racine)
     poids = poids or poids_de(ctx)
     out = []
+    entourees = notes_douteuses(racine, lu, ctx)
     for u in signaux_separes(racine, lu, ctx):
         cle = (u['part'], u['mesure'])
         if cle in ctx.justes:
@@ -886,7 +1085,7 @@ def doutes(racine, ctx=None, poids=None, seuil=None):
         m = lu['mesures'][u['mesure']] if u['mesure'] < len(lu['mesures']) else {'num': str(u['mesure'] + 1)}
         out.append({'mesure': f"m{u['part']}-{u['mesure']}", 'rang': u['mesure'], 'num': m['num'], 'part': u['part'],
                     'staff': u['staff'], 'portee': u['portee'], 'indice': round(x, 3), 'raisons': raisons[:2],
-                    'voix': sorted(u['voix'])})
+                    'voix': sorted(u['voix']), 'notes': entourees.get((u['portee'], u['mesure']), [])})
     out.sort(key=lambda d: (d['rang'], d['portee']))
     return out
 

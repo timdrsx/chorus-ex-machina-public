@@ -632,6 +632,12 @@ MUTATIONS = [
      '    if programme is None and HOMR_WSL:', '    if False:'),
     ('apres_fusion_wsl', 'Après fusion : chemins Windows traduits pour les bancs passés par WSL', 'essais/apres_fusion.py',
      "    garde = {k: t(v) for k, v in garde.items()}", '    pass'),
+    ('verite_melisme', "Vérité des bancs : un mélisme décidé voix par voix n'emprunte pas la syllabe de l'autre voix",
+     'essais/eval_paroles.py', "s if s or n.get('propres') else", 's if s else'),
+    ('verite_ailleurs', 'Vérité des bancs : lue par la révision demandée (CHORUS_VERITE)', 'essais/verite_pdf.py',
+     "os.environ.get('CHORUS_VERITE') or defaut", 'defaut'),
+    ('extrait_sans_outils', 'Après fusion : une révision extraite sans homr 617 ni PP-OCR est refusée',
+     'essais/apres_fusion.py', 'if ici and not trouve else', 'if False else'),
     ('relais_wsl_env', 'Synthèse externe : PYTHONPATH et CHORUS_* transmis à WSL', 'appli/moteur/synthese_externe.py',
      "    var.update(PYTHONPATH=chemin_wsl(APPLI), PYTHONUTF8='1')", '    var = {}'),
     ('fredonne_pdf', 'Fredonnement : indication écrite sur la portée d\'un PDF', 'appli/moteur/vectoriel.py',
@@ -1197,7 +1203,8 @@ DELAI = 600  # secondes par mutation (la suite complète prend moins de 2 minute
 
 
 def copie_cassee(mutation, dossier):
-    """Copie appli/moteur, appli/web, appli/api.py, essais/jeux.py et apres_fusion.py dans `dossier`, avec la mutation appliquée ; renvoie les variables
+    """Copie appli/moteur, appli/web, appli/api.py, des essais (jeux, apres_fusion, eval_paroles, verite_pdf) dans
+    `dossier`, avec la mutation appliquée ; renvoie les variables
     d'environnement qui font jouer la suite contre cette copie."""
     _nom, _regle, fichier, avant, apres = mutation
     shutil.copytree(RACINE / 'appli' / 'moteur', dossier / 'appli' / 'moteur',
@@ -1206,7 +1213,7 @@ def copie_cassee(mutation, dossier):
     shutil.copytree(RACINE / 'appli' / 'web', dossier / 'appli' / 'web')
     shutil.copy(RACINE / 'appli' / 'api.py', dossier / 'appli' / 'api.py')  # routes (chantier 07a)
     (dossier / 'essais').mkdir()
-    for f in ('jeux.py', 'apres_fusion.py'):
+    for f in ('jeux.py', 'apres_fusion.py', 'eval_paroles.py', 'verite_pdf.py'):
         shutil.copy(RACINE / 'essais' / f, dossier / 'essais' / f)
     cible = dossier / fichier
     texte = cible.read_text(encoding='utf-8')

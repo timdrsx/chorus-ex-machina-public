@@ -139,9 +139,15 @@ def test_doutes_des_portees_lues(P):
     ctx = E.contexte()
     assert ctx.origine and ctx.origine.exists()
     # un signal des lecteurs sur la portée lue « S/A », mesure 2, va au soprano et à l'alto, pas aux hommes
-    doute._signaux_origine(ctx)[(0, 1)]['desaccord'] = 1.0
+    doute._signaux_origine(ctx)[0][(0, 1)]['desaccord'] = 1.0
     us = doute.signaux_separes(E.root, doute.lit(E.root), ctx)
     assert {(u['part'], u['mesure']) for u in us if u['signaux'].get('desaccord')} == {(0, 1), (1, 1)}
+    # la note choisie sur la portée « S/A » se retrouve au pupitre qui la chante, à la même place
+    lu = doute.lit(E.root)
+    alto = next(n for n in lu['portees'][1]['mesures'][1]['notes'] if n['pitch'] is not None)
+    doute._signaux_origine(ctx)[1][(0, 1)] = [{'t': alto['t'], 'pitch': alto['pitch']}]
+    ids = doute.notes_douteuses(E.root, lu, ctx)
+    assert ids[(1, 1)] == [alto['id']] and not ids.get((0, 1))
     # une mesure ajoutée n'a pas de portée lue ; les suivantes gardent la leur
     E.applique('mesure', 'm0-0')
     us = doute.signaux_separes(E.root, doute.lit(E.root), E.contexte())

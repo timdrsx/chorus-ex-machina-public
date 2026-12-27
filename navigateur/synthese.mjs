@@ -38,7 +38,7 @@ const TYPES = { Float32Array: 'float32', BigInt64Array: 'int64', Int32Array: 'in
 // ?vocmax=<trames> : autre seuil pour les essais (4095 : un seul bloc jusqu'à la limite du vocodeur, comme avant).
 const VOCODEUR_TRAMES_MAX = { webgpu: Number(new URLSearchParams(self.location.search).get('vocmax') ?? 1024), wasm: 2048 };
 const MORCEAU = 1024;
-// iPhone, iPad (mémoire partagée de 4 Go refusée, memoire_wasm.mjs) : la page y a bien moins de mémoire, carte graphique
+// iPhone, iPad (memoire_wasm.mjs) : la page y a bien moins de mémoire, carte graphique
 // comprise ; morceaux huit fois plus courts, mêmes marges
 const MORCEAU_REDUIT = 128;
 const morceau = () => (memoirePartagee.reduite ? MORCEAU_REDUIT : MORCEAU);

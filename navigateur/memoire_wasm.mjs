@@ -10,8 +10,12 @@
 // davantage prendrait des adresses dont Python et la carte graphique ont besoin.
 const PALIERS = [16384, 12288, 8192, 6144];
 
-// reduite : l'appareil a refusé la réservation d'origine (peu d'adresses, donc peu de mémoire par page)
-export const memoirePartagee = { reduite: false, max_mo: null, memoire: null };
+// iPhone, iPad : reconnus aussi à leur nom. Un iPhone sous Safari 27.2 accorde les 4 Go (page de mesure, 2026-12-27), mais ferme
+// toujours une page trop lourde : il lui faut les mêmes précautions. ?ios=1 : iPad qui se présente comme un Mac (api.js).
+const IOS = /iPhone|iPad|iPod/.test(globalThis.navigator?.userAgent ?? '') || new URLSearchParams(globalThis.location?.search ?? '').has('ios');
+
+// reduite : l'appareil a peu de mémoire par page (réservation d'origine refusée, ou iPhone et iPad)
+export const memoirePartagee = { reduite: IOS, max_mo: null, memoire: null };
 
 let Vraie = WebAssembly.Memory;
 
@@ -29,6 +33,7 @@ export function installeMemoire() {
     construct(cible, [d, ...reste]) {
       if (!d?.shared) return new cible(d, ...reste);
       try {
+        if (IOS && d.maximum > PALIERS[0]) throw new RangeError('réservation réduite');
         return garde(new cible(d, ...reste), d.maximum);
       } catch (e) {
         if (!(e instanceof RangeError)) throw e;
@@ -49,8 +54,8 @@ export function installeMemoire() {
   });
 }
 
-// L'appareil refuse-t-il la réservation d'origine (iPhone, iPad) ? Se demande avant qu'onnxruntime-web soit ouvert.
-let refus = null;
+// L'appareil a-t-il peu de mémoire par page : iPhone, iPad, ou réservation d'origine refusée ? Se demande avant qu'onnxruntime-web soit ouvert.
+let refus = IOS || null;
 export function peuDeMemoire() {
   if (refus === null) {
     try { refus = !new Vraie({ initial: 1, maximum: 65536, shared: true }); } catch (e) { refus = e instanceof RangeError; }

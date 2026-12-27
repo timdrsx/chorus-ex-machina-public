@@ -13,8 +13,8 @@ import { peuDeMemoire } from './memoire_wasm.mjs';
 import { COMBIEN, ferme } from './mp3_lot.mjs';
 
 const q = new URLSearchParams(self.location.search);
-// téléphone (hors iPhone, laissé tel quel en attendant sa mesure) : méthode rapide par défaut (site_web._qualite_telephone)
-const TELEPHONE = !peuDeMemoire() && (navigator.userAgentData?.mobile || /Android|Mobi/.test(navigator.userAgent));
+// téléphone (iPhone et iPad compris, reconnus à leur mémoire) : méthode rapide par défaut (site_web._qualite_telephone)
+const TELEPHONE = peuDeMemoire() || !!(navigator.userAgentData?.mobile || /Android|Mobi/.test(navigator.userAgent));
 const dit = (texte) => postMessage({ type: 'etat', texte });
 const signale = (ou) => (e) => console.error(ou, e?.errno !== undefined ? `ErrnoError ${e.errno}` : e, e?.stack ?? '');
 const taches = new Set();

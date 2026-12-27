@@ -5,7 +5,7 @@
 // erreur (« RangeError: Out of memory ») ; 0 : rien n'est refusé. Chrome se présente aussi comme un iPhone (chemins de Pyodide
 // pour iOS). Le chant doit aller jusqu'au bout. Ce n'est pas Safari : la mémoire qu'iOS accorde à une page n'est pas simulée ;
 // la mémoire du moteur et des processus de Chrome (la page, la carte graphique) est relevée pour en juger.
-// --arret-s <s> : s'arrête en plein chant (mémoire seulement ; code 1). --garde : MP3 recopiés dans ce dossier (comparer deux passes). Code de sortie : 0 pistes faites, 1 échec.
+// --arret-s <s> : s'arrête en plein chant (mémoire seulement ; code 1). --garde : MP3 recopiés dans ce dossier (comparer deux passes). Code de sortie : 0 pistes faites en méthode rapide (réglage par défaut), 1 échec.
 import { spawn } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -28,7 +28,8 @@ WebAssembly.Memory = new Proxy(O, { construct(c, a) {
   return new c(...a);
 } });`;
 // module à part, importé en premier : il passe avant tout le reste du moteur
-const commeIphone = (chemin, b) => (LIMITE && chemin === '/chanter/synthese.mjs' ? Buffer.concat([Buffer.from(REFUS), b]) : b);
+let rapide = false;  // modèle de la méthode rapide servi au moteur
+const commeIphone = (chemin, b) => (/diffusion_rapide/.test(chemin) && (rapide = true), LIMITE && chemin === '/chanter/synthese.mjs' ? Buffer.concat([Buffer.from(REFUS), b]) : b);
 const profil = fs.mkdtempSync(path.join(process.env.PROFILS ?? os.tmpdir(), 'chrome-04-iphone-'));
 const dossier = arg('--dossier', 'site/dist');
 if (LIMITE) fs.writeFileSync(path.join(dossier, 'public', 'chanter', 'refus_iphone.mjs'), REFUS_MODULE);
@@ -97,9 +98,10 @@ try {
     if (tr.message) phase = tr.etat === 'en cours' ? tr.message : phase;
   } while (!['fini', 'erreur', 'annule'].includes(tr.etat) && Date.now() - t < Number(arg('--arret-s', 1800)) * 1000);
   const { stats, python_mo } = await page.evaluate(async () => { await window.CHORUS_SITE.pret; return Promise.race([window.CHORUS_SITE.diag(), new Promise((ok) => setTimeout(() => ok({}), 5000))]); });
+  const qualite = await page.evaluate(async (i) => (await (await fetch(`/api/projets/${i}`)).json()).reglages?.qualite, id);
   const res = { compte: await page.evaluate(() => window.compte), limite_mo: LIMITE, etat: tr.etat, message: tr.message, detail: tr.detail, mp3: tr.fichiers?.length ?? 0,
-    generation_s: Math.round((Date.now() - t) / 1000), memoire_wasm: stats?.memoire_wasm, vocodeur_morceaux: stats?.vocodeur_morceaux, python_mo, ...pics, phases: parPhase };
-  code = tr.etat === 'fini' && res.mp3 > 0 ? 0 : 1;
+    generation_s: Math.round((Date.now() - t) / 1000), qualite, rapide, calcul_s: stats?.calcul_s, memoire_wasm: stats?.memoire_wasm, vocodeur_morceaux: stats?.vocodeur_morceaux, python_mo, ...pics, phases: parPhase };
+  code = tr.etat === 'fini' && res.mp3 > 0 && qualite === 8 && rapide ? 0 : 1;
   if (GARDE && !code) {
     fs.mkdirSync(GARDE, { recursive: true });
     for (const f of tr.fichiers) {

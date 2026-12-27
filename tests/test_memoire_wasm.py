@@ -13,9 +13,10 @@ JS = os.environ.get('NODE') or shutil.which('node') or shutil.which('deno')
 pytestmark = pytest.mark.skipif(JS is None, reason='ni Node ni Deno')
 
 
-def _js(limite, code, tmp_path):
+def _js(limite, code, tmp_path, avant=''):
     f = tmp_path / 'essai.mjs'
-    f.write_text(f"""const O = WebAssembly.Memory;
+    f.write_text(f"""{avant}
+const O = WebAssembly.Memory;
 WebAssembly.Memory = new Proxy(O, {{ construct(c, a) {{
   if (a[0].shared && a[0].maximum > {limite}) throw new RangeError('Out of memory');
   return new c(...a); }} }});
@@ -61,3 +62,15 @@ def test_peu_de_memoire_se_sait_avant_onnxruntime(tmp_path):
     code = 'return [peuDeMemoire(), memoirePartagee.reduite];'
     assert _js(65536, code, tmp_path) == [False, False]
     assert _js(40000, code, tmp_path) == [True, False]
+
+
+def test_iphone_reconnu_meme_s_il_accorde_4_go(tmp_path):
+    # Safari 27.2 accorde les 4 Go : sans son nom, l'iPhone perdait toutes ses précautions
+    nom = "Object.defineProperty(globalThis, 'navigator', { value: { userAgent: '%s' }, configurable: true });"
+    code = 'return [peuDeMemoire(), memoirePartagee.reduite];'
+    iphone = nom % 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) Version/27.2 Mobile/15E148 Safari/604.1'
+    assert _js(65536, code, tmp_path, iphone) == [True, True]
+    assert _js(65536, LIE, tmp_path, iphone) == [True, 1024, 1256, True]
+    mac = nom % 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Version/27.2 Safari/605.1.15'
+    assert _js(65536, code, tmp_path, mac) == [False, False]
+    assert _js(65536, code, tmp_path, mac + "globalThis.location = { search: '?ios=1' };") == [True, True]

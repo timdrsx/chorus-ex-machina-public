@@ -116,6 +116,8 @@
 
   function lanceWorker(chant = false) {
     const requete = new URLSearchParams(location.search);
+    // iPad qui se présente comme un Mac : un Worker ne voit pas l'écran tactile (memoire_wasm.mjs)
+    if (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1) requete.set('ios', 1);
     if (chant) requete.set('chant', '1');
     if (!q.get('ep') && vitesse?.ep) requete.set('ep', vitesse.ep);
     if (deSuite) requete.set('tombee', '1');
@@ -167,7 +169,11 @@
   window.CHORUS_SITE.essaiVitesse = () => (essai ??= (async () => {
     await moteurPret;
     const s = window.CHORUS_SITE.stats;
-    if (s.peu_de_memoire || q.get('ep')) return;
+    if (q.get('ep')) return;
+    if (s.peu_de_memoire) {  // pas d'essai : iPhone 17 mesuré le 2026-12-27 (rapport 31) ; la durée réelle des chants corrige ensuite
+      vitesse ??= { v: 1, ua: navigator.userAgent, wasm: null, webgpu: { pass: .0072, base: .032, final: .229 }, ep: null, correction: {} };
+      return;
+    }
     if (!vitesse) {
       const wasm = await unEssai('wasm', 0);
       let webgpu = null;

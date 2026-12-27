@@ -265,7 +265,7 @@ def _rattrape(line, emprunt, avec, couplet, meme=True):
     syl = {}
     for x in emprunt:
         ly = _couplet(x['paroles'], x['passage'], couplet)
-        if ly:
+        if ly and not fredonne.marquee(ly):
             syl.setdefault(x['t'], (ly, x['mesure']))
     instants = sorted(syl)
     derniere = {e['mesure']: e['t'] for e in line if e.get('texte') and e['mesure'] in avec}
@@ -742,7 +742,8 @@ def _couplet(paroles, passage, couplet):
 
 def _ajoute(line, a, b, x, debut, couplet, externes=None):
     """Une note marquée « fredonne » (bouche fermée, vocalise : fredonne.py) et sans paroles chante ce mode, sans
-    emprunter les paroles d'une autre portée ; chacune de ses attaques est rechantée."""
+    emprunter les paroles d'une autre portée ; chacune de ses attaques est rechantée. De même une note cochée « bouche
+    fermée » dans l'éditeur (fredonne.MARQUE), que les autres voix ne reprennent pas."""
     prev = line[-1] if line else None
     if x is None:
         if prev and prev['pitch'] is None:
@@ -756,13 +757,17 @@ def _ajoute(line, a, b, x, debut, couplet, externes=None):
     if attaque:
         ly = _couplet(x['paroles'], x['passage'], couplet)
         tenue = x.get('liee') and prev and prev['pitch'] == x['pitch']
-        if ly is None and not tenue and not x.get('propres'):  # (propres : voix_paroles a décidé, c'est un mélisme)
+        cochee = fredonne.marquee(ly)
+        if cochee:
+            ly, fred = None, 'm'
+        if ly is None and not cochee and not tenue and not x.get('propres'):  # (propres : voix_paroles a décidé, c'est un mélisme)
             v = x.get('voix_lue', x['voix'])
             autres = sorted(debut[a], key=lambda y: (y['voix'] != v, _vid(y['voix'])))
             for y in autres + ([] if fred else (externes or {}).get(a, [])):
                 ly = _couplet(y['paroles'], y['passage'], couplet)
-                if ly:
+                if ly and not fredonne.marquee(ly):
                     break
+                ly = None
     fred = fred if ly is None else None
     # même note qui continue (la tranche est coupée par une autre voix), ou note liée à la précédente. Deux attaques de
     # même hauteur sans syllabe ne sont plus collées (chantier L : « si si si » chanté comme une blanche) : la note
@@ -1027,14 +1032,16 @@ def portee_seule(origines):
 
 def _retient(partition, s, p):
     """Note dans la structure ce qu'un fichier d'édition tiré d'un PDF ne dira pas (_decidees) : les mesures d'une portée aux
-    paroles décidées voix par voix, et ses passages fredonnés."""
+    paroles décidées voix par voix, et ses vocalises (la bouche fermée, elle, est écrite dans le fichier :
+    musicxml_portees)."""
     if not partition.get('source', '').startswith('PDF'):
         return
     par_mesure = defaultdict(list)
     for x in p['notes']:
         par_mesure[x['mesure']].append(bool(x.get('propres')))
     propres = sorted(m for m, v in par_mesure.items() if all(v))
-    modes = {float(x['t']): x['fredonne'] for x in p['notes'] if x.get('fredonne') and not x['paroles']}
+    modes = {float(x['t']): x['fredonne'] for x in p['notes']
+             if x.get('fredonne') not in (None, 'm') and not x['paroles']}
     if propres:
         s['propres'] = propres
     if modes:
@@ -1402,8 +1409,11 @@ def musicxml_portees(partition, chemin):
                         x.stemDirection = 'down' if vi % 2 else 'up'
                     _lie(x, ns, departs)
                     # paroles décidées voix par voix : écrites sous chacune, même pareilles (_decidees n'en cherche pas)
-                    ici = _ecrit_paroles(x, next((n['paroles'] for n in ns if n['paroles']), {}),
-                                         None if any(n.get('propres') for n in ns) else dites.get(a))
+                    ecrites = next((n['paroles'] for n in ns if n['paroles']), {})
+                    fermee = not ecrites and any(n.get('fredonne') == 'm' and not n.get('liee') for n in ns)
+                    if fermee:  # bouche fermée reconnue par la lecture : l'éditeur la montre, case cochée
+                        ecrites = {1: {'texte': fredonne.MARQUE, 'syl': 'single'}}
+                    ici = _ecrit_paroles(x, ecrites, None if fermee or any(n.get('propres') for n in ns) else dites.get(a))
                     if not any(n.get('liee') for n in ns):  # une syllabe sur une arrivée de liaison ne se relit pas
                         dites.setdefault(a, ici)
                     voix.append(x)

@@ -1572,6 +1572,7 @@ function palette() {
       ${x.silence ? '' : `<div class="groupe pal-paroles" data-v="paroles"><span>Paroles</span>
         <select id="p-couplet" title="Couplet">${couplets.map(c => `<option value="${c}" ${c === ed.couplet ? 'selected' : ''}>couplet ${c}</option>`).join('')}<option value="+">+ couplet</option></select>
         <input type="text" id="p-texte" value="${esc(x.paroles[ed.couplet] || '')}" placeholder="syllabe (« glo- » si le mot continue)" size="22">
+        <label class="case petit" title="Cette note se chante bouche fermée, sans paroles (« m »)"><input type="checkbox" id="p-fermee" ${x.paroles[ed.couplet] === FERMEE ? 'checked' : ''}>bouche fermée</label>
         <span class="petit doux">Entrée : valider et passer à la note suivante</span>
         <button class="mini" id="p-bloc-ouvre" title="Corriger les paroles de tout le passage d'un coup (P)">Tout le passage…</button></div>`}
     </div>` : ''}
@@ -1653,6 +1654,7 @@ function palette() {
       } else if (e.key === 'Escape') txt.blur();
       e.stopPropagation();
     };
+    $('#p-fermee').onchange = e => opere('paroles', ed.sel, { texte: e.target.checked ? FERMEE : '', couplet: ed.couplet });
     $('#p-bloc-ouvre').onclick = () => ouvrePassage(ed.sel);
   }
 }
@@ -1704,6 +1706,9 @@ function decoupeParoles(t) {
   }
   return out;
 }
+
+// « syllabe » d'une note chantée bouche fermée (fredonne.MARQUE côté serveur)
+const FERMEE = '(m)';
 
 // --- éditeur de paroles par passage : une voix, des mesures, tous les couplets, copie vers d'autres voix ---
 
@@ -1793,7 +1798,9 @@ function remplitPassage() {
   const notes = notesPassage(p.pi, p.voix, p.de, p.a);
   const cs = [...new Set(['1', ...notes.flatMap(x => Object.keys(x.paroles))])]
     .sort((a, b) => (+a - +b) || a.localeCompare(b));
-  p.couplets = Object.fromEntries(cs.map(c => [c, texteVoix(notes, c)]));
+  // couplet chanté bouche fermée d'un bout à l'autre du passage : la case est cochée, sans texte
+  p.fermees = new Set(cs.filter(c => notes.length && notes.every(x => x.paroles[c] === FERMEE)));
+  p.couplets = Object.fromEntries(cs.map(c => [c, p.fermees.has(c) ? '' : texteVoix(notes, c)]));
   p.copies.delete(`${p.pi}:${p.voix}`);
   p.modifie = false;
 }
@@ -1818,10 +1825,11 @@ function fermePassage() {
 }
 
 // bilan d'une voix : syllabes contre notes, par couplet
-function bilanVoix(notes, couplets) {
+function bilanVoix(notes, couplets, fermees) {
   return Object.entries(couplets).map(([c, t]) => {
     const n = decoupeParoles(t).length, d = n - notes.length;
     const coup = Object.keys(couplets).length > 1 ? `couplet ${esc(c)} : ` : '';
+    if (fermees.has(c)) return `<span class="ok">${coup}✓ bouche fermée</span>`;
     if (!n) return `<span class="doux">${coup}aucune parole (celles du passage seront effacées)</span>`;
     if (d > 0) return `<span class="erreur">${coup}${d} syllabe${d > 1 ? 's' : ''} de trop (laissée${d > 1 ? 's' : ''} de côté)</span>`;
     if (d < 0) return `<span class="erreur">${coup}${-d} note${d < -1 ? 's' : ''} sans syllabe</span>`;
@@ -1847,8 +1855,9 @@ function palettePassage(pal) {
       <button class="mini" id="pa-prec" title="Système précédent">◀ Passage précédent</button>
       <button class="mini" id="pa-suiv" title="Système suivant">Passage suivant ▶</button>
     </div>
-    <div id="pa-textes">${Object.entries(p.couplets).map(([c, t]) => `<label class="pa-couplet"><span>Couplet ${esc(c)}</span>
-      <textarea rows="2" spellcheck="false" data-c="${esc(c)}" placeholder="Ky-ri-e e-lei-son, Chris- _ -te">${esc(t)}</textarea></label>`).join('')}</div>
+    <div id="pa-textes">${Object.entries(p.couplets).map(([c, t]) => `<div class="pa-couplet"><span>Couplet ${esc(c)}</span>
+      <textarea rows="2" spellcheck="false" data-c="${esc(c)}" aria-label="Paroles du couplet ${esc(c)}" placeholder="${p.fermees.has(c) ? 'Chanté bouche fermée' : 'Ky-ri-e e-lei-son, Chris- _ -te'}" ${p.fermees.has(c) ? 'disabled' : ''}>${esc(p.fermees.has(c) ? '' : t)}</textarea>
+      <label class="case petit" title="Toutes les notes du passage se chantent bouche fermée, sans paroles (« m »)"><input type="checkbox" class="pa-fermee" data-c="${esc(c)}" ${p.fermees.has(c) ? 'checked' : ''}>bouche fermée</label></div>`).join('')}</div>
     <p class="petit doux">Syllabes séparées par « - », mots par des espaces ; « _ » = note sans nouvelle syllabe (mélisme, « Chris- _ -te ») ; « -te » au début = suite du mot d'avant. Les notes liées ne comptent pas.
       <button class="mini" id="pa-plus">+ couplet</button></p>
     <div id="pa-apercu" class="apercu-paroles petit"></div>
@@ -1888,6 +1897,12 @@ function palettePassage(pal) {
       e.stopPropagation();
     };
   });
+  // le texte tapé est gardé : décocher le remet
+  $$('.pa-fermee').forEach(b => b.onchange = () => {
+    if (b.checked) p.fermees.add(b.dataset.c); else p.fermees.delete(b.dataset.c);
+    p.modifie = true; palettePassage(pal);
+    $(`.pa-fermee[data-c="${CSS.escape(b.dataset.c)}"]`)?.focus();
+  });
   $('#pa-ok').onclick = posePassage;
   majPassage();
 }
@@ -1900,7 +1915,7 @@ function majPassage() {
   if (!notes.length) return marqueApercu([]);
   const plusieurs = Object.keys(p.couplets).length > 1;
   $('#pa-apercu').innerHTML = Object.entries(p.couplets).map(([c, t]) => {
-    const syl = decoupeParoles(t);
+    const syl = p.fermees.has(c) ? notes.map(() => [FERMEE, 'single']) : decoupeParoles(t);
     const parMesure = [];
     notes.forEach((x, i) => {
       const s = syl[i];
@@ -1915,9 +1930,9 @@ function majPassage() {
     .concat(vs.filter(v => p.copies.has(`${v.pi}:${v.voix}`)));
   $('#pa-bilans').innerHTML = cibles.map(v => {
     const ns = notesPassage(v.pi, v.voix, p.de, p.a);
-    return `<div><b>${esc(v.nom || '')}</b> (${ns.length} note${ns.length > 1 ? 's' : ''}) : ${ns.length ? bilanVoix(ns, p.couplets) : '<span class="erreur">aucune note dans ces mesures</span>'}</div>`;
+    return `<div><b>${esc(v.nom || '')}</b> (${ns.length} note${ns.length > 1 ? 's' : ''}) : ${ns.length ? bilanVoix(ns, p.couplets, p.fermees) : '<span class="erreur">aucune note dans ces mesures</span>'}</div>`;
   }).join('');
-  const nmax = Math.max(...Object.values(p.couplets).map(t => decoupeParoles(t).length));
+  const nmax = p.fermees.size ? Infinity : Math.max(...Object.values(p.couplets).map(t => decoupeParoles(t).length));
   marqueApercu(cibles.flatMap(v => notesPassage(v.pi, v.voix, p.de, p.a).slice(0, nmax).map(x => x.id)));
 }
 
@@ -1929,7 +1944,7 @@ async function posePassage() {
   if (!ancre) return toast('Aucune note de cette voix dans ces mesures.');
   const noms = cibles.map(([pi, v]) => (vs.find(w => w.pi === pi && w.voix === v) || {}).nom).filter(Boolean);
   p.modifie = false;
-  const ok = await opere('paroles_passage', ancre.id, { cibles, de: p.de, a: p.a, couplets: { ...p.couplets } });
+  const ok = await opere('paroles_passage', ancre.id, { cibles, de: p.de, a: p.a, couplets: { ...p.couplets }, fermees: [...p.fermees] });
   if (!ok) { p.modifie = true; return; }
   toast(`Paroles posées : ${noms.join(', ')}`);
   if (ed.passage) { remplitPassage(); palette(); }

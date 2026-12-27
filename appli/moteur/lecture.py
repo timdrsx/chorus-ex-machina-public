@@ -2134,6 +2134,8 @@ def _fusionne_liaisons(notes):
             continue
         ouvertes.pop(k, None)
         n = dict(n)
+        if prev is not None and prev['t'] + prev['dur'] == n['t'] and n['lie'] in ('stop', 'continue'):
+            n['liee'] = True  # paroles d'un couplet sur l'arrivée : les couplets qui n'y ont rien tiennent la note
         out.append(n)
         if n['lie'] in ('start', 'continue'):
             ouvertes[k] = n

@@ -259,7 +259,8 @@ class Note:
     trace: bool = True         # False : ni gravée ni attendue (place tenue dans la voix, accord partagé)
     suite: tuple = ()          # syllabes en plus, à droite d'une note de récitation : ((texte, syl), ...)
     annotations: tuple = ()    # textes libres : ((dx sp, y sp sous le haut de la portée, texte, police, taille), ...)
-    liaison: bool = False      # courbe de cette note à la note suivante de la même voix (même dans la mesure suivante)
+    liaison: bool = False      # courbe de cette note à la note suivante de la même voix (même dans la mesure suivante) ;
+                               # 'pointillé' : au trait, en tirets, du côté des hampes (liaison de certains couplets)
     sans_alteration: bool = False  # altération de la hauteur non imprimée (note d'arrivée d'une liaison de prolongation)
     decale: float = 0.0        # tête décalée vers la droite (sp) : seconde voix à la seconde d'une autre au même instant
     ficta: str = ''            # altération éditoriale ('diese', 'bemol', 'becarre') gravée au-dessus de la portée, sur
@@ -404,6 +405,12 @@ class _Page:
             sh.finish(color=None, fill=(0, 0, 0), closePath=True)
             sh.commit()
         self.traits.append(dessine)
+
+    def courbe_pointillee(self, p0, p1, creux=1.2 * SP):
+        (x0, y0), (x1, y1) = p0, p1
+        dx = (x1 - x0) / 3
+        self.traits.append(lambda: self.page.draw_bezier(
+            (x0, y0), (x0 + dx, y0 - creux), (x1 - dx, y1 - creux), (x1, y1), color=(0, 0, 0), width=0.7, dashes='[3.5 3.5] 0'))
 
     def fin(self):
         for tw, _ in self.ecrits.values():
@@ -680,10 +687,13 @@ def _grave_mesure(pg, part, sy, m, a, b, tops, bas):
                     yb = max(_y_note(h, cle, bas[i]) for h in e.hauteurs)
                     xm = x + LARG_TETE * SP / 2
                     if (i, vi) in pg.liaisons:
-                        x0, y0 = pg.liaisons.pop((i, vi))
-                        pg.courbe((x0, y0 + 0.7 * SP), (xm, yb + 0.7 * SP))
+                        x0, y0, trait = pg.liaisons.pop((i, vi))
+                        if trait == 'pointillé':
+                            pg.courbe_pointillee((x0 + SP, y0 - 2.5 * SP), (xm, yb - 2.5 * SP))
+                        else:
+                            pg.courbe((x0, y0 + 0.7 * SP), (xm, yb + 0.7 * SP))
                     if e.liaison:
-                        pg.liaisons[(i, vi)] = (xm, yb)
+                        pg.liaisons[(i, vi)] = (xm, yb, e.liaison)
                     if e.nolet:
                         if groupes_nolet and groupes_nolet[-1][-1][2] == t:
                             groupes_nolet[-1].append((x, yt, t + e.duree))

@@ -85,7 +85,9 @@ un PC x64. Options : `--port N`, `--sans-navigateur`,
      du mot d'avant ; « + couplet » en ajoute un. L'aperçu montre les syllabes par mesure, surligne les notes et
      compte, voix par voix : « 2 syllabes de trop », « 3 notes sans syllabe ». « Poser aussi sur » copie le même
      texte sur d'autres voix. « Poser » (Ctrl+Entrée) remplace les paroles du passage seulement : les syllabes en
-     trop sont laissées de côté, les notes en trop restent sans paroles ; une seule étape d'annulation ;
+     trop sont laissées de côté, les notes en trop restent sans paroles ; une seule étape d'annulation. La case
+     « bouche fermée », à côté de chaque couplet (et d'une note seule dans la palette), fait fredonner toutes les notes
+     du passage, « m » : elles sont écrites « (m) » sur la partition, et la case est déjà cochée là où un PDF le demande ;
    - **pistes séparées** : ce que chantera chaque piste, avec écoute de contrôle.
 3. **Réglages** : voix, timbre, octave et volume par piste (avec écoute d'un extrait), langues et prononciation
    (latin romain / allemand / français / restitué, anglais US / UK, r roulé, accents), tempos (par paliers ou

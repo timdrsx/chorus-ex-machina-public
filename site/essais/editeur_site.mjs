@@ -18,6 +18,7 @@
 // 7. mesure ajoutée : l'extrait du scan des mesures suivantes reste le leur (places décalées d'un cran) ;
 // 8. accueil : la liste des projets qui arrive après le passage à une autre vue ne lève plus d'erreur ;
 // 9. un triolet lu sans son « 3 » (MusicXML déposé) : la note choisie, puis T ; le compte des temps tombe juste.
+// 10. « bouche fermée » cochée dans les paroles du passage, posée, annulée d'un coup ; la piste relue n'a plus de paroles.
 // Code de sortie : 0 tout juste, 1 un critère manqué, 2 impossible ici, 3 erreur.
 import { execFileSync, execSync } from 'node:child_process';
 import fs from 'node:fs';
@@ -376,6 +377,28 @@ try {
   critere('triolet_corrige', choisie === tri.id && /3 notes dans le temps de 2/.test(bouton ?? '') && tri.comptes[1]['1'] === 2.5
     && apresT.comptes[1]['1'] === 2 && JSON.stringify(apresT.nolet.slice(0, 4)) === '[[3,2],[3,2],[3,2],false]'
     && /triolet/.test(apresT.palette) && !/n-olet/.test(apresT.palette) && apresT.crochet, res.triolet);
+
+  // ---- 10. bouche fermée : la case du passage, puis la piste ----
+  await page.evaluate(() => ouvrePassage(ed.index.portees[0][0].id));
+  await page.waitForSelector('.pa-fermee', { visible: true });
+  await clique('.pa-fermee');
+  await clique('#pa-ok');
+  await calme();
+  const syllabes = () => page.evaluate(() => ed.index.portees[0].map((x) => x.paroles['1'] ?? ''));
+  const fermees = await syllabes();
+  const cochee = await page.evaluate(() => document.querySelector('.pa-fermee')?.checked);
+  await capture('08-bouche-fermee');
+  const idT = await page.evaluate(() => etat.id);
+  await api('POST', `/api/projets/${idT}/relire`);
+  for (let k = 0; k < 60 && (await api('GET', `/api/projets/${idT}`)).json?.statut !== 'pret'; k++) await pause(1000);
+  const piste = Object.values((await api('GET', `/api/projets/${idT}/lignes`)).json.lignes)[0];
+  const phones = (await api('GET', `/api/projets/${idT}/prononciation`)).statut;
+  await clique('#p-annule');
+  await calme();
+  const revenues = await syllabes();
+  res.fermee = { fermees, cochee, piste, phones, revenues };
+  critere('bouche_fermee_cochee', fermees.every((s) => s === '(m)') && cochee && piste.length === 5 && piste.every((n) => !n[3])
+    && phones === 200 && revenues.join(' ') === 'la li lo lu la', res.fermee);
   res.console_erreurs = journal.filter((l) => /^error|pageerror/.test(l)).slice(0, 20);
   critere('aucune_erreur_de_page', !journal.some((l) => l.startsWith('pageerror')), journal.filter((l) => l.startsWith('pageerror')).slice(0, 5));
 } catch (e) {

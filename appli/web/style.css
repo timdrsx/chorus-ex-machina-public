@@ -180,7 +180,9 @@ details summary { cursor: pointer; }
 .pa-choix { margin: .2rem 0 .4rem; gap: .6rem; }
 .pa-couplet { display: flex; gap: .5rem; align-items: flex-start; margin: .25rem 0; }
 .pa-couplet > span { min-width: 4.8rem; font-size: .8rem; color: var(--doux); text-transform: uppercase; letter-spacing: .03em; padding-top: .45rem; }
-.pa-couplet textarea { flex: 1; box-sizing: border-box; font: inherit; font-size: 1rem; padding: .35rem .5rem; resize: vertical; }
+.pa-couplet textarea { flex: 1; box-sizing: border-box; font: inherit; font-size: 1rem; padding: .35rem .5rem; resize: vertical; min-width: 0; }
+.pa-couplet textarea:disabled { opacity: .55; }
+.pa-couplet > .case { margin: 0; padding-top: .45rem; white-space: nowrap; }
 .pa-copies { display: flex; flex-wrap: wrap; gap: .3rem .9rem; align-items: center; margin: .35rem 0; }
 .pa-copies > span { color: var(--doux); }
 #pa-bilans { margin: .3rem 0 .4rem; }
@@ -513,6 +515,9 @@ select { max-width: 100%; }
   .palette .groupe[data-v] > button { flex: 1 1 auto; min-height: 2.75rem; }
   .palette .groupe[data-v] > .sep { display: none; }
   .pal-paroles input[type=text] { flex: 1 1 8rem; min-width: 0; }
+  .pa-couplet { flex-wrap: wrap; }
+  .pa-couplet textarea { flex-basis: 100%; order: 3; }
+  .pa-couplet > .case { margin-left: auto; }
   .dp-info { flex-basis: 100%; }
   .doute-panneau { padding: .4rem .5rem; }
   .atelier.relecture .dp-legende { display: none; }

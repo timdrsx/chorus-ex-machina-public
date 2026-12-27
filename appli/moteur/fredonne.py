@@ -11,7 +11,8 @@ L'indication vient :
 - ou des paroles elles-mêmes (« Bou-che fer-mée » lu comme des syllabes sous les notes) : ces syllabes sont retirées.
 
 Résultat : portee['modes'] = [{t, mode}] trié, mode = 'm' (bouche fermée) ou une voyelle ('a', 'o', 'u'), ou None
-(retour aux paroles écrites). lignes.py marque les notes concernées (« fredonne ») ; paroles.py les chante avec
+(retour aux paroles écrites). Dans l'éditeur, la case « bouche fermée » écrit MARQUE sous chaque note du passage, couplet
+par couplet : ces notes-là seulement, et aucune autre voix ne les reprend. lignes.py marque les notes concernées (« fredonne ») ; paroles.py les chante avec
 SONS (réglé par essais/banc_fredonne.py).
 """
 import difflib
@@ -24,6 +25,7 @@ BOUCHE_FERMEE = ('bouchefermee', 'abouchefermee', 'aboccachiusa', 'boccachiusa',
 COURTES = re.compile(r'(bf|hum+|hm+|m{2,}|mh?m+)')  # « b.f. », « hum », « hmm », « mmm » : forme exacte
 SEUIL_FLOU = 0.8  # ressemblance (difflib) d'un texte lu par la reconnaissance de caractères avec une indication
 AFFICHE = {'m': '(m)', 'a': '(a)', 'o': '(o)', 'u': '(ou)'}  # partition de contrôle
+MARQUE = AFFICHE['m']  # « syllabe » d'une note chantée bouche fermée, écrite par l'éditeur (la même dans web/app.js)
 # jetons de la voix (et indice du noyau) chantés pour chaque mode : réglés par essais/banc_fredonne.py
 SONS = {'m': (('fr/m',), 0), 'a': (('it/a',), 0), 'o': (('it/o',), 0), 'u': (('fr/ou',), 0)}
 VOCALISES = {'a': 'a', 'ah': 'a', 'aa': 'a', 'aah': 'a', 'o': 'o', 'oh': 'o', 'oo': 'u', 'ooh': 'u', 'ou': 'u',
@@ -72,6 +74,11 @@ def mode_texte(texte, flou=False, phrase=False):
     return None
 
 
+def marquee(ly):
+    """Cette syllabe ({'texte', 'syl'} ou None) est-elle la marque « bouche fermée » de l'éditeur ?"""
+    return bool(ly) and ly['texte'].strip() == MARQUE
+
+
 def vocalise(texte):
     """Voyelle d'une vocalise écrite comme syllabe (« Ah », « Oh… », « Ou »), sinon None."""
     return VOCALISES.get(_norme(texte or ''))
@@ -84,6 +91,9 @@ def _mots(notes, couplet):
     for n in notes:
         ly = n['paroles'].get(couplet)
         if not ly:
+            continue
+        if marquee(ly):  # déjà note par note : trois marques de suite ne sont pas un « mmm » qui vaut pour la suite
+            cur = None
             continue
         syl = ly.get('syl', 'single')
         if out and avant == (n['t'], ly['texte'], syl):

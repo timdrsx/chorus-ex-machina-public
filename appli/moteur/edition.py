@@ -11,7 +11,7 @@ import zipfile
 from fractions import Fraction as F
 from pathlib import Path
 
-from . import doute
+from . import doute, fredonne
 
 TYPES = {'whole': F(4), 'half': F(2), 'quarter': F(1), 'eighth': F(1, 2), '16th': F(1, 4), '32nd': F(1, 8),
          '64th': F(1, 16), 'breve': F(8)}
@@ -643,6 +643,8 @@ class Edition:
         k = next(i for i, x in enumerate(attaques) if x is tete)
         for ly in list(tete.findall('lyric')):
             tete.remove(ly)
+            if (ly.findtext('text') or '').strip() == fredonne.MARQUE:
+                continue  # « bouche fermée » disparaît avec sa note : la voisine n'est pas fredonnée pour autant
             num = ly.get('number', '1')
             libre = lambda x: not any(y.get('number', '1') == num for y in x.findall('lyric'))  # noqa: E731
             cible = next((x for x in attaques[k + 1:k + 2] if libre(x)), None)                 or next((x for x in attaques[max(0, k - 1):k] if libre(x)), None)
@@ -892,15 +894,18 @@ class Edition:
             out.extend(x for x in m.findall('note') if self._porte_syllabe(x, voix))
         return out
 
-    def op_paroles_passage(self, ident, cibles=(), de=0, a=0, couplets=None):
+    def op_paroles_passage(self, ident, cibles=(), de=0, a=0, couplets=None, fermees=()):
         """Remplace les paroles d'un passage (mesures de à a, indices) sur une ou plusieurs voix d'un coup.
         cibles : [[portée, voix], ...] (la première est la voix corrigée, les autres reçoivent le même texte) ;
         couplets : {numéro: « Ky-ri-e e-lei-son »} (même écriture que paroles_ligne). Chaque note du passage
         reçoit la syllabe suivante ; les syllabes en trop sont laissées de côté, les notes en trop restent sans
-        paroles pour ce couplet. Rien ne change hors du passage. Renvoie, par cible, notes et syllabes."""
+        paroles pour ce couplet. fermees : couplets chantés bouche fermée (leur texte ne compte pas), chaque note de
+        chaque voix y reçoit fredonne.MARQUE. Rien ne change hors du passage. Renvoie, par cible, notes et syllabes."""
         de, a = int(de), int(a)
         if a < de:
             de, a = a, de
+        fermees = {str(c) for c in fermees or ()}
+        couplets = {**(couplets or {}), **dict.fromkeys(fermees, '')}
         if not cibles:
             raise ErreurEdition('Choisis la voix dont tu corriges les paroles.')
         if not couplets:
@@ -921,7 +926,7 @@ class Edition:
             bilan = {'portee': pi, 'voix': voix, 'notes': len(notes), 'couplets': {}}
             for couplet, texte in couplets.items():
                 couplet = str(couplet)
-                syl = decoupe_paroles(texte or '')
+                syl = [(fredonne.MARQUE, 'single')] * len(notes) if couplet in fermees else decoupe_paroles(texte or '')
                 for k, n in enumerate(notes):
                     for ly in n.findall('lyric'):
                         if ly.get('number', '1') == couplet:

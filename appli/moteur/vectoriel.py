@@ -428,6 +428,10 @@ def traits_page(page, sp):
         elif d.get('fill') is not None and _croissant([x[1] for x in it if x[0] == 'l'], len(it), sp):
             r = d['rect']  # liaison aplatie en petits traits droits (Finale imprimé en PDF)
             courbes.append((r.x0, r.y0, r.x1, r.y1))
+        elif d['type'] == 's' and any(x[0] == 'c' for x in it) and re.match(r'\s*\[\s*[\d.]', d.get('dashes') or ''):
+            r = d['rect']
+            if r.height < 2.5 * sp and r.width > 0.8 * sp:
+                courbes.append((r.x0, r.y0, r.x1, r.y1, 'pointillé'))
     # piles de traits parallèles (même début, même fin) épaisses d'un demi-interligne environ : ligatures
     paquets = defaultdict(list)
     for x0, y0, x1, y1 in obliques:
@@ -1563,7 +1567,8 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
                     # arrivée d'une liaison de prolongation : la note tient la précédente de même hauteur (lignes.py
                     # ne colle deux notes de même hauteur sans syllabe que si elles sont liées, chantier L)
                     lie = any(abs(c[2] - h.x) < 1.5 * sp and min(abs(c[1] - h.y), abs(c[3] - h.y)) < 1.5 * sp
-                              and _prolongation(c, h, objs, sp) for c in courbes)
+                              and _prolongation(c, h, objs, sp) for c in courbes if len(c) == 4)
+                    pointille = not lie and any(_tenue_en_pointille(c, h, o, objs, sp) for c in courbes if len(c) == 5)
                     if alt is None:
                         alt = dernieres_alt[p][dia] if lie and dia in dernieres_alt[p] else arm.get(dia % 7, 0)
                     dernieres_alt[p][dia] = alt
@@ -1574,6 +1579,7 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
                                                 'accord': o.setdefault('_accord', next(_ACCORDS)), 'paroles': {},
                                                 'po': o.get('po', False), 'mesure': mr['n'], 'passage': 1,
                                                 **({'liee': True} if lie else {}),
+                                                **({'_pointille': True} if pointille else {}),
                                                 '_x': h.x + h.w / 2, '_k': k, '_recit': h.c == 0xE0A0,
                                                 # dessin (pour les données d'entraînement du lecteur de scans)
                                                 '_y': h.y, '_dia': dia, '_imp': imprimee, '_up': o['up']})
@@ -1600,6 +1606,10 @@ def _systeme(pno, sst, idx, gl, verts, polys, courbes, syl, taille_tetes, partie
                min((p.top for p in toutes if p.top > sst[-1].bottom), default=None))
     _paroles(sst, idx, syl, parties, mrec, voisins, {} if etat_voix is None else etat_voix,
              [''.join(map(str, cles_courantes.get(p, ('G',))[:1])) for p in idx])
+    for p in idx:  # après les paroles : une liaison en pointillé n'empêche pas une syllabe de se poser sur son arrivée
+        for n in parties[p]['notes']:
+            if n.pop('_pointille', False):
+                n['liee'] = True
     _textes_fredonne(sst, idx, mrec, page, parties)
     tps = _tempos(sg, sst, mrec, page)
     return qdebut, chiffrage, tps
@@ -1619,6 +1629,34 @@ def _prolongation(c, h, objs, sp):
     depart = [h2 for o in objs if o['kind'] == 'n' for h2 in o['heads']
               if h2.x < h.x - 0.5 * sp and abs(h2.x + h2.w / 2 - c[0]) < 1.5 * sp]
     return not depart or any(abs(h2.y - h.y) < 0.3 * sp for h2 in depart)
+
+
+def _tenue_en_pointille(c, h, o, objs, sp):
+    """Vrai si la courbe en pointillé c relie la tête h (de l'attaque o) à la même hauteur de l'attaque juste avant. Ce
+    pointillé dit que la liaison ne vaut que pour certains couplets : ceux qui n'ont pas de syllabe sur h la tiennent
+    (« ten-ta-tions »), les autres la rechantent. Ajoutée à la main, elle passe souvent du côté des hampes, loin des têtes."""
+    if abs(c[2] - h.x - h.w / 2) > 1.5 * sp or min(abs(c[1] - h.y), abs(c[3] - h.y)) > 4 * sp:
+        return False
+    # (les mesures suivantes n'ont pas encore de voix : leurs notes sont à droite)
+    avant = max((o2 for o2 in objs if o2['kind'] == 'n' and o2['segx'] < o['segx'] and o2.get('voix') == o.get('voix')),
+                key=lambda o2: o2['segx'], default={'heads': []})
+    return any(abs(h2.y - h.y) < 0.3 * sp and abs(h2.x + h2.w / 2 - c[0]) < 1.5 * sp for h2 in avant['heads'])
+
+
+def _syllabes_au_depart(notes):
+    """Une syllabe posée sur l'arrivée d'une liaison de prolongation passe au départ, s'il n'en a pas dans ce couplet : le
+    mot, centré sous les deux têtes, était plus près de la seconde (« pas-sions » se chantait « pa-a-sions »). Un mot qui
+    commence après le milieu des deux têtes est bien écrit sous la seconde : il y reste. De même si le mot d'avant couvre le
+    départ (« Shallclose my », imprimé collé : le départ a sa syllabe, mal lue)."""
+    departs = {(n['voix'], n['pitch'], n['t'] + n['dur']): n for n in notes}
+
+    def au_depart(d, n, v):
+        x0, avant = n.get('_bords', {}).get(v, (n['_x'], -1e9))
+        return v not in d['paroles'] and x0 < (d['_x'] + n['_x']) / 2 and avant < d['_x']
+    for n in sorted((n for n in notes if n.get('liee') and n['paroles']), key=lambda n: n['t'], reverse=True):
+        d = departs.get((n['voix'], n['pitch'], n['t']))
+        for v in [v for v in n['paroles'] if d is not None and au_depart(d, n, v)]:
+            d['paroles'][v] = n['paroles'].pop(v)
 
 
 def _pend(r, st):
@@ -2057,6 +2095,9 @@ def _paroles(sst, idx, syl, parties, mrec, voisins=(None, None), etat=None, cles
                     for n in notes:
                         if n['t'] == a['t'] and not (attaquent and n.get('liee')):
                             n['paroles'][v + 1] = {'texte': s['t'], 'syl': types[i]}
+                            # (bord gauche de la syllabe, bord droit de celle d'avant)
+                            avant = 2 * ligne[i - 1]['x'] - ligne[i - 1]['x0'] if i else -1e9
+                            n.setdefault('_bords', {})[v + 1] = s['x0'], avant
                     recit = a if a.get('_recit') else None
                 elif recit is not None and s['x'] > recit['_x'] \
                         and not any(recit['_x'] < a['_x'] < s['x0'] for a in att):
@@ -2064,6 +2105,7 @@ def _paroles(sst, idx, syl, parties, mrec, voisins=(None, None), etat=None, cles
                         if n['t'] == recit['t'] and v + 1 in n['paroles']:
                             n['paroles'][v + 1].setdefault('suite', []).append((s['t'], types[i]))
         p['_lie_fin'] = fin_mot
+        _syllabes_au_depart(notes)
     deux = [k not in faites and voix_paroles.lignes_de_voix(ns) for k, ns in enumerate(par_portee)]
     for k in range(1, len(sst)):
         if k not in faites and not deux[k]:

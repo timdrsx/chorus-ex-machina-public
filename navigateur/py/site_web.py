@@ -332,6 +332,23 @@ def _omr_site(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True
         _SCAN[0] = False
 
 
+def _qualite_telephone(init, defaut):
+    """Sur un téléphone, méthode rapide (chant.PASSES_RAPIDES) tant que la personne n'a pas choisi la qualité elle-même, aussi pour
+    les projets d'avant ('qualite_choisie', posé par l'interface)."""
+    def regle(r):
+        if r and r.get('qualite', 20) == 20 and not r.get('qualite_choisie'):
+            r['qualite'] = chant.PASSES_RAPIDES
+        return r
+
+    def __init__(self, ident):
+        init(self, ident)
+        regle(self.etat.get('reglages'))
+
+    def reglages_defaut(self):
+        return regle(defaut(self))
+    return __init__, reglages_defaut
+
+
 def _musescore_site(src, out):
     # un projet ouvert depuis un fichier fait par l'appli locale apporte l'export MusicXML de MuseScore : il sert
     if not Path(out).exists():
@@ -352,6 +369,9 @@ def installe():
     api.FORMATS_TEXTE = 'PDF, MusicXML (.musicxml, .mxl) ou image de la partition (.png, .jpg, .tif)'
     api.FORMATS_CORRIGE = ('.musicxml', '.xml', '.mxl')
     api.CORRIGE_TEXTE = 'La version corrigée doit être un fichier MusicXML (.musicxml, .mxl), pas un fichier {ext}.'
+    chant.RAPIDE = True
+    if _js().telephone:
+        projet.Projet.__init__, projet.Projet.reglages_defaut = _qualite_telephone(projet.Projet.__init__, projet.Projet.reglages_defaut)
     projet.synthese = synthese_site
     projet.Projet.generer = _generer_site(projet.Projet.generer)
     projet.Projet._progres_lecture = _progres_site(projet.Projet._progres_lecture)

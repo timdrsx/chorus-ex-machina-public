@@ -100,10 +100,13 @@ for (const n of nomsModeles) {
   ajoute(lourds, '/livraisons/modeles/web/' + n, path.join(DIR_MODELES, n));
   modeles.add('/livraisons/modeles/web/' + n);
 }
+// méthode rapide et essai de vitesse (rapport 31) : mêmes poids que les modèles ci-dessus
+const RAPIDES = ['albus_diffusion_rapide.graphe', 'albus_diffusion_leger.json', 'vocoder_leger.graphe', 'vocoder_leger.json'];
+for (const f of RAPIDES) ajoute(lourds, '/livraisons/modeles/web/' + f, path.join(DIR_MODELES, f));
 // iPhone (rapport 29) : graphes sans poids (navigateur/essais/prepare_legers.py) et onnxruntime sans WebGPU, seulement à la demande
 for (const n of nomsModeles) {
   for (const f of n.endsWith('.onnx') && n !== 'ppocr.onnx' ? [n.replace('.onnx', '_leger.graphe'), n.replace('.onnx', '_leger.json')] : []) {
-    ajoute(demande, '/livraisons/modeles/web/' + f, path.join(DIR_MODELES, f));
+    if (!RAPIDES.includes(f)) ajoute(demande, '/livraisons/modeles/web/' + f, path.join(DIR_MODELES, f));
   }
 }
 for (const f of ['ort.wasm.min.mjs', 'ort-wasm-simd-threaded.mjs', 'ort-wasm-simd-threaded.wasm']) {
@@ -198,7 +201,7 @@ if (APPLI === 'prototype') {
   ajoute(coquille, '/chanter/', Buffer.from(h));
   for (const f of fs.readdirSync(W).filter((f) => /\.(js|mjs|css|svg)$/.test(f))) ajoute(coquille, '/chanter/' + f, path.join(W, f));
   const SW07a = path.join(NAV, 'site');
-  for (const f of ['api.js', 'travail_site.mjs', 'stockage.mjs']) ajoute(coquille, '/chanter/' + f, path.join(SW07a, f));
+  for (const f of ['api.js', 'travail_site.mjs', 'stockage.mjs', 'essai_vitesse.mjs']) ajoute(coquille, '/chanter/' + f, path.join(SW07a, f));
   ajoute(coquille, '/chanter/synthese.mjs', path.join(NAV, 'synthese.mjs'));
   ajoute(coquille, '/chanter/tampons_gpu.mjs', path.join(NAV, 'tampons_gpu.mjs'));  // importé par synthese.mjs (07b)
   ajoute(coquille, '/chanter/appels_python.mjs', path.join(NAV, 'appels_python.mjs'));  // importé par synthese.mjs

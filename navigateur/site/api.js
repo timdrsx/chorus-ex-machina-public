@@ -69,7 +69,10 @@
   // chutes de la page pendant le chant de ce projet, gardées jusqu'à la génération suivante
   window.CHORUS_SITE.trace = (projet) => (memo(CHUTES) ?? []).filter((t) => t.projet === projet)
     .map((t) => `La page est tombée : ${JSON.stringify(t)}`).join('\n') || null;
-  window.CHORUS_SITE.nouveauChant = () => memo(CHUTES, null);
+  window.CHORUS_SITE.nouveauChant = (estimation) => {
+    memo(CHUTES, null);
+    chrono = estimation ? { ...estimation, debut: Date.now() } : null;
+  };
 
   async function demarreMoteur() {
     // site public (site/assemble.mjs) : pret() de site/web/site.mjs d'abord (fichiers lourds en cache, avec
@@ -114,6 +117,7 @@
   function lanceWorker(chant = false) {
     const requete = new URLSearchParams(location.search);
     if (chant) requete.set('chant', '1');
+    if (!q.get('ep') && vitesse?.ep) requete.set('ep', vitesse.ep);
     if (deSuite) requete.set('tombee', '1');
     calcul = null;
     w = new Worker(`${new URL('travail_site.mjs', ICI).pathname}?${requete}`, { type: 'module' });
@@ -125,7 +129,7 @@
       if (m.type === 'mort') { dit(m.texte); return undefined; }  // Python arrêté : rien n'aboutira avant un rechargement
       if (m.type === 'panne') { rejettePret(new Error(m.texte)); return undefined; }
       // pistes faites (compteur anonyme du site public, chantier 07c : il ne reçoit que ce nombre)
-      if (m.type === 'pistes') { dispatchEvent(new CustomEvent('chorus:pistes', { detail: { n: m.n } })); return undefined; }
+      if (m.type === 'pistes') { apprend(); dispatchEvent(new CustomEvent('chorus:pistes', { detail: { n: m.n } })); return undefined; }
       const p = attente.get(m.id);
       attente.delete(m.id);
       p?.ok(m);
@@ -134,7 +138,74 @@
     w.onerror = (e) => rejettePret(new Error(e.message ?? 'Le moteur du site s\'est arrêté.'));
   }
 
-  function auMoteur(m) {
+  // ---- essai de vitesse (rapport 31) : carte graphique ou processeur, le plus rapide sur cet appareil ----
+  // Une carte graphique n'est pas toujours la plus rapide (Pixel 10 : deux fois plus lente que le processeur). Essai d'une dizaine
+  // de secondes au plus sur un appareil ordinaire, avant le premier chant, gardé tant que le navigateur ne change pas. L'iPhone
+  // garde la carte graphique (rapport 29). Une page tombée pendant l'essai de la carte graphique ne la reprend plus.
+  const VITESSE = 'chorus-vitesse', ESSAI = 'chorus-vitesse-essai';
+  let vitesse = memo(VITESSE);
+  if (vitesse?.v !== 1 || vitesse.ua !== navigator.userAgent) vitesse = null;
+  const essaiTombe = memo(ESSAI);
+  memo(ESSAI, null);
+  if (essaiTombe && !vitesse) garde(essaiTombe, null);
+  function garde(wasm, webgpu) {
+    const total = (x) => (x?.final ? 8 * x.pass + x.base + x.final : Infinity);
+    const ep = !wasm ? null : total(webgpu) < total(wasm) ? 'webgpu' : 'wasm';
+    vitesse = { v: 1, ua: navigator.userAgent, wasm, webgpu, ep, correction: {} };
+    memo(VITESSE, vitesse);
+  }
+  addEventListener('pagehide', () => memo(ESSAI, null));
+  const unEssai = (ep, limite) => new Promise((ok) => {
+    const p = new URLSearchParams({ ep, limite, fils: q.get('fils') ?? 4 });
+    const e = new Worker(`${new URL('essai_vitesse.mjs', ICI).pathname}?${p}`, { type: 'module' });
+    const fin = (r) => { clearTimeout(delai); e.terminate(); if (r.erreur) console.warn('essai de vitesse', ep, r.erreur); ok(r.erreur ? null : r); };
+    const delai = setTimeout(() => fin({ erreur: 'trop long' }), 90_000);
+    e.onmessage = ({ data }) => fin(data);
+    e.onerror = (x) => fin({ erreur: x.message ?? 'arrêté' });
+  });
+  let essai = null;
+  window.CHORUS_SITE.essaiVitesse = () => (essai ??= (async () => {
+    await moteurPret;
+    const s = window.CHORUS_SITE.stats;
+    if (s.peu_de_memoire || q.get('ep')) return;
+    if (!vitesse) {
+      const wasm = await unEssai('wasm', 0);
+      let webgpu = null;
+      if (wasm && s.ep === 'webgpu') {
+        memo(ESSAI, wasm);
+        webgpu = await unEssai('webgpu', wasm.pass * 1.5);
+        memo(ESSAI, null);
+      }
+      if (!wasm) return;  // essai impossible : rien ne change
+      garde(wasm, webgpu);
+    }
+    if (vitesse.ep && vitesse.ep !== s.ep) {
+      const r = await new Promise((ok) => {
+        const id = ++suivant;
+        attente.set(id, { m: {}, ok });
+        w.postMessage({ id, type: 'calcul', ep: vitesse.ep });
+      });
+      if (r.fait) s.ep = vitesse.ep;
+    }
+  })().catch((e) => console.warn('essai de vitesse', e)));
+
+  // durée réelle d'un chant contre la durée annoncée : la suivante en tient compte (chaleur, longueur des phrases…)
+  let chrono = null;
+  document.addEventListener('visibilitychange', () => { if (document.hidden) chrono = null; });  // écran éteint : temps faussé
+  function apprend() {
+    const c = chrono;
+    chrono = null;
+    if (!c || !vitesse || c.secondes < 60) return;
+    const k = vitesse.correction[c.cle] ?? 1;
+    vitesse.correction[c.cle] = +Math.min(4, Math.max(.3, k * ((Date.now() - c.debut) / 1000 / c.secondes) ** .7)).toFixed(3);
+    memo(VITESSE, vitesse);
+  }
+
+  async function auMoteur(m) {
+    if (m.methode === 'POST' && /\/generer$/.test(m.chemin)) {
+      await window.CHORUS_SITE.essaiVitesse();
+      if (chrono) chrono.debut = Date.now();
+    }
     return new Promise((ok) => {
       const id = ++suivant;
       attente.set(id, { m: { ...m, type: 'api' }, ok });
@@ -229,34 +300,34 @@
     }
   };
 
-  // Durée annoncée avant de chanter (chantier 07b) : comptes de GET /api/projets/<id>/estimation (api.estimation :
-  // phrases à chanter, secondes chantées, musique × fichiers à mixer) et coefficients par moteur, étalonnés sur des
-  // générations mesurées (site/essais/duree_chant.mjs puis etalonne_duree.mjs ; rapport 07b-hors-ligne-wasm.md).
-  // La qualité (pas de diffusion) multiplie la part chantée (phrases et secondes chantées) : hypothèse, toutes les
-  // mesures sont en qualité standard (20 pas).
-  // WebGPU (2026-12-08, portable, 10 générations de 7 chants du réglage) : écart moyen 15 %, pire 39 %, en
-  // validation croisée par chant.
-  // WASM (2026-12-10, même portable calme, Chrome sans adaptateur WebGPU, 5 générations de 4 chants dont une seule
-  // voix chantée ; rapport 07-beta.md) : écart moyen 4 %, pire 9 %, en validation croisée. ~1,7 s de calcul par
-  // seconde chantée, 2,6 fois WebGPU (« Nada » 158 s contre 61 s), comme le chantier 04b (1,19 × le temps réel).
-  // La mesure du 2026-12-09 (« Nada » 2 582 s, 32 fois le temps chanté) n'a pas été reproduite : portable chargé.
-  const COEFS = {
-    webgpu: { fixe: 47.7, phrase: 0.907, chante: 0, mixage: 0.0598 },
-    wasm: { fixe: 0, phrase: 0.931, chante: 1.74, mixage: 0 },
-  };
+  // Durée annoncée avant de chanter (rapport 31) : comptes de GET /api/projets/<id>/estimation (api.estimation : phrases à
+  // chanter, secondes chantées, musique × fichiers à mixer), essai de vitesse de l'appareil, puis durées réelles de ses chants
+  // d'avant (correction). Seules les passes suivent la qualité : l'étape finale prend toujours le même temps. Étalonnée le 2026-12-27
+  // sur 9 générations du portable (site/essais/duree_chant.mjs, puis etalonne_duree.mjs qui relit cette fonction).
+  // --- durée (début)
+  function secondesChant(c, ep, vitesse) {
+    // l'essai de vitesse sur ce portable : sert là où il n'est pas fait (iPhone)
+    const REFERENCE = { webgpu: { pass: 0.0071, base: 0.032, final: 0.138 }, wasm: { pass: 0.037, base: 0.023, final: 0.545 } };
+    const HAUTEUR = { webgpu: 0.045, wasm: 0.12 };  // courbe de hauteur et paroles : suit la vitesse d'une passe
+    const REEL = { webgpu: 1.1, wasm: 1 };  // calcul d'un vrai chant contre celui de l'essai
+    const cout = (x, e, q) => q * x.pass + x.base + x.final + HAUTEUR[e] * x.pass / REFERENCE[e].pass;
+    const x = vitesse?.[ep]?.final ? vitesse[ep] : REFERENCE[ep];
+    const reste = vitesse?.wasm?.final ? vitesse.wasm.final / REFERENCE.wasm.final : 1;  // mixage : toujours sur le processeur
+    const chant = REEL[ep] * cout(x, ep, c.qualite || 20) * c.secondes_chantees + 0.1 * reste * c.phrases;
+    return 2 * reste + chant + 0.0165 * reste * c.duree_musique * c.fichiers;
+  }
+  // --- durée (fin)
   window.CHORUS_SITE.estimeGeneration = (c) => {
     const s = window.CHORUS_SITE.stats;
     if (!c || !s) return null;
     const ep = s.ep === 'webgpu' ? 'webgpu' : 'wasm';
-    const k = COEFS[ep];
-    const qualite = (c.qualite || 20) / 20;
-    const secondes = (c.lignes ? k.fixe + qualite * (k.phrase * c.phrases + k.chante * c.secondes_chantees) : 2)
-      + k.mixage * c.duree_musique * c.fichiers;
+    const cle = `${ep} ${c.qualite || 20}`;
+    const secondes = secondesChant(c, ep, vitesse) * (c.lignes ? vitesse?.correction[cle] ?? 1 : 1);
     const min = secondes / 60;
     const duree = min < 1.5 ? 'moins de 2 min' : min < 10 ? `environ ${Math.round(min)} min`
       : min < 60 ? `environ ${Math.round(min / 5) * 5} min` : `environ ${Math.floor(min / 60)} h ${String(Math.round(min % 60 / 5) * 5).padStart(2, '0')}`;
     const repris = c.lignes_reprises ? ` (${c.lignes_reprises} déjà chantée${c.lignes_reprises > 1 ? 's' : ''}, reprise${c.lignes_reprises > 1 ? 's' : ''})` : '';
-    return { secondes: Math.round(secondes), ep, lent: ep === 'wasm', duree,
+    return { secondes: Math.round(secondes), cle, ep, lent: ep === 'wasm', duree,
              texte: `Durée estimée : ${duree} pour ${c.lignes} ligne${c.lignes > 1 ? 's' : ''} à chanter${repris}.` };
   };
 

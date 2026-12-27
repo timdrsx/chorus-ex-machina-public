@@ -344,7 +344,7 @@ async function veilleGeneration(id) {
 
 // L'écran est demandé dès l'appui, avant toute attente : Safari le refuse sans geste récent.
 async function lanceGeneration(id, avant = null, suite = false) {
-  if (!suite) window.CHORUS_SITE?.nouveauChant?.();  // iPhone : les chutes d'avant sont oubliées, la carte graphique ressert
+  if (!suite) window.CHORUS_SITE?.nouveauChant?.(derniereEstimation?.id === id ? derniereEstimation : null);  // iPhone : les chutes d'avant sont oubliées, la carte graphique ressert
   ecran?.garde(true, 'lancement');
   try { await avant?.(); await api.envoie('POST', `/api/projets/${id}/generer`, {}); veilleGeneration(id); }
   catch (e) { toast(e.message, true); }
@@ -2581,6 +2581,12 @@ async function estimationComptes(id) {
 async function majEstimation() {
   const n = ++estimationEnCours;
   if (!$('#estimation')) return;
+  if (window.CHORUS_SITE?.essaiVitesse) {
+    const attend = setTimeout(() => { const p = $('#estimation'); if (n === estimationEnCours && p && !p.textContent) p.textContent = 'Essai de la vitesse de cet appareil…'; }, 300);
+    await window.CHORUS_SITE.essaiVitesse();
+    clearTimeout(attend);
+  }
+  if (n !== estimationEnCours) return;
   const c = await estimationComptes(etat.id);
   const e = c && window.CHORUS_SITE.estimeGeneration(c);
   const el = $('#estimation');
@@ -2726,7 +2732,8 @@ function vueReglages() {
       </details>
       <details class="carte pli" ${pli}>
         <summary><h2>Chant</h2></summary>
-        <label class="champ"><span>Qualité du rendu</span><select id="r-qualite">${opt({ 4: 'Rapide (brouillon)', 20: 'Standard', 40: 'Maximale (plus lent)' }, String(r.qualite))}</select></label>
+        <label class="champ"><span>Qualité du rendu</span><select id="r-qualite">${opt(SITE ? { 4: 'Brouillon', 8: 'Rapide', 20: 'Meilleure qualité (plus long)', 40: 'Maximale (bien plus long)' }
+          : { 4: 'Rapide (brouillon)', 20: 'Standard', 40: 'Maximale (plus lent)' }, String(!SITE && r.qualite === 8 ? 20 : r.qualite))}</select></label>
         <label class="champ"><span>Vibrato sur les notes longues</span><input type="range" id="r-vibrato" min="0" max="2" step="0.1" value="${r.vibrato}"></label>
         <label class="case"><input type="checkbox" id="r-resp" ${r.respirations ? 'checked' : ''}>Respirations audibles avant les phrases</label>
         ${noms.length > 1 ? `<label class="champ"><span>Voix chantées</span><select id="r-seulement"><option value="">Toutes les lignes</option>${noms.map(n => `<option value="${esc(n)}" ${n === r.seulement ? 'selected' : ''}>Seulement « ${esc(n)} » (les autres au piano)</option>`).join('')}</select></label>` : ''}
@@ -2870,7 +2877,7 @@ function vueReglages() {
   if ($('#r-po')) { $('#r-po').onchange = e => sauveReglages({ points_orgue: r.points_orgue = +e.target.value }); $('#r-pause').onchange = e => sauveReglages({ pause_po: r.pause_po = +e.target.value }); }
 
   // chant et mixage
-  $('#r-qualite').onchange = e => sauveReglages({ qualite: r.qualite = +e.target.value });
+  $('#r-qualite').onchange = e => sauveReglages({ qualite: r.qualite = +e.target.value, qualite_choisie: r.qualite_choisie = true });
   $('#r-vibrato').onchange = e => sauveReglages({ vibrato: r.vibrato = +e.target.value });
   $('#r-resp').onchange = e => sauveReglages({ respirations: r.respirations = e.target.checked });
   if ($('#r-seulement')) $('#r-seulement').onchange = e => choisitSeulement(e.target.value || null);

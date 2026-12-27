@@ -26,13 +26,17 @@ const DONNEES = process.argv.includes('--donnees') ? process.argv[process.argv.i
 const puppeteer = createRequire(path.resolve(DONNEES, 'navigateur/package.json'))('puppeteer-core');
 
 const arg = (nom, d = null) => (process.argv.includes(nom) ? process.argv[process.argv.indexOf(nom) + 1] : d);
-const AVEC_VALEUR = new Set(['--donnees', '--dossier', '--port', '--sortie', '--captures']);
+const AVEC_VALEUR = new Set(['--donnees', '--dossier', '--port', '--sortie', '--captures', '--qualite']);
 const fichiers = process.argv.slice(2).filter((x, i, a) => !x.startsWith('--') && !AVEC_VALEUR.has(a[i - 1]));
 const DOSSIER = arg('--dossier', 'site/dist-web');
 const PORT = Number(arg('--port', 8658));
 const SANS_WEBGPU = process.argv.includes('--sans-webgpu');
 const SEULE_VOIX = process.argv.includes('--seule-voix');
 const SANS_GENERER = process.argv.includes('--sans-generer');
+// --qualite 8|20 : choisie dans les réglages ; --telephone : Chrome se présente comme un téléphone Android (rapport 31)
+const QUALITE = arg('--qualite');
+const TELEPHONE = process.argv.includes('--telephone');
+const ANDROID = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/159.0.0.0 Mobile Safari/537.36';
 const SORTIE = arg('--sortie', `livraisons/07b/duree_${SANS_WEBGPU ? 'wasm' : 'webgpu'}.json`);
 const CAPTURES = arg('--captures');
 const CHROME = process.env.CHROME ?? 'C:/Program Files/Google/Chrome/Application/chrome.exe';
@@ -47,7 +51,7 @@ if (Number(autres) > 0) { console.error(`Refusé : un autre Chrome d'essai tourn
 
 if (!process.argv.includes('--sans-assembler')) {
   dit('Assemblage du site (interface complète)…');
-  execFileSync(process.execPath, ['site/assemble.mjs', '--sortie', DOSSIER, '--appli', 'web', '--sans-compteur'],
+  execFileSync(process.execPath, ['site/assemble.mjs', '--donnees', DONNEES, '--sortie', DOSSIER, '--appli', 'web', '--sans-compteur'],
     { stdio: ['ignore', 'ignore', 'inherit'] });
 }
 fs.mkdirSync(path.dirname(SORTIE), { recursive: true });
@@ -59,7 +63,7 @@ const res = { sans_webgpu: SANS_WEBGPU, machine: { coeurs: os.cpus().length, pro
 
 const navigateur = await puppeteer.launch({
   executablePath: CHROME, headless: 'new', userDataDir: PROFIL, protocolTimeout: 7200_000,
-  args: ['--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-component-update',
+  args: [...(TELEPHONE ? [`--user-agent=${ANDROID}`] : []), '--no-first-run', '--no-default-browser-check', '--disable-background-networking', '--disable-component-update',
          '--disable-sync',
          // un seul --disable-features (Chrome ne garde que le dernier) : remplissage automatique (requêtes de Chrome
          // à Google sur le formulaire de dépôt), et, pour --sans-webgpu, WebGPU : navigator.gpu reste, mais
@@ -123,6 +127,17 @@ try {
       await page.waitForSelector('#lancer', { timeout: 120_000 });
       await page.waitForFunction(() => /min|s\b/.test(document.getElementById('estimation')?.textContent ?? ''), { timeout: 120_000, polling: 500 })
         .catch(() => null);
+      e.qualite_defaut = await page.$eval('#r-qualite', (x) => x.value);
+      if (e.qualite_defaut !== (TELEPHONE ? '8' : '20')) echec(`${f} : qualité par défaut ${e.qualite_defaut}`);
+      if (QUALITE && QUALITE !== e.qualite_defaut) {
+        const avant = await page.$eval('#estimation', (x) => x.textContent);
+        await page.evaluate((v) => { const s = document.getElementById('r-qualite'); s.value = v; s.onchange({ target: s }); }, QUALITE);
+        await page.waitForFunction((a) => document.getElementById('estimation').textContent !== a, { timeout: 15_000 }, avant).catch(() => null);
+        await new Promise((ok) => setTimeout(ok, 2000));
+      }
+      e.vitesse = await page.evaluate(() => JSON.parse(localStorage.getItem('chorus-vitesse')));
+      e.ep = await page.evaluate(() => window.CHORUS_SITE.stats.ep);
+      dit(`essai de vitesse : ${JSON.stringify(e.vitesse)} ; calcul ${e.ep}`);
       e.annonce = await page.$eval('#estimation', (x) => x.textContent.trim()).catch(() => null);
       e.compte = (await api('GET', `/api/projets/${ident}/estimation`)).json;
       e.estimation = await page.evaluate((c) => window.CHORUS_SITE.estimeGeneration?.(c) ?? null, e.compte);
@@ -171,6 +186,8 @@ try {
       e.message = tr?.message;
       e.detail = tr?.detail;
       e.mp3 = (tr?.fichiers ?? []).length;
+      e.correction = await page.evaluate(() => JSON.parse(localStorage.getItem('chorus-vitesse'))?.correction);
+      e.calcul = await page.evaluate(async () => (await window.CHORUS_SITE.diag())?.stats).catch(() => null);
       await capture(`pistes-${path.basename(f, path.extname(f))}`);
       if (tr?.etat !== 'fini') {
         echec(`${f} : génération ${tr?.etat} (${tr?.message} ; ${String(tr?.detail ?? '').slice(0, 300)})`);

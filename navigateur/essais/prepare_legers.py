@@ -6,6 +6,9 @@ onnxruntime copie un modèle ordinaire dans sa mémoire WebAssembly, y pose ses 
 (« constant folding ») : trois copies dans une mémoire qui ne rétrécit jamais. Ici la page convertit les poids elle-même
 (synthese.mjs, ouvreLeger) et onnxruntime les prend directement, sur la carte graphique le cas échéant. Mêmes calculs.
 
+  albus_diffusion_rapide.graphe : la diffusion en méthode rapide (essais/greffe_solveur.py, rapport 31), sur les mêmes poids et la
+    même table : 0,3 Mo de plus à télécharger, pas un second modèle.
+
   navigateur/.outils/Scripts/python.exe -X utf8 navigateur/essais/prepare_legers.py [dossier des modèles] [--controle]
 --controle : sortie de chaque modèle léger comparée à l'ordinaire (onnxruntime natif, entrées au hasard)."""
 import json
@@ -15,6 +18,9 @@ from pathlib import Path
 import numpy as np
 import onnx
 from onnx import TensorProto, helper
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'essais'))
+from greffe_solveur import greffe  # noqa: E402
 
 DOSSIER = Path(next((a for a in sys.argv[1:] if not a.startswith('--')), 'livraisons/04/modeles/web'))
 NOMS = ['albus_avant', 'albus_diffusion', 'linguistique', 'hauteur', 'vocoder']
@@ -29,9 +35,11 @@ def graphes(g):
                 yield from graphes(a.g)
 
 
-def allege(nom):
+def allege(nom, rapide=False):
     octets = (DOSSIER / f'{nom}.onnx').read_bytes()
     m = onnx.load_from_string(octets)
+    if rapide:
+        m = greffe(m)
     table, place = [], 0
     tous = list(graphes(m.graph))
     usages = {}
@@ -65,6 +73,11 @@ def allege(nom):
             g.initializer.remove(i)
             g.initializer.append(neuf)
     b = m.SerializeToString()
+    if rapide:
+        assert json.loads((DOSSIER / f'{nom}_leger.json').read_text())['poids'] == table  # la table de l'ordinaire sert aux deux
+        (DOSSIER / f'{nom}_rapide.graphe').write_bytes(b)
+        print(f'{nom} rapide : graphe {len(b) / 1e6:.2f} Mo')
+        return
     (DOSSIER / f'{nom}_leger.graphe').write_bytes(b)
     (DOSSIER / f'{nom}_leger.json').write_text(json.dumps({'fichier': f'{nom}.poids', 'taille': place, 'poids': table}))
     print(f'{nom} : graphe {len(b) / 1e6:.2f} Mo, {len(table)} poids, {place / 1e6:.0f} Mo en float32')
@@ -102,6 +115,7 @@ def entrees(s, T=200, N=20):
 if __name__ == '__main__':
     for nom in NOMS:
         allege(nom)
+    allege('albus_diffusion', rapide=True)
     if '--controle' in sys.argv:
         import onnxruntime as ort
         for nom in NOMS:

@@ -12,6 +12,8 @@ import { Stockage } from './stockage.mjs';
 import { peuDeMemoire } from './memoire_wasm.mjs';
 
 const q = new URLSearchParams(self.location.search);
+// téléphone (hors iPhone, laissé tel quel en attendant sa mesure) : méthode rapide par défaut (site_web._qualite_telephone)
+const TELEPHONE = !peuDeMemoire() && (navigator.userAgentData?.mobile || /Android|Mobi/.test(navigator.userAgent));
 const dit = (texte) => postMessage({ type: 'etat', texte });
 const signale = (ou) => (e) => console.error(ou, e?.errno !== undefined ? `ErrnoError ${e.errno}` : e, e?.stack ?? '');
 const taches = new Set();
@@ -94,6 +96,7 @@ self.chorusSite = {
   stemsFinis: (ident) => { stockage.stemsFinis(ident).catch(signale('stemsFinis')); },
   synchronise: () => stockage.synchronise(),
   peuDeMemoire,  // iPhone, iPad
+  telephone: TELEPHONE,
   pistesFaites: (n) => postMessage({ type: 'pistes', n }),
   // premier scan (site_web._installe_scans) : partie JavaScript de homr, modèles téléchargés avec leur progression
   installeHomr() {
@@ -129,7 +132,7 @@ const pret = (async () => {
   S.reprend.callPromising().catch(signale('reprise'));  // lectures et générations coupées par la fermeture de l'onglet
   // pendant un calcul long, l'OPFS suit (un onglet fermé reprend où il en était)
   setInterval(() => { if (taches.size) stockage.synchronise().catch(signale('synchronise')); }, 3000);
-  postMessage({ type: 'pret', stats: m.stats });
+  postMessage({ type: 'pret', stats: { ...m.stats, peu_de_memoire: peuDeMemoire(), telephone: TELEPHONE } });
 })();
 pret.catch((e) => postMessage({ type: 'panne', texte: String(e?.message ?? e), pile: String(e?.stack ?? '') }));
 
@@ -186,6 +189,16 @@ onmessage = async ({ data: m }) => {
     let reste = TAILLE_MODELES;
     try { reste = await resteHomr(); } catch { /* pas de cache : tout est à télécharger */ }
     postMessage({ id: m.id, scans: { reste, taille: TAILLE_MODELES, ep: EP_SCANS, stats: homrStats } });
+    return;
+  }
+  if (m.type === 'calcul') {  // carte graphique ou processeur (api.js, essaiVitesse) ; pendant un chant, rien ne change
+    let fait = false;
+    try {
+      await pret;
+      fait = stats.ep === m.ep || (!taches.size && !CHANT);
+      if (fait) await self.chorus.choisit(m.ep);
+    } catch (e) { fait = false; console.error('choix du calcul', e); }
+    postMessage({ id: m.id, fait });
     return;
   }
   if (m.type !== 'api') return;

@@ -93,6 +93,10 @@
 !navigateur/essais/*.py
 !navigateur/essais/*.mjs
 !navigateur/essais/*.html
+!navigateur/mesure/
+!navigateur/mesure/*.mjs
+!navigateur/mesure/*.html
+!navigateur/mesure/*.css
 # chantier 07a : le site (interface de l'appli servie par le moteur du navigateur)
 !navigateur/site/
 !navigateur/site/*.mjs

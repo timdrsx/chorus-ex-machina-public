@@ -45,6 +45,7 @@ const morceau = () => (memoirePartagee.reduite ? MORCEAU_REDUIT : MORCEAU);
 // tampons WebGPU gardés d'un calcul à l'autre (tampons_gpu.mjs) ; ?garde=<Mo> pour les essais
 const GARDE_TAMPONS = Number(new URLSearchParams(self.location.search).get('garde') ?? 0) * 1e6;
 const MARGE = 32;
+const PASSES_RAPIDES = 8;  // chant.PASSES_RAPIDES
 const HOP = 512;
 const PHASES = '/generator/m_source/l_sin_gen/RandomUniform_output_0';
 const BRUIT = '/generator/m_source/l_sin_gen/RandomNormalLike_output_0';
@@ -70,7 +71,7 @@ async function octetsModele(nom, stats) {
   return new Uint8Array(await (await reponseModele(nom, stats)).arrayBuffer());
 }
 
-async function reponseModele(nom, stats) {
+export async function reponseModele(nom, stats) {
   const url = MODELES + nom;
   let cache = null;
   let rep = null;
@@ -102,8 +103,9 @@ function versFloat32(u16, out, a) {
 
 // Ouvre un modèle sans que ses poids passent par la mémoire d'onnxruntime (navigateur/essais/prepare_legers.py) : les poids
 // float16 de <nom>.onnx (blob, lu par morceaux) deviennent des données externes en float32. Mêmes calculs, au bit près.
-export async function modeleLeger(nom, blob) {
-  const [g, t] = await Promise.all([fetch(`${MODELES}${nom}_leger.graphe`), fetch(`${MODELES}${nom}_leger.json`)]);
+// sorte : 'rapide' pour la diffusion en méthode rapide (mêmes poids, rapport 31).
+export async function modeleLeger(nom, blob, sorte = 'leger') {
+  const [g, t] = await Promise.all([fetch(`${MODELES}${nom}_${sorte}.graphe`), fetch(`${MODELES}${nom}_leger.json`)]);
   if (!g.ok || !t.ok) return null;  // non préparé : le modèle ordinaire sert
   const graphe = new Uint8Array(await g.arrayBuffer());
   const table = await t.json();
@@ -195,13 +197,14 @@ export async function diffuseParMorceaux(ort, session, feeds, lance = (f) => f()
 // tampons : 'recycle' (défaut) : tampons WebGPU recyclés et rendus après chaque calcul (tampons_gpu.mjs, chantier
 // 07b) ; 'onnx' : cache d'onnxruntime-web seul (processus GPU jusqu'à 12 Go).
 async function moteurs(stats, ep, voc, ht, cache, tampons) {
-  const recycle = ep === 'webgpu' && tampons !== 'onnx';
+  let recycle = ep === 'webgpu' && tampons !== 'onnx';
   if (recycle) stats.recyclage = installeRecyclage();
   const webgpu = cache ? { name: 'webgpu', storageBufferCacheMode: cache } : 'webgpu';
-  const session = async (nom, e) => {
+  const session = async (nom, e, graphe = null) => {
     const t = performance.now();
     const options = { executionProviders: e === 'webgpu' ? [webgpu, 'wasm'] : ['wasm'], graphOptimizationLevel: 'all' };
-    const leger = peuDeMemoire() ? await modeleLeger(nom.replace('.onnx', ''), async () => (await reponseModele(nom, stats)).blob()) : null;
+    const leger = graphe || peuDeMemoire() ? await modeleLeger(nom.replace('.onnx', ''), async () => (await reponseModele(nom, stats)).blob(), graphe ?? undefined) : null;
+    if (graphe && !leger) return null;
     // hors de l'attente : un téléchargement n'arrête pas les autres calculs
     const o = leger ? leger.graphe : await octetsModele(nom, stats);
     const s = await unParUn(() => ort.InferenceSession.create(o, leger ? { ...options, externalData: leger.externalData } : options));
@@ -213,13 +216,22 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
   // voix.json (prepare_modeles.py) : voix dont le modèle acoustique est le même fichier (Albus et Llane) ; un seul
   // téléchargement et une seule session pour elles
   const partage = await fetch(MODELES + 'voix.json').then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-  const sessionsVoix = (b) => {
+  // diffusion : une seule des deux méthodes (ordinaire, rapide) ouverte à la fois
+  const diffusions = {};
+  const rend = (s) => Promise.resolve(s).then((x) => x && unParUn(() => x.release())).catch(() => {});
+  const sessionsVoix = async (b, rapide) => {
     const p = partage[b] ?? b;
-    return (voix[p] ??= Promise.all([session(`${p}_avant.onnx`, 'wasm'), session(`${p}_diffusion.onnx`, ep)]));
+    if (diffusions[p] && diffusions[p].rapide !== rapide) {
+      const vieille = diffusions[p].s;
+      delete diffusions[p];
+      await rend(vieille);
+    }
+    voix[p] ??= session(`${p}_avant.onnx`, 'wasm');
+    diffusions[p] ??= { rapide, s: session(`${p}_diffusion.onnx`, ep, rapide ? 'rapide' : null) };
+    return Promise.all([voix[p], diffusions[p].s]);
   };
   const choisis = (feeds, s) => Object.fromEntries(s.inputNames.map((k) => [k, feeds[k]]));
   const hauteur = {};
-  const eph = ht === 'auto' ? ep : ht;
 
   // Après une erreur de calcul, la session d'onnxruntime-web est rendue et refaite au prochain appel : en WebGPU, un
   // nouveau calcul sur une session qui a échoué bloque le fil du Worker (onnxruntime-web 1.31.1, chantier
@@ -230,7 +242,9 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
     else if (genre === 'hauteur') [s, hauteur.h] = [hauteur.h, undefined];
     else if (genre === 'acoustique') {
       const p = partage[banque] ?? banque;
-      [s, voix[p]] = [voix[p], undefined];
+      s = Promise.all([voix[p], diffusions[p]?.s]);
+      delete voix[p];
+      delete diffusions[p];
     } else {
       const e = voc === 'auto' ? ep : voc;
       [s, vocodeur[e]] = [vocodeur[e], undefined];
@@ -242,8 +256,8 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
 
   // Tous les modèles hors de la mémoire (carte graphique comprise) ; le calcul suivant les rouvre. iPhone, avant le mixage.
   async function libere() {
-    const s = (await Promise.all([...Object.values(voix), ...Object.values(vocodeur), ...Object.values(hauteur)])).flat().filter(Boolean);
-    for (const x of [voix, vocodeur, hauteur]) for (const k of Object.keys(x)) delete x[k];
+    const s = (await Promise.all([...Object.values(voix), ...Object.values(diffusions).map((d) => d.s), ...Object.values(vocodeur), ...Object.values(hauteur)])).flat().filter(Boolean);
+    for (const x of [voix, diffusions, vocodeur, hauteur]) for (const k of Object.keys(x)) delete x[k];
     for (const x of new Set(s)) await unParUn(() => x.release());
     if (recycle) await unParUn(() => vide(0));
   }
@@ -272,11 +286,15 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
       const s = await hauteur.l;
       sortie = (await unParUn(() => s.run(choisis(feeds, s)))).encoder_out;
     } else if (genre === 'hauteur') {
-      hauteur.h ??= session('hauteur.onnx', eph);
+      hauteur.h ??= session('hauteur.onnx', ht === 'auto' ? ep : ht);
       const s = await hauteur.h;
       sortie = (await unParUn(() => s.run(choisis(feeds, s)))).pitch_pred;
     } else if (genre === 'acoustique') {
-      const [avant, diffusion] = await sessionsVoix(banque);
+      let [avant, diffusion] = await sessionsVoix(banque, Number(feeds.steps.data[0]) === PASSES_RAPIDES);
+      if (!diffusion) {  // méthode rapide introuvable (hors ligne…) : l'ordinaire, à 20 passes
+        feeds = { ...feeds, steps: new ort.Tensor('int64', BigInt64Array.of(20n), feeds.steps.dims) };
+        [avant, diffusion] = await sessionsVoix(banque, false);
+      }
       const { condition } = await unParUn(() => avant.run(choisis(feeds, avant)));
       const entrees = choisis({ ...feeds, condition }, diffusion);
       sortie = peuDeMemoire() && condition.dims[1] > DIFFUSION_MORCEAU + 2 * DIFFUSION_MARGE
@@ -315,8 +333,20 @@ async function moteurs(stats, ep, voc, ht, cache, tampons) {
 
   const encodeur = await createMp3Encoder();
 
+  // Carte graphique ou processeur, selon l'essai de vitesse de l'appareil (site/essai_vitesse.mjs) : avant un chant, jamais pendant
+  async function choisit(e) {
+    if (e === ep) return;
+    await libere();
+    if (e === 'webgpu' && tampons !== 'onnx') {
+      recycle = true;
+      stats.recyclage = installeRecyclage();
+    }
+    stats.ep = ep = e;
+  }
+
   globalThis.chorus = {
     libere,
+    choisit,
     // appelé par Python : les tableaux numpy sont copiés tout de suite (avant toute attente), car Pyodide
     // libère ses mandataires au retour de l'appel
     onnx(genre, banque, noms, tableaux) {

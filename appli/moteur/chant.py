@@ -99,6 +99,16 @@ ACOUSTIQUE_ALLEGE = 'acoustique_fp16.onnx'
 # niveau un peu plus fort (+0,4 à +0,9 dB selon les bandes, effacé par le mixage qui ramène chaque piste au même
 # niveau).
 PASSES_BROUILLON = 4
+# Réglage « rapide » du site (rapport 31) : 8 passes d'une méthode plus précise, greffée dans le modèle du site seulement. Hors du
+# site (RAPIDE faux), un projet réglé ainsi se chante en qualité standard : 8 passes ordinaires seraient deux fois moins justes.
+PASSES_RAPIDES = 8
+RAPIDE = False
+
+
+def passes(qualite):
+    return 20 if qualite == PASSES_RAPIDES and not RAPIDE else qualite
+
+
 VOCODEUR_BROUILLON = 'vocodeur_2d_int8_e012_fp16_morceaux.onnx'
 
 

@@ -901,7 +901,7 @@ class Projet:
             syl, _ = P.ligne(L['evts'])
             syl = {i: (tuple(t), n, tuple(sorted(vv))) for i, (t, n, vv) in syl.items()}
             p = {'transpose': int(v.get('transpose', 0)), 'gender': float(v.get('gender', 0)),
-                 'tension': float(v.get('tension', 0)), 'steps': int(r.get('qualite', 20)),
+                 'tension': float(v.get('tension', 0)), 'steps': chant.passes(int(r.get('qualite', 20))),
                  'vibrato': float(r.get('vibrato', 1.0)), 'respirations': bool(r.get('respirations', True))}
             # modèle de hauteur de la voix (hauteur.py, chantier voix 1) par défaut, aussi pour les projets d'avant ;
             # 'main' : l'ancienne courbe faite main (chant.f0_courbe)

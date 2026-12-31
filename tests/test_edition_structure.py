@@ -363,3 +363,40 @@ def test_premiere_mesure_trop_longue_se_lit(tmp_path, monkeypatch):
     P.lire()
     assert P.etat['statut'] == 'pret', P.etat.get('erreur')
     assert (P.dir / 'controle.musicxml').exists()
+
+
+def _note(h, d, typ, extra=''):
+    tete = '<rest/>' if h is None else f'<pitch><step>{h[0]}</step><octave>{h[1]}</octave></pitch>'
+    return f'<note{extra}>{tete}<duration>{d}</duration><voice>1</voice><type>{typ}</type></note>'
+
+
+def _deux_portees(alto):
+    """Sopranes et altis sur deux portées (ce que montre l'éditeur) : la ronde des sopranes lue avant les croches."""
+    tete = ('<attributes><divisions>{}</divisions><time><beats>4</beats><beat-type>4</beat-type></time>'
+            '<clef><sign>G</sign><line>2</line></clef></attributes>')
+    soprano = _note('D5', 8, 'whole') + ''.join(_note(h, 1, 'eighth') for h in ('A4', 'A4', 'A4', 'G4', 'F4', 'G4'))
+    return ('<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><part-list>'
+            '<score-part id="P1"><part-name>Soprano</part-name></score-part>'
+            '<score-part id="P2"><part-name>Alto</part-name></score-part></part-list>'
+            f'<part id="P1"><measure number="1">{tete.format(2)}{soprano}</measure></part>'
+            f'<part id="P2"><measure number="1">{tete.format(4)}{alto}</measure></part></score-partwise>')
+
+
+@pytest.mark.parametrize('cache', [True, False])
+def test_silence_de_depart_d_un_pupitre_sur_une_autre_portee(tmp_path, cache):
+    # l'alto entre au 2e temps au même rythme : les croches des sopranes aussi, même avec un silence invisible de trop
+    alto = (_note(None, 4, 'quarter') + (_note(None, 12, 'half', ' print-object="no"') if cache else '')
+            + ''.join(_note('F4', 2, 'eighth') for _ in range(6)))
+    E = _edition(tmp_path, _deux_portees(alto))
+    E.applique('voix', E.index()['portees'][0][0]['id'])
+    v = _voix(E, 0, 0)
+    assert v['1'][0] == (0, '-', 1) and [x[0] for x in v['1'][1:]] == [1, 1.5, 2, 2.5, 3, 3.5]
+    assert v['2'] == [(0, 'D5', 4)]
+
+
+def test_silence_de_depart_d_une_portee_a_un_autre_rythme(tmp_path):
+    alto = _note(None, 4, 'quarter') + ''.join(_note('F4', 4, 'quarter') for _ in range(3))
+    E = _edition(tmp_path, _deux_portees(alto))
+    E.applique('voix', E.index()['portees'][0][0]['id'])
+    v = _voix(E, 0, 0)
+    assert [x[0] for x in v['1']] == [0, 0.5, 1, 1.5, 2, 2.5, 3] and v['1'][-1] == (3, '-', 1)

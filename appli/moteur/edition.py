@@ -1176,12 +1176,29 @@ class Edition:
                 self._tie(prec, 'start', False)
             self._tie(el, 'stop', False)
 
+    def _meme_entree(self, part, mi, evs, manque, div):
+        """Une voix d'une autre portée commence la mesure par ce silence, puis chante exactement au rythme de evs (un
+        silence invisible, de trop dans la lecture, ne compte pas)."""
+        rythme = [(e[1] / div, self._silence_seul(e)) for e in evs]
+        for autre in self.root.findall('part'):
+            mesures = autre.findall('measure')
+            if autre is part or mi >= len(mesures):
+                continue
+            d = self._divisions(autre, mesures[mi])
+            for es in self._voix_mesure(mesures[mi])[0].values():
+                es = [e for e in es if not all(n.get('print-object') == 'no' for n in e[2])]
+                if (es and es[0][0] == 0 and self._silence_seul(es[0]) and es[0][1] / d == manque / div
+                        and [(e[1] / d, self._silence_seul(e)) for e in es[1:]] == rythme):
+                    return True
+        return False
+
     def op_voix(self, ident, voix=None):
         """La note (et son accord) est chantée en même temps que les notes qui la suivent : elle passe, au même
         instant, dans une voix à part de la même portée (une voix qui n'y chante pas, sinon une nouvelle), avec des
         silences autour ; la suite de sa voix avance à sa place. Une voix complète qui devient trop courte reçoit le
         silence qui manque : au début si une autre voix de la portée commence par un silence de cette durée (elle
-        chante alors en même temps que cette voix), sinon à la fin. Renvoie la voix d'arrivée."""
+        chante alors en même temps que cette voix), ou une voix d'une autre portée au même rythme (l'éditeur montre une
+        portée par pupitre) ; sinon à la fin. Renvoie la voix d'arrivée."""
         pi, mi, part, m, el = self._trouve(ident)
         div = self._divisions(part, m)
         attendu = self._attendu(part, m)
@@ -1214,6 +1231,7 @@ class Edition:
             manque = attendu - fin_apres
             debut_silence = any(voix_m[w] and voix_m[w][0][0] == 0 and voix_m[w][0][1] == manque
                                 and self._silence_seul(voix_m[w][0]) for w in portee if w != voix)
+            debut_silence = debut_silence or self._meme_entree(part, mi, evs, manque, div)
             if debut_silence:
                 for e in evs:
                     e[0] += manque

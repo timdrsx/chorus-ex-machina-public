@@ -750,6 +750,10 @@ MUTATIONS = [
     # éditeur du site (chantier éditeur de partition) : corrections d'un choriste qui ne sont pas « une note »
     ('edition_voix_silence_debut', "Éditeur : la voix qui reste reprend le silence de départ de l'autre voix",
      'appli/moteur/edition.py', "            if debut_silence:\n", "            if False:\n"),
+    ('edition_voix_silence_autre_portee', "Éditeur : le silence de départ d'un pupitre au même rythme, sur une autre portée, vaut aussi",
+     'appli/moteur/edition.py', "debut_silence or self._meme_entree(part, mi, evs, manque, div)", "debut_silence"),
+    ('edition_voix_silence_autre_rythme', "Éditeur : le silence de départ d'une portée à un autre rythme ne vaut pas",
+     'appli/moteur/edition.py', "for e in es[1:]] == rythme):", "for e in es[1:]] != []):"),
     ('edition_voix_libre', "Éditeur : une note mise à part va dans une voix qui ne chante pas dans la mesure",
      'appli/moteur/edition.py', "voix = libres[0] if libres else", "voix = None if libres else"),
     ('edition_voix_occupee', "Éditeur : une note mise à part ne va pas dans une voix qui chante déjà",

@@ -4,7 +4,7 @@
 // Un choriste corrige lui-même ce que la lecture d'un scan a manqué, à la souris et au clavier, comme sur le site :
 // 1. le site est assemblé (interface complète) et servi ; page 2 du faux scan 027 du réglage
 //    (150 dpi) en PDF, lue par homr dans la page ;
-// 2. mesures 2, 4 et 6 de la portée du haut (ronde lue AVANT les croches au lieu de pendant, silence caché de trop) :
+// 2. mesures 2, 4 et 6 des sopranes et des altis (ronde lue AVANT les croches au lieu de pendant, silence caché de trop) :
 //    le silence caché, montré en gris, est cliqué puis supprimé (Suppr) ; la ronde est cliquée, puis « Tenue pendant
 //    les suivantes » ;
 // 3. notes justes contre la vérité de la page (site/essais/editeur_verite.py, comme essais/banc_scans.compare_page),
@@ -167,7 +167,9 @@ try {
   // ---- 2. corrections à la souris ----
   const etatMesure = (mi) => page.evaluate((mi) => {
     const l = ed.index.portees[0].filter((x) => x.mesure === mi);
-    return { caches: l.filter((x) => x.cache).map((x) => x.id), rondes: l.filter((x) => x.voix === '1' && x.type === 'whole' && !x.silence && !x.accord).map((x) => x.id),
+    // une portée par pupitre : le silence caché de la page est chez les altis, la ronde chez les sopranes
+    const haut = ed.index.portees.slice(0, ed.index.portees.length / 2).flat().filter((x) => x.mesure === mi);
+    return { caches: haut.filter((x) => x.cache).map((x) => x.id), rondes: l.filter((x) => x.voix === '1' && x.type === 'whole' && !x.silence && !x.accord).map((x) => x.id),
       comptes: ed.index.comptes[0][mi]?.[1] ?? null, attendu: ed.index.comptes[0][mi]?.[0] ?? null };
   }, mi);
   for (const mi of MESURES) {
@@ -362,8 +364,11 @@ try {
     && ed.index.portees[0].length === 5 && document.querySelector('#v-lu svg'), { timeout: 300_000, polling: 500 });
   await calme();
   const tri = await page.evaluate(() => ({ id: ed.index.portees[0][0].id, comptes: ed.index.comptes[0][0] }));
-  // la mesure est douteuse (2,5 temps au lieu de 2) : « Suivante ▶ » l'ouvre et choisit sa première note
+  // la mesure est douteuse (2,5 temps au lieu de 2) : « Suivante ▶ » l'ouvre sur sa note la plus douteuse ; le choriste
+  // clique la première des trois croches
   await clique('#d-suiv');
+  await calme();
+  await clique(`${await vise(tri.id)} .notehead`);  // la tête : le milieu du groupe, syllabe comprise, est vide
   await calme();
   const choisie = await page.evaluate(() => ed.sel);
   const bouton = await page.evaluate(() => document.querySelector('#p-nolet')?.innerText ?? null);

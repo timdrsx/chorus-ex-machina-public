@@ -327,7 +327,7 @@ def phrases(evts, tmap, transpose, syllabes):
 
 # version du placement des phonèmes : entre dans la clé du cache des lignes (projet.taches), pour que les lignes
 # chantées avec un ancien placement soient rechantées
-VERSION_PLAN = 3
+VERSION_PLAN = 4
 REPRISE = 0.08  # durée (s) de la fermeture qui sépare une note répétée sans syllabe de la précédente (chantier L)
 VOYELLE_GARDEE = 0.45  # part de sa durée qu'une voyelle garde quand les consonnes voisines la grignotent
 
@@ -394,6 +394,12 @@ FINALE_LONGUE = 0.11    # s : consonne finale d'une note de NOTE_LONGUE s ou plu
 FINALE_CAP = 0.2        # s : au plus, toutes les finales d'une note longue (0,16 s sinon), et 30 % de la note
 ATTAQUE_COURTE = 0.07   # s : consonne d'attaque après une voyelle de NOTE_COURTE s ou moins (durée fixe d'avant)
 ATTAQUE_LONGUE = 0.10   # s : après une voyelle de NOTE_LONGUE s ou plus (toujours dans la place « room »)
+GLISSANTES = {'y', 'w', 'uy'}  # semi-voyelles (« na-tion », « roi », « nuit »), quelle que soit la table de phonèmes
+GLISSANTE = 0.06        # s : semi-voyelle après une autre consonne d'attaque, chantée sur le temps (25 % de la note au plus)
+AVANT_GLISSANTE = 0.09  # s : consonne qui la précède, avant le temps (toujours dans la place « room »)
+SIFFLANTES = {'s', 'sh', 'f'}  # sourdes tenues : trop brèves, la voix les chante presque muettes (« na-tion », « pas-sions »)
+AVANT_GLISSANTE_SIFFLANTE = 0.14  # s : l'une d'elles devant une semi-voyelle, aussi forte alors que les autres « s »
+PLACE_SIFFLANTE = 0.7   # part au plus de la voyelle d'avant qu'elle prend alors
 NOTE_COURTE = 0.4
 NOTE_LONGUE = 1.0
 
@@ -440,6 +446,10 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
     (au plus « room » avant le temps, au plus « cap » en fin de note) : les voyelles commencent toujours sur le temps.
     Si durees.repartir (durees.Durees) : seul le partage du temps entre les consonnes suit le modèle, le temps total
     des attaques et des finales reste celui des durées fixes.
+    Consonne + semi-voyelle (« na-tion », « pas-sions », rapport 36) après une note trop courte pour les loger toutes
+    deux : la semi-voyelle commence sur le temps, comme une voyelle, et laisse la place d'avant à la consonne ;
+    p['glissantes'] = 'avant' : l'ancien plan, où les deux se serraient avant le temps (46 ms chacune après une double
+    croche : « ten-ta-tchon »).
     p : réglages de la voix (chantier voix 4) ; p['finales'] = 'note' : consonnes finales plus longues sur les notes
     longues (_selon_note) ; p['attaques'] = 'note' : consonnes d'attaque plus longues après une voyelle tenue ;
     p['souffle_ecart'] : silence (s) entre la fin de la respiration et la première consonne (SOUFFLE_AVANT_ATTAQUE).
@@ -459,7 +469,18 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
         base = 0.07
         if attaques_note:
             base = _selon_note(ve - vs if seq else gap, ATTAQUE_COURTE, ATTAQUE_LONGUE)
-        fixe = [min(base, room / max(len(onset), 1))] * len(onset)
+        glen = g['t1'] - g['t0']
+        glisse = 0.0
+        if (durees is None and p.get('glissantes') != 'avant' and len(onset) > 1
+                and onset[-1].split('/')[-1] in GLISSANTES and room < base * len(onset)):
+            glisse = min(GLISSANTE, 0.25 * glen)
+            fixe = [min(base, room / (len(onset) - 1))] * (len(onset) - 1)
+            fixe[-1] = min(AVANT_GLISSANTE, room - sum(fixe[:-1]))
+            if seq and len(onset) == 2 and onset[0].split('/')[-1] in SIFFLANTES:
+                fixe[0] = min(AVANT_GLISSANTE_SIFFLANTE, PLACE_SIFFLANTE * (ve - vs))
+            fixe.append(glisse)
+        else:
+            fixe = [min(base, room / max(len(onset), 1))] * len(onset)
         if durees is not None and onset and sum(durees[gi][0]) > 0:
             od = [max(0.0, float(x)) for x in durees[gi][0]]
             # 'repartition' : le temps des durées fixes, partagé selon les durées prédites ; sinon les durées
@@ -468,7 +489,7 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
             od = [x * k for x in od]
         else:
             od = fixe
-        t = g['t0'] - sum(od)
+        t = g['t0'] - sum(od) + glisse
         if seq and onset:
             _avance_finales(seq, iv, t)
         if gi == 0 and respirer == 'phrase':
@@ -486,7 +507,6 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
             c0 = max(seq[iv][1] + 0.5 * (seq[iv][2] - seq[iv][1]), g['t0'] - REPRISE)
             seq[iv] = (seq[iv][0], seq[iv][1], c0)
             seq.append(('cl', c0, g['t0']))
-        glen = g['t1'] - g['t0']
         fin_c = _selon_note(glen, FINALE_COURTE, FINALE_LONGUE) if finales_note else 0.06
         tail = [(c, 0.1 if c in voy else fin_c) for c in coda]
         if durees is not None and coda:
@@ -500,9 +520,9 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
             tail = [(c, d * cap / tot) for c, d in tail]
             tot = cap
         vend = g['t1'] - tot
-        seq.append((vowel, g['t0'], vend))
+        seq.append((vowel, g['t0'] + glisse, vend))
         iv = len(seq) - 1
-        vs, ve = g['t0'], vend
+        vs, ve = g['t0'] + glisse, vend
         t = vend
         for c, d in tail:
             seq.append((c, t, t + d))

@@ -69,6 +69,23 @@ def test_plan_voyelle_garde_l_essentiel_de_la_note():
     assert b - a >= 0.7 * (3.0 - 1.5)
 
 
+def test_plan_semi_voyelle_sur_le_temps_apres_une_note_breve():
+    # « ta-tions » : double croche à 74, puis note tenue. « s » et « y » serrés avant le temps (46 ms) donnaient « tchon »
+    def plan(breve, consonne='fr/s', **p):
+        notes = [{'t0': 1.0, 't1': 1.0 + breve, 'midi': 60, 'ph': (['fr/t', 'fr/ah'], 1, {'fr/ah'})},
+                 {'t0': 1.0 + breve, 't1': 2.5, 'midi': 60, 'ph': ([consonne, 'fr/y', 'fr/on'], 2, {'fr/on'})}]
+        return {ph: (a, b) for ph, a, b in chant.plan_phonemes(notes, gap=1.0, respirer=False, p=p)}
+    q, avant = plan(0.2), plan(0.2, glissantes='avant')
+    assert q['fr/y'] == pytest.approx((1.2, 1.26)) and q['fr/on'] == pytest.approx((1.26, 2.5))
+    # le « s », presque muet s'il est bref, prend jusqu'à 70 % de la voyelle d'avant ; un « d » (« Dieu ») n'en a pas besoin
+    assert q['fr/s'] == pytest.approx((1.06, 1.2)) and q['fr/ah'] == pytest.approx((1.0, 1.06))
+    d = plan(0.2, 'fr/d')
+    assert d['fr/d'] == pytest.approx((1.11, 1.2)) and d['fr/y'] == pytest.approx(q['fr/y'])
+    assert avant['fr/y'][1] == pytest.approx(1.2) and avant['fr/s'][1] - avant['fr/s'][0] < 0.05
+    # après une note assez longue, rien ne change
+    assert plan(0.8) == plan(0.8, glissantes='avant')
+
+
 def test_plan_consonnes_finales_chantees_en_debit_rapide():
     # croches à 138 : « Have you heard that they're » ; chaque finale (v, d, t) est suivie d'une attaque consonantique
     # qui démarre avant la fin de la note : la finale doit être avancée, pas réduite à rien (bug « Ha you hear tha »)

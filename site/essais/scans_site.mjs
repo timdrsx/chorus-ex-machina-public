@@ -249,9 +249,9 @@ try {
     await page.evaluate(() => { ed.mesure = null; panneauDoute(); });
   }
   // b. le bouton du rappel de la page (hors plein écran), cliqué là où on le voit
-  const bouton = await vu('#rs-doutes');
+  const bouton = await vu('#ar-ouvre');
   res.clic_rappel = bouton;
-  if (bouton && !bouton.recouvert) await page.click('#rs-doutes');
+  if (bouton && !bouton.recouvert) await page.click('#ar-ouvre');
   const panneau = await panneauVu();
   res.doute = panneau;
   if (!plein) { await new Promise((ok) => setTimeout(ok, 3000)); await capture('mesure-douteuse'); }

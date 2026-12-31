@@ -374,13 +374,13 @@ async function alerteScan(f) {
   });
 }
 
-// rappel permanent sur un projet lu d'un scan (site) : il renvoie vers les mesures douteuses et l'éditeur
+// rappel permanent sur un projet lu d'un scan (site) ; les mesures à relire ont leur propre bandeau (bandeauRelire)
 async function rappelScan(P) {
   const el = $('#rappel-scan');
   const T = await textesScans();
   if (!el || !T) return;
   el.innerHTML = `<p style="margin:0"><b>⚠ ${esc(T.rappel_titre)}.</b> ${esc(T.rappel)}</p>
-    <div class="actions"><button class="mini principal" id="rs-doutes">${esc(T.rappel_doutes)}</button><button class="mini" id="rs-editeur">${esc(T.rappel_editeur)}</button></div>`;
+    <div class="actions"><button class="mini" id="rs-editeur">${esc(T.rappel_editeur)}</button></div>`;
   el.hidden = false;
 }
 
@@ -438,6 +438,7 @@ async function vueVerif() {
       <span id="pastille-doutes">${al.length ? `<span class="pastille attention">${al.length} point${al.length > 1 ? 's' : ''} à vérifier</span>` : '<span class="pastille ok">aucune anomalie détectée</span>'}</span>
       ${P.edition ? '<span class="pastille">corrigée à la main</span>' : ''}
     </p>
+    <div class="a-relire attend" id="a-relire" role="status"><span class="doux">Recherche des mesures à relire…</span></div>
     ${SITE && SCAN(P) && /optique/i.test(P.source || '') ? '<div class="carte alerte-scan" id="rappel-scan" role="note" hidden></div>' : ''}
     ${P.parent ? `<div class="carte"><p style="margin:0">Partie <b>« ${esc(P.partie?.nom)} »</b> de <a href="#/p/${P.parent}/2">${esc(P.parent_titre || 'la partition entière')}</a> : elle a ses propres pistes. Le découpage se change dans la partition entière.</p></div>` : ''}
     ${!P.parent ? blocParties(P) : ''}
@@ -463,7 +464,7 @@ async function vueVerif() {
       <div class="actions"><button id="appliquer" disabled>Appliquer les changements</button><span class="doux petit" id="struct-msg"></span></div>
     </div>
     <div class="carte" id="carte-lecture">
-      <div class="onglets"><button data-o="correction">${petitEcran() ? 'Vérifier la lecture' : 'Corriger la lecture'}</button><button data-o="lignes">Écouter chaque voix</button></div>
+      <div class="onglets"><button data-o="correction">${petitEcran() ? 'Vérifier la lecture' : 'Corriger la lecture'} <span class="compte" id="compte-relire" hidden></span></button><button data-o="lignes">Écouter chaque voix</button></div>
       <div id="onglet"></div>
     </div>
     <div class="actions suite"><span class="espace"></span><button class="principal" id="vers3">Réglages des voix →</button></div>`;
@@ -473,7 +474,7 @@ async function vueVerif() {
   $('#vers3').onclick = async () => { if (await appliquePupitres()) { await relireSiBesoin(); va(3); } };
   if ($('#supprimer')) $('#supprimer').onclick = () => supprimePartition(P, `Supprimer « ${P.titre} »${(P.parties || []).length ? ' et ses parties' : ''}, ses corrections et ses pistes ? Enregistre d'abord le projet pour le garder.`);
   // téléphone : comparer l'original et la lecture d'abord, le reste dessous (l'avertissement d'un scan reste en tête)
-  if (petitEcran()) $('h1', vue()).after(...[$('#rappel-scan'), $('#carte-lecture')].filter(Boolean));
+  if (petitEcran()) $('h1', vue()).after(...[$('#a-relire'), $('#rappel-scan'), $('#carte-lecture')].filter(Boolean));
   const appliquePupitres = dessineStructure(P);
   brancheParties(P);
   const ong = $$('.onglets button');
@@ -482,19 +483,46 @@ async function vueVerif() {
   const ouvre = o => { ong.forEach(x => x.classList.toggle('actif', x.dataset.o === o)); document.body.classList.remove('atelier-ouvert'); if (o === 'correction') enCours = vueCorrection(); else vueLignes(); };
   ong.forEach(b => b.onclick = async () => { if (b.dataset.o === 'lignes') await relireSiBesoin(); ouvre(b.dataset.o); });
   ouvre(SCAN(P) || P.edition ? 'correction' : 'lignes');
-  rappelScan(P).then(() => {
-    const editeur = async doutes => {
-      ong.forEach(x => x.classList.toggle('actif', x.dataset.o === 'correction'));
-      await enCours?.catch(() => {});
-      if (!ed.index || !$('#v-lu')) await (enCours = vueCorrection());
-      $('#onglet')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      if (!doutes) return;
-      if (!mesureParMesure()) return allerDoute(1);
-      ed.toutes = false; ouvreMesure(premiereMesure());  // téléphone : la première est déjà choisie, allerDoute la sauterait
-    };
-    if ($('#rs-doutes')) $('#rs-doutes').onclick = () => editeur(true);
-    if ($('#rs-editeur')) $('#rs-editeur').onclick = () => editeur(false);
-  });
+  const editeur = async doutes => {
+    if (!$('#atelier')) ouvre('correction');
+    $('#carte-lecture').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    await enCours?.catch(() => {});
+    if (!ed.index || !$('#v-lu')) return;  // lecture illisible (message affiché) ou écran quitté
+    $('#onglet').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    if (!doutes) return;
+    ed.toutes = false;
+    // la mesure à relire déjà ouverte reste ouverte (allerDoute la sauterait)
+    const ici = rangCourant();
+    if (mesuresDouteuses().some(([m]) => m === ici)) ouvreMesure(ici); else allerDoute(1);
+  };
+  $('#a-relire').onclick = e => { if (e.target.closest('#ar-ouvre')) editeur(true); };
+  rappelScan(P).then(() => { if ($('#rs-editeur')) $('#rs-editeur').onclick = () => editeur(false); });
+  // l'éditeur n'est pas ouvert d'office (MuseScore, MusicXML) : les mesures à relire sont cherchées quand même
+  if (!$('#atelier')) compteRelire(P);
+}
+
+async function compteRelire(P) {
+  let index = null;
+  try { index = await api.get(`/api/projets/${P.id}/edition/index`); } catch { /* le bandeau s'efface */ }
+  if (etat.id !== P.id || !$('#a-relire') || $('#atelier')) return;  // écran quitté, ou éditeur ouvert depuis : il compte lui-même
+  if (!index) { $('#a-relire').hidden = true; return; }
+  poseIndex(P, index);
+  bandeauRelire();
+}
+
+// en tête de la vérification : combien de mesures restent à relire, et le bouton qui y mène
+function bandeauRelire() {
+  const n = mesuresDouteuses().length, s = n > 1 ? 's' : '';
+  const past = $('#pastille-doutes'), el = $('#a-relire'), compte = $('#compte-relire');
+  if (past) past.innerHTML = n ? `<span class="pastille attention">${n} mesure${s} à relire</span>` : '<span class="pastille ok">aucune mesure à relire</span>';
+  if (compte) { compte.hidden = !n; compte.textContent = n; compte.title = `${n} mesure${s} à relire`; }
+  if (!el) return;
+  el.hidden = false;
+  el.className = `a-relire ${n ? 'reste' : 'fini'}`;
+  el.innerHTML = n ? `<span class="ar-signe" aria-hidden="true">⚠</span>
+      <div class="ar-texte"><b>${n} mesure${s} à relire</b><span>L'appli n'est pas sûre de les avoir bien lues. Compare-les à ta partition avant de créer les pistes.</span></div>
+      <button class="principal" id="ar-ouvre">${n > 1 ? `Relire les ${n} mesures` : 'Relire la mesure'} →</button>`
+    : `<span class="ar-signe" aria-hidden="true">✓</span><div class="ar-texte"><b>${ed.index.justes?.length ? 'Tout est relu' : 'Aucune mesure à relire'}</b></div>`;
 }
 
 // --- parties (messe : Kyrie, Gloria…) ---------------------------------------------------
@@ -832,6 +860,19 @@ async function vueLignes() {
 // --- onglet « correction » : original à gauche, lecture à droite, palette d'édition -----
 const ed = { index: null, infos: {}, sel: null, mesure: null, modifie: false, lie: true, couplet: '1' };
 
+// bouton de l'éditeur en plein écran : en sortir (grand, toujours visible) ou y entrer
+const TEXTE_PLEIN = p => (p ? '✕ Quitter l’éditeur' : '⤢ Éditeur en plein écran');
+const TITRE_PLEIN = p => (p ? 'Revenir à la page de vérification : les corrections sont déjà enregistrées.' : 'L’éditeur occupe toute la fenêtre, sans défilement de la page.');
+
+function poseIndex(P, index) {
+  ed.index = index;
+  if (ed.seuil == null || !(index.niveaux || [ed.seuil]).includes(ed.seuil)) ed.seuil = index.seuil;
+  // portées non chantées (accompagnement) : masquées, sauf si on demande à les voir ; seulement quand les
+  // parties du fichier lu correspondent une à une aux portées de la structure
+  const muettes = index.portees.length === P.structure.length ? P.structure.filter(s => !s.chante).map(s => s.index) : [];
+  ed.cachees = new Set(muettes.length < P.structure.length ? muettes : []);
+}
+
 async function vueCorrection() {
   const P = etat.P, onglet = $('#onglet');
   const pages = SCAN(P) ? (P.nb_pages || 0) : 0;
@@ -871,8 +912,8 @@ async function vueCorrection() {
         <a class="bouton mini" href="/api/projets/${P.id}/edition.musicxml">Télécharger (MusicXML)</a>
         <label class="bouton mini">Envoyer une version corrigée<input type="file" id="corrige" accept="${FORMATS_CORRIGE}" hidden></label>
       </div></details>
-      <button class="mini" id="ed-plein" title="Éditeur de notes : il occupe toute la fenêtre, sans défilement de la page. Le quitter ramène à la page de vérification.">${plein ? '⤡ Quitter l’éditeur' : '⤢ Éditeur de notes'}</button>
       </div>
+      <button class="${plein ? 'sortie' : 'mini'}" id="ed-plein" title="${TITRE_PLEIN(plein)}">${TEXTE_PLEIN(plein)}</button>
     </div>
     ${TR ? `<div class="rappel-atelier petit" id="rappel-atelier" role="note">⚠ <b>${esc(TR.rappel_titre)}.</b> ${esc(TR.rappel_atelier)}</div>` : ''}
     <div id="doutes" class="petit"></div>
@@ -894,7 +935,8 @@ async function vueCorrection() {
     preference('atelier', p ? '1' : '0', true);
     $('#atelier').classList.toggle('plein', p);
     document.body.classList.toggle('atelier-ouvert', p);
-    $('#ed-plein').textContent = p ? '⤡ Quitter l’éditeur' : '⤢ Éditeur de notes';
+    const b = $('#ed-plein');
+    b.className = p ? 'sortie' : 'mini'; b.textContent = TEXTE_PLEIN(p); b.title = TITRE_PLEIN(p);
     if (!p) $('#onglet').scrollIntoView({ block: 'start' });
     dessineLu(true);
   };
@@ -933,21 +975,16 @@ async function vueCorrection() {
   surRedimension();
   let index;
   try { index = await api.get(`/api/projets/${P.id}/edition/index`); }
-  catch (e) { lu.innerHTML = blocErreur(e.message, e.detail); return; }
+  catch (e) { ed.index = null; lu.innerHTML = blocErreur(e.message, e.detail); if ($('#a-relire')) $('#a-relire').hidden = true; return; }
   if (!lu.isConnected) return;  // écran ou onglet quitté : la réponse n'écrase pas l'éditeur ouvert depuis
-  ed.index = index;
-  if (ed.seuil == null || !(ed.index.niveaux || [ed.seuil]).includes(ed.seuil)) ed.seuil = ed.index.seuil;
+  poseIndex(P, index);
   // place de chaque mesure sur les pages de l'original (extrait montré à côté de la mesure choisie)
   ed.pages = pages; ed.nbPlaces = null; ed.placesLues = !ed.pages;
   majPlaces();
-  // portées non chantées (accompagnement) : masquées, sauf si on demande à les voir ; seulement quand les
-  // parties du fichier lu correspondent une à une aux portées de la structure
-  ed.cachees = ed.index.portees.length === P.structure.length
-    ? new Set(P.structure.filter(s => !s.chante).map(s => s.index)) : new Set();
-  if (ed.cachees.size && ed.cachees.size < P.structure.length) {
+  if (ed.cachees.size) {
     $('#ed-acc-l').hidden = false;
     $('#ed-acc').onchange = () => dessineLu(true);
-  } else ed.cachees = new Set();
+  }
   indexe();
   ed.coupletVu = null;
   majCoupletVu();
@@ -1062,8 +1099,7 @@ function staffRendu(g, part, staff = 1) {
 function barreDoutes() {
   const el = $('#doutes'); if (!el) return;
   const ms = mesuresDouteuses();
-  const past = $('#pastille-doutes');
-  if (past) past.innerHTML = ms.length ? `<span class="pastille attention">${ms.length} mesure${ms.length > 1 ? 's' : ''} à relire</span>` : '<span class="pastille ok">aucune mesure à relire</span>';
+  bandeauRelire();
   const ici = rangCourant();
   const i = ici == null ? -1 : ms.findIndex(([mi]) => mi === ici);
   el.innerHTML = `<div class="barre-doutes ${ms.length ? '' : 'rien'}">
@@ -1204,11 +1240,11 @@ function panneauDoute() {
         <button class="mini" id="dp-prec" ${toutes && mi <= 0 ? 'disabled' : ''} title="${toutes ? 'Mesure précédente' : 'Mesure à relire précédente (Maj+D)'}">◀ Précédente</button>
         <b class="dp-ou">Mesure ${esc(num)}${toutes || rang < 0 ? '' : ` <span class="doux">· ${rang + 1} sur ${ms.length} à relire</span>`}</b>
         <button class="mini principal" id="dp-suiv" ${toutes && mi >= n - 1 ? 'disabled' : ''} title="${toutes ? 'Mesure suivante' : 'Mesure à relire suivante (D)'}">Suivante ▶</button>
-        ${us.length ? '<button class="mini" id="dp-juste" title="La mesure est juste : retirer le doute et passer à la suivante (J)">✓ Juste</button>' : parts.length && parts.every(pi => justes.has(`${pi}-${mi}`)) ? '<span class="pastille ok">marquée juste</span>' : ''}
+        ${us.length ? '<button class="juste" id="dp-juste" title="La mesure est juste : retirer le doute et passer à la suivante (J)">✓ Juste</button>' : parts.length && parts.every(pi => justes.has(`${pi}-${mi}`)) ? '<span class="pastille ok">marquée juste</span>' : ''}
         <button class="mini" id="dp-ecoute" title="Écouter la mesure au piano (M)">♪ Écouter</button>
         <span class="espace"></span>
         <span class="at-vue" role="group" aria-label="Mesures à parcourir"><button class="mini ${toutes ? '' : 'actif'}" id="dp-relire" aria-pressed="${!toutes}" ${ms.length ? '' : 'disabled'}>À relire (${ms.length})</button><button class="mini ${toutes ? 'actif' : ''}" id="dp-toutes" aria-pressed="${toutes}">Toutes (${n})</button></span>
-        ${detail ? '<button class="mini" id="dp-ferme" title="Fermer la mesure et revenir à la partition entière (Échap)">✕ Fermer</button>' : ''}</div>
+        ${detail ? '<button class="mini" id="dp-ferme" title="Fermer la mesure et revenir à la partition entière (Échap)">Fermer la mesure</button>' : ''}</div>
       ${raisons}
       ${faux.length ? `<div class="dp-comptes">${faux.map(pi => `<div><b>${esc(nomPartie(pi))}</b> ${compteHtml(pi, mi)}</div>`).join('')}</div>` : ''}
       ${!detail && !pl && $('#v-orig') && ed.placesLues ? '<p class="doux petit">La place de cette mesure sur l\'original n\'est pas connue : compare avec la page d\'origine.</p>' : ''}
@@ -1264,7 +1300,7 @@ function panneauMesure(el, { mi, us, pl, parts, justes }) {
       <button id="dp-apres" class="principal" aria-label="Mesure suivante" ${rang >= ms.length - 1 ? 'disabled' : ''}>▶</button></div>
     <div class="dp-actions">
       <button class="mini" id="dp-ecoute">♪ Écouter</button>
-      ${us.length ? '<button class="mini" id="dp-juste">✓ Juste</button>' : ''}
+      ${us.length ? '<button class="juste" id="dp-juste">✓ Juste</button>' : ''}
       <button class="mini" id="dp-entiere">Partition entière</button></div>
     <div class="dp-vues">
       ${original ? `<div class="dp-extrait dp-ex-scan"><span class="dp-legende">Original</span><div class="dp-place">${pl ? '' : `<p class="doux petit">${ed.placesLues ? 'Cette mesure n\'a pas d\'extrait de l\'original.' : 'Extrait de l\'original en préparation…'}</p>`}</div></div>` : ''}

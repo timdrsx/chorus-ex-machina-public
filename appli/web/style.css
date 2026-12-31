@@ -190,6 +190,23 @@ details summary { cursor: pointer; }
 #pa-apercu .mesures + .mesures { margin-top: .25rem; border-top: 1px dashed var(--ligne); padding-top: .2rem; }
 .ok { color: #2f7d32; }
 
+/* mesures à relire : bandeau en tête de la vérification, compte sur l'onglet ; « Juste » en vert, sortie de l'éditeur bien visible */
+.a-relire { display: flex; align-items: center; gap: .6rem 1rem; flex-wrap: wrap; border-radius: 10px; padding: .7rem 1rem; margin: 0 0 1.2rem; }
+.a-relire[hidden] { display: none; }
+.a-relire.attend { border: 1px dashed var(--ligne); }
+.a-relire.reste { background: var(--alerte-fond); border: 2px solid var(--alerte); padding: 1rem 1.2rem; }
+.a-relire.fini { background: color-mix(in srgb, var(--ok) 12%, transparent); color: var(--ok); }
+.ar-signe { font-size: 1.2rem; line-height: 1; }
+.reste .ar-signe { font-size: 2rem; color: var(--alerte); }
+.ar-texte { flex: 1 1 16rem; min-width: 0; display: flex; flex-direction: column; gap: .15rem; }
+.reste .ar-texte b { font-size: 1.3rem; line-height: 1.25; color: var(--alerte); }
+.a-relire button { font-size: 1.05rem; padding: .65rem 1.2rem; }
+.compte { display: inline-block; min-width: 1.5em; padding: .05rem .4rem; border-radius: 99px; background: var(--alerte); color: var(--carte); font-size: .8rem; font-weight: 700; text-align: center; }
+.compte[hidden] { display: none; }
+button.juste { background: #2f7d4f; border-color: #2f7d4f; color: #fff; font-size: 1.05rem; font-weight: 700; padding: .45rem 1.5rem; }
+button.juste:hover { border-color: #2f7d4f; filter: brightness(1.12); }
+button.sortie { background: var(--texte); border-color: var(--texte); color: var(--fond); font-size: 1rem; font-weight: 700; padding: .45rem 1.1rem; margin-left: auto; }
+
 /* mesures douteuses (chantier T) : portées surlignées, barre de navigation, panneau de la mesure avec l'extrait du scan */
 #v-lu g.staff.douteuse path, #v-lu g.staff.douteuse use, #v-lu g.staff.douteuse text,
 .dp-lu g.staff.douteuse path, .dp-lu g.staff.douteuse use, .dp-lu g.staff.douteuse text { fill: #d97706; stroke: #d97706; }
@@ -485,6 +502,13 @@ select { max-width: 100%; }
   .at-barre > button { min-width: 2.75rem; }
   #ed-options { display: inline-flex; margin-left: auto; }
   .at-options { display: none; }
+  /* sortie de l'éditeur : seule sur sa ligne, tout en haut ; l'entrée en plein écran reste sous « Affichage » */
+  #ed-plein.sortie { order: -1; flex: 1 0 100%; }
+  .at-barre:not(:has(.at-options.ouvert)) #ed-plein:not(.sortie) { display: none; }
+  .a-relire.reste { padding: .8rem .9rem; }
+  .a-relire.reste .ar-signe { font-size: 1.5rem; }
+  .ar-texte { flex-basis: 10rem; }
+  .a-relire button { flex: 1 0 100%; }
   .at-options.ouvert { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem .8rem; flex-basis: 100%; padding: .7rem; border: 1px solid var(--ligne); border-radius: 10px; }
   .at-bas { display: flex; flex-direction: column; gap: .4rem; }
   #v-lu { order: -1; }  /* la partition à corriger d'abord, l'original dessous */
@@ -545,6 +569,7 @@ select { max-width: 100%; }
   .dp-nav select { flex: 1; min-width: 0; text-align: center; font-weight: 600; }
   .dp-actions { display: flex; gap: .3rem; }
   .dp-actions button.mini { flex: 1 1 auto; padding: .3rem .3rem; font-size: .85rem; white-space: nowrap; }
+  .dp-actions button.juste { flex: 2 1 auto; padding: .3rem .8rem; }
   .dp-tete { gap: .3rem; }
   .dp-tete button.mini { padding: .3rem .5rem; }
 }

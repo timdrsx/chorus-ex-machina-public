@@ -39,6 +39,17 @@ try {
   critere('place_de_chaque_mesure', await page.evaluate(() => listeMesures().every(([m]) => ed.places[m])));
   const DOUTES = await page.evaluate(() => { const n = listeMesures().length, r = [1, Math.floor(n / 2), n - 2], p = partiesVues().indexOf(true);
     ed.index.doutes = r.map((rang) => ({ rang, part: p, staff: 1, indice: 1, raisons: ['essai'] })); etat.P.alertes = []; barreDoutes(); marque(); return r; });
+  // bandeau de la vérification, « Juste » en vert et plus grand que ses voisins, sortie de l'éditeur visible, puis retour par le bandeau
+  await page.evaluate(() => { if (!document.querySelector('#atelier').classList.contains('plein')) document.querySelector('#ed-plein').click(); ouvreMesure(mesuresDouteuses()[1][0]); }); await dort(900);
+  const b = await page.evaluate(() => { const r = (s) => { const e = document.querySelector(s), c = e.getBoundingClientRect(); return { h: c.height, l: c.width, vu: e.contains(document.elementFromPoint(c.x + c.width / 2, c.y + c.height / 2)), fond: getComputedStyle(e).backgroundColor }; };
+    return { juste: r('#dp-juste'), voisin: r('#dp-ecoute'), sortie: r('#ed-plein'), annule: r('#ed-annule') }; });
+  critere('juste_grand_et_vert', b.juste.vu && b.juste.h > 1.25 * b.voisin.h && b.juste.fond === 'rgb(47, 125, 79)', b);
+  critere('sortie_visible', b.sortie.vu && b.sortie.h > 1.25 * b.annule.h, b);
+  await page.click('#ed-plein'); await dort(700);
+  const bandeau = await page.evaluate(() => { scrollTo(0, 0); return [document.querySelector('#a-relire').innerText, document.querySelector('#compte-relire').innerText, document.querySelector('#atelier').classList.contains('plein')]; });
+  critere('bandeau_a_relire', /3 mesures à relire/.test(bandeau[0]) && bandeau[1] === '3' && !bandeau[2], bandeau);
+  await page.click('#ar-ouvre'); await dort(900);
+  critere('bandeau_rouvre_la_mesure_quittee', await page.evaluate(() => rangCourant()) === DOUTES[1]);
   const vue = () => page.evaluate(() => { const r = (s) => { const e = document.querySelector(s), b = e && e.getBoundingClientRect(); return b && b.width ? { g: b.left, h: b.top, d: b.right, b: b.bottom } : null; };
     return { mesure: rangCourant(), ou: document.querySelector('.dp-ou')?.innerText, scan: r('.dp-scan'), cadre: r('.dp-scan .dp-cadre'), lu: r('#dp-lu svg'), pal: r('#palette'), barre: document.querySelector('#atelier').classList.contains('plein') ? 0 : r('.barre').b, H: innerHeight, large: document.documentElement.scrollWidth - innerWidth }; });
   const croise = (a, b) => a && b && a.g < b.d - 1 && b.g < a.d - 1 && a.h < b.b - 1 && b.h < a.b - 1;

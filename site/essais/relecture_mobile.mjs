@@ -65,8 +65,8 @@ try {
     critere('retour', /Rien à relire/.test(v.rien));
   } else {
     const D = v.doutes;
-    if (await page.$('#rs-doutes')) {  // scan : le bouton du rappel ouvre la première, pas la deuxième
-      await page.tap('#rs-doutes'); await dort(1500); v = await vue();
+    if (await page.$('#ar-ouvre')) {  // scan : le bouton du rappel ouvre la première, pas la deuxième
+      await page.tap('#ar-ouvre'); await dort(1500); v = await vue();
     }
     critere('ouvre_sur_la_premiere_douteuse', D.length > 2 && v.mesure === D[0] && v.avant && new RegExp(`1 sur ${D.length}$`).test(v.titre), v.titre);
     const vus = [v.mesure];

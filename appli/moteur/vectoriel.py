@@ -24,7 +24,7 @@ from fractions import Fraction as F
 import numpy as np
 import pymupdf
 
-from . import agogique, cession, etiquettes, fredonne, metronome, texte_pdf, voix_paroles
+from . import agogique, cession, contrechants, etiquettes, fredonne, metronome, texte_pdf, voix_paroles
 
 _ACCORDS = itertools.count()  # numéro d'accord unique (id() est réutilisé une fois l'objet libéré)
 
@@ -763,6 +763,7 @@ def _lit(chemin, c_barre, vus):
     formes = {}  # portées d'un système (sous une accolade ou non) -> pupitres associés
     a_part = False  # une accolade a été vue à côté d'autres portées : c'est celle d'un clavier
     etat_voix = {}  # texte d'un pupitre nommé qui continue au système suivant (voix_paroles.nomme)
+    titre_cc = False  # « Contrechants » est écrit quelque part (_contrechants)
     reports = {}  # partie -> durée de la note qui enjambe la dernière barre du système précédent (Mensurstrich)
     with doc:
         for pno, page in enumerate(doc):
@@ -806,6 +807,9 @@ def _lit(chemin, c_barre, vus):
                     etiq.append(e if re.search(r'[^\W_]', e) else None)  # un signe seul (accolade) n'est pas un nom
                 if not any(etiq):
                     etiq = _noms_au_dessus(sst, mots, [_cle_systeme(st, gl)[0] for st in sst])
+                titre_cc = titre_cc or any(contrechants.TITRE.match(m[4]) for m in mots)
+                if titre_cc:
+                    etiq = _contrechants(sst, etiq, mots) or etiq
                 # (une accolade ne sépare les portées que dans une pièce où elle côtoie d'autres portées)
                 forme = acc if a_part else len(sst)
                 if not any(etiq) and forme in formes:
@@ -829,6 +833,27 @@ def _lit(chemin, c_barre, vus):
     # mesures sans aucune voix juste : la lecture vectorielle n'est pas fiable pour ce document
     return {'mesures': mesures, 'parties': parties, 'alertes': alertes, 'tempos': tempos, 'tetes_vues': tetes_vues,
             'a_part': a_part}
+
+
+def _contrechants(sst, etiq, mots):
+    """Noms « Contrechant 1 », « Contrechant 2 »… des portées du haut du système qui ne portent que leur numéro, à gauche ou
+    au-dessus de leur début (souvent dans un rond), dans une partition où le mot « Contrechants » est écrit. Il faut au moins
+    deux numéros qui se suivent depuis 1, et le chœur en dessous : un chiffre seul est un numéro de mesure. Sinon None."""
+    noms = []
+    for k, st in enumerate(sst):
+        n = len(noms) + 1
+        ici = contrechants.NUMERO.fullmatch(etiq[k]) if etiq[k] else None
+        if not etiq[k]:
+            haut = max(st.top - 6 * st.sp, sst[k - 1].bottom if k else 0)
+            ici = next((x for m in mots if (x := contrechants.NUMERO.fullmatch(m[4])) and int(x[1]) == n
+                        and st.x0 - 3 * st.sp < m[0] < st.x0 + 8 * st.sp
+                        and haut < (m[1] + m[3]) / 2 < st.top - 0.5 * st.sp), None)
+        if not ici or int(ici[1]) != n:
+            break
+        noms.append(f'Contrechant {n}')
+    if not 2 <= len(noms) < len(sst):
+        return None
+    return noms + etiq[len(noms):]
 
 
 def _noms_abreges(parties, etiq, cles):

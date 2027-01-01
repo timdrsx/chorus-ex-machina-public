@@ -37,6 +37,10 @@ INDICATION = re.compile(r"^(\d+(re|ère|ème|e)?|1ère|dernière|fois|bis|rit\.?
 
 # « b.f. », « BF » (bouche fermée) : pas une parole, mais à la place d'une ligne de couplet, que les suivantes gardent
 BOUCHE_FERMEE = re.compile(r"^(b\.?\s?f\.?|bouche|fermée)$", re.I)
+# blanc (en corps de la police) qui sépare deux syllabes posées chacune dans son bloc de texte : au moins 0,113 chez
+# MuseScore, 0,14 chez Finale ; une espace en fait 0,25, le jeu entre les lettres d'un mot va jusqu'à 0,108
+BLANC = 0.11
+VOYELLE = re.compile(r'[aeiouyæœàâäéèêëîïôöùûü]', re.I)
 
 # étiquette de pupitre devant une entrée (« B: », « T.{ », « T.B. : », « S&A: », « Hommes : »), pas une parole ; les
 # lettres et noms commencent par une majuscule (« a: », « ta: », « là-bas: » sont des syllabes)
@@ -344,6 +348,7 @@ def syllabes_page(page, exclues=(), invisibles=True):
     lus = lettres.dechiffre(page, texte)
     # bloc de texte de chaque caractère : « son, » et « Chri » posés sans espace, mais dans deux blocs, sont deux syllabes
     blocs = {(round(c[2][0], 1), round(c[2][1], 1)): t['seqno'] for t in trace_texte(page) for c in t['chars']}
+    longs = {t['seqno'] for t in trace_texte(page) if len(t['chars']) > 1}  # blocs d'au moins deux caractères
     cur = []
 
     def ferme(lie):
@@ -385,11 +390,17 @@ def syllabes_page(page, exclues=(), invisibles=True):
                     else:
                         # deux blocs de texte collés : après une ponctuation (« son,Ky »), ou une minuscule suivie
                         # d'une capitale (« San-ctusDo-mi-nus », syllabes serrées qui se chevauchent) ; pas entre
-                        # des initiales (« b.f. » pour bouche fermée, « T.B. »), écrites lettre par lettre
+                        # des initiales (« b.f. » pour bouche fermée, « T.B. »), écrites lettre par lettre ; ou un blanc
+                        # entre les deux (« Que ma » sous deux croches, sans la place d'une espace), sauf lettres posées une par une, au jeu
+                        # irrégulier (« dr-e-z »)
                         initiales = re.fullmatch(r'([^\W\d_]\.)+', ''.join(x['c'] for x in cur))
                         if cur and bloc(cur[-1]) != bloc(c) and (cur[-1]['c'] in ',;:.!?' and ch.isalpha()
                                                                  and not initiales
-                                                                 or cur[-1]['c'].islower() and ch.isupper()):
+                                                                 or cur[-1]['c'].islower() and ch.isupper()
+                                                                 or cur[-1]['c'].isalpha() and ch.isalpha()
+                                                                 and re.search(VOYELLE, ''.join(x['c'] for x in cur))
+                                                                 and longs & {bloc(cur[-1]), bloc(c)}
+                                                                 and c['bbox'][0] - cur[-1]['bbox'][2] > BLANC * s['size']):
                             ferme(False)
                         cur.append(c)
         ferme(False)

@@ -450,6 +450,13 @@ async function vueVerif() {
         ${Array.from({ length: Math.max(nCouplets, P.enchainer || 1) - 1 }, (_, i) => i + 2).map(n => `<option value="${n}" ${P.enchainer === n ? 'selected' : ''}>Enchaîner toute la pièce, couplets 1 à ${n}</option>`).join('')}
       </select>
       <span class="doux petit">${nCouplets} couplets écrits sous les notes.${(P.passages_couplets || []).length ? ' Reprendre = seul le passage où les couplets sont écrits est rechanté, le reste (refrain) une fois.' : ''} Enchaîner = toute la pièce est chantée une fois par couplet.</span></div>` : ''}
+    ${P.contrechants ? `<div class="carte ligne-champs" style="align-items:center">
+      <b>Contrechants</b>
+      <select id="contrechants">
+        <option value="tour" ${P.contrechants.forme === 'tour' ? 'selected' : ''}>L'un après l'autre : mesures ${esc(P.contrechants.de)} à ${esc(P.contrechants.a)} chantées ${P.contrechants.noms.length} fois</option>
+        <option value="ensemble" ${P.contrechants.forme === 'ensemble' ? 'selected' : ''}>Tous en même temps, une seule fois</option>
+      </select>
+      <span class="doux petit">${P.contrechants.noms.map(esc).join(', ')}. L'un après l'autre = le refrain est rechanté avec chaque contrechant, comme des couplets.</span></div>` : ''}
     ${al.length ? `<div class="carte"><h2>Points à vérifier</h2>
       <details ${al.length <= 6 ? 'open' : ''}><summary>${al.length} remarque${al.length > 1 ? 's' : ''} de la lecture</summary>
       <p class="doux petit" style="margin:.3rem 0">Ces mesures sont aussi montrées dans l'éditeur, avec les mesures douteuses.</p>
@@ -471,6 +478,7 @@ async function vueVerif() {
 
   $('#titre').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/reglages`, { titre: e.target.value }); toast('Titre enregistré'); };
   if ($('#enchainer')) $('#enchainer').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/enchainer`, e.target.value === 'passage' ? { forme: 'passage' } : { n: +e.target.value }); route(); };
+  if ($('#contrechants')) $('#contrechants').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/enchainer`, { contrechants: e.target.value }); route(); };
   $('#vers3').onclick = async () => { if (await appliquePupitres()) { await relireSiBesoin(); va(3); } };
   if ($('#supprimer')) $('#supprimer').onclick = () => supprimePartition(P, `Supprimer « ${P.titre} »${(P.parties || []).length ? ' et ses parties' : ''}, ses corrections et ses pistes ? Enregistre d'abord le projet pour le garder.`);
   // téléphone : comparer l'original et la lecture d'abord, le reste dessous (l'avertissement d'un scan reste en tête)

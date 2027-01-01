@@ -18,7 +18,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import (agogique, cession, chant, couplets as mcouplets, edition, langue as mlangue, lecture, lignes as mlignes,
+from . import (agogique, cession, chant, contrechants, couplets as mcouplets, edition, langue as mlangue, lecture, lignes as mlignes,
                metronome, mixage, paroles, parties as mparties, separation, synthese_externe)
 
 # Lire et écrire une partition (music21 surtout) crée des millions de petits objets : le ramasse-miettes de Python, réglé
@@ -203,14 +203,26 @@ class Projet:
         return None
 
     def _forme(self, part):
-        """La partition à chanter : couplets enchaînés ou passage à couplets repris, selon le choix fait."""
+        """La partition à chanter : couplets enchaînés ou passage à couplets repris, selon le choix fait ; contrechants
+        numérotés chantés tour à tour, sauf choix contraire."""
         n = self.etat.get('enchainer', 1)
         if n > 1:
-            return lecture.enchaine(part, n)
-        if self.etat.get('forme_couplets', FORME_COUPLETS) == 'passage':
+            part = lecture.enchaine(part, n)
+        elif self.etat.get('forme_couplets', FORME_COUPLETS) == 'passage':
             # couplets superposés sans reprise : le passage qui les porte est chanté une fois par couplet
-            return mcouplets.deroule(part)
+            part = mcouplets.deroule(part)
+        t = contrechants.trouve(part)
+        if t and self.etat.get('contrechants', 'tour' if t['sur'] else 'ensemble') == 'tour':
+            # (le choix de l'étape 2 pour les couplets reste possible : ses passages sont cherchés avant)
+            part = dict(contrechants.deroule(part, t), passages_avant=self._passages_couplets(part))
         return part
+
+    @staticmethod
+    def _passages_couplets(part):
+        """Passages à couplets superposés sans reprise : déroulés (forme « passage ») ou trouvables."""
+        return part.get('couplets_passages') or part.get('passages_avant') or [
+            {'de': part['mesures'][x['de']]['num'], 'a': part['mesures'][x['a']]['num'], 'n': x['n']}
+            for x in mcouplets.passages(part)]
 
     # --- place des mesures sur les pages d'un PDF lu exactement -----------------------------------
     def _ecrit_boites(self, part):
@@ -664,7 +676,7 @@ class Projet:
                 # gardent leur ordre (la ligne « aigu » ne passe pas sous la « grave » en changeant seule d'octave)
                 tous = sorted(e['pitch'] for n in pu['lignes'] for e in lig[n]['evts'] if e['pitch'] is not None) or [60]
                 med_pu = tous[len(tous) // 2]
-                low = (pu['nom'] + ' ' + nom).lower()
+                low = contrechants.TITRE.sub('', (pu['nom'] + ' ' + nom).lower())  # (un contrechant n'est pas un contre-ténor)
                 if any(k in low for k in FEMMES):
                     bank = 'llane'
                 elif any(k in low for k in HOMMES):
@@ -764,12 +776,13 @@ class Projet:
         muettes = {s['index'] for s in self.etat.get('structure') or [] if not s.get('chante', True)}
         e['alertes'] = [a for a in part['alertes'] if a.get('portee') not in muettes][:200]
         e['couplets'] = sorted({k for p in part['portees'] for n in p['notes'] for k in n['paroles']})
-        # passages à couplets superposés sans reprise : déroulés (forme « passage ») ou trouvables
-        e['passages_couplets'] = part.get('couplets_passages') or [
-            {'de': part['mesures'][x['de']]['num'], 'a': part['mesures'][x['a']]['num'], 'n': x['n']}
-            for x in mcouplets.passages(part)]
+        e['passages_couplets'] = self._passages_couplets(part)
         e['forme_couplets'] = 'tout' if self.etat.get('enchainer', 1) > 1 else (
             'passage' if part.get('couplets_passages') else 'une')
+        # contrechants numérotés : chantés tour à tour (part['contrechants']) ou ensemble
+        t = part.get('contrechants') or contrechants.trouve(part)
+        e['contrechants'] = t and {'noms': t['noms'], 'de': t['de'], 'a': t['a'],
+                                   'forme': 'tour' if part.get('contrechants') else 'ensemble'}
         e.update(self._resume_lignes())
         histo = self.dir / 'historique'
         e['edition'] = histo.exists() and any(histo.glob('*.musicxml'))  # au moins une correction faite ici

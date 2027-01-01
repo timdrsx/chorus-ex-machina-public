@@ -494,8 +494,12 @@ def decoupe(ident, liste):
 
 def enchainer(ident, req):
     """Forme des couplets superposés (relecture de la partition) : {'n': k} enchaîne toute la pièce k fois (1 : une
-    seule fois) ; {'forme': 'passage'} chante le passage à couplets une fois par couplet (module couplets)."""
+    seule fois) ; {'forme': 'passage'} chante le passage à couplets une fois par couplet (module couplets).
+    {'contrechants': 'tour' ou 'ensemble'} : contrechants numérotés chantés tour à tour ou tous à la fois."""
     P = charge(ident)
+    if req.get('contrechants') in ('tour', 'ensemble'):
+        lance_lecture(P, lambda: P.etat.update(contrechants=req['contrechants']))
+        return {'ok': True}
     if req.get('forme') == 'passage':
         lance_lecture(P, lambda: P.etat.update(enchainer=1, forme_couplets='passage'))
         return {'ok': True}

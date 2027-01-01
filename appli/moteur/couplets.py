@@ -73,13 +73,21 @@ def deroule(part, lst=None):
         i = p['a'] + 1
     if i < len(mes):
         morceaux.append((i, len(mes) - 1, 1))
+    return dict(joue(part, morceaux),
+                couplets_passages=[{'de': mes[p['de']]['num'], 'a': mes[p['a']]['num'], 'n': p['n']} for p in lst])
+
+
+def joue(part, morceaux):
+    """Partition qui joue ces morceaux à la suite : [(première, dernière mesure (indices), passage, ou None pour garder
+    celui de la partition)]."""
+    mes = part['mesures']
     fin = mes[-1]['debut'] + mes[-1]['duree']
     nouvelles, segments, t = [], [], F(0)  # segments : (début source, fin source, début joué, passage, décalage n)
     for a, b, k in morceaux:
         t0, t1 = mes[a]['debut'], mes[b]['debut'] + mes[b]['duree']
         segments.append((t0, t1, t, k, len(nouvelles) - a))
         for m in mes[a:b + 1]:
-            nouvelles.append(dict(m, n=len(nouvelles) + 1, passage=k, debut=t + m['debut'] - t0))
+            nouvelles.append(dict(m, n=len(nouvelles) + 1, passage=k or m['passage'], debut=t + m['debut'] - t0))
         t += t1 - t0
     rang = {m['n']: i for i, m in enumerate(mes)}
 
@@ -91,7 +99,7 @@ def deroule(part, lst=None):
                 y = dict(x, **{cle_t: d0 + tx - s0})
                 if avec_mesure and 'mesure' in x and x['mesure'] in rang:
                     y['mesure'] = rang[x['mesure']] + dn + 1
-                    if 'passage' in x:
+                    if 'passage' in x and k:
                         y['passage'] = k
                 out.append(y)
         return out
@@ -111,5 +119,4 @@ def deroule(part, lst=None):
             tempos.append(dict(avant[-1], t=d0))
     tempos.sort(key=lambda x: x['t'])
     indications = [y for x in part.get('indications', []) for y in copies(x, avec_mesure=False)]
-    return dict(part, mesures=nouvelles, portees=portees, tempos=tempos, indications=indications,
-                couplets_passages=[{'de': mes[p['de']]['num'], 'a': mes[p['a']]['num'], 'n': p['n']} for p in lst])
+    return dict(part, mesures=nouvelles, portees=portees, tempos=tempos, indications=indications)

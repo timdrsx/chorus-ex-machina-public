@@ -195,7 +195,7 @@ try {
     await page.waitForFunction(() => /fichiers prêts|a échoué/.test(document.getElementById('pistes')?.textContent ?? ''), { timeout: 3600_000, polling: 1000 });
     const etat = await page.$eval('#pistes', (e) => e.innerText.match(/\d+ fichiers prêts|.*a échoué.*/)?.[0] ?? '');
     if (!/fichiers prêts/.test(etat)) throw new Error(`${etiquette} : ${etat}`);
-    const mp3 = await page.evaluate(async () => Promise.all([...document.querySelectorAll('#pistes a[download]')].map(async (a) => {
+    const mp3 = await page.evaluate(async () => Promise.all([...document.querySelectorAll('#pistes .piste a')].map(async (a) => {
       const b = new Uint8Array(await (await fetch(a.href)).arrayBuffer());
       const debut = new TextDecoder('utf-16le').decode(b.subarray(0, 4000));
       return { nom: decodeURIComponent(a.href.split('/').pop()), octets: b.length, id3: String.fromCharCode(...b.subarray(0, 3)) === 'ID3',

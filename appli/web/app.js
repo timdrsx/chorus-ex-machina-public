@@ -374,7 +374,7 @@ async function vueVerif() {
   const nCouplets = P.couplets.length;
   vue().innerHTML = `
     <h1><input type="text" id="titre" value="${esc(P.titre)}" style="font-size:1.3rem;font-weight:700;width:min(36rem,90vw)" aria-label="Titre"></h1>
-    <div class="actions" style="margin-top:0"><a class="bouton mini" href="/api/projets/${P.id}/projet.chorus" download title="Un fichier .chorus : la partition, ses corrections et ses réglages (sans les pistes, qui se recalculent), à rouvrir ici ou sur un autre appareil${P.parent ? ' ; toute la partition, avec ses parties' : ''}">Enregistrer le projet</a>
+    <div class="actions" style="margin-top:0"><a class="bouton mini" href="/api/projets/${P.id}/projet.chorus" title="Un fichier .chorus : la partition, ses corrections et ses réglages (sans les pistes, qui se recalculent), à rouvrir ici ou sur un autre appareil${P.parent ? ' ; toute la partition, avec ses parties' : ''}">Enregistrer le projet</a>
       ${P.parent ? '' : '<button class="mini" id="supprimer">Supprimer la partition</button>'}</div>
     <p>
       <span class="pastille">${esc(P.source)}</span>
@@ -2947,6 +2947,7 @@ async function vuePistes() {
       return;
     }
     const f = j.fichiers || [];
+    // liens sans attribut « download » : avec lui, Chrome contourne le service worker du site et reçoit une page 404 (.htm)
     const url = x => `/api/projets/${P.id}/pistes/${encodeURIComponent(x)}`;
     repetition?.quitte(); repetition = null;
     // pistes d'avant le lecteur : une nouvelle génération le prépare, sans rechanter les lignes inchangées ; pistes
@@ -2961,7 +2962,7 @@ async function vuePistes() {
       <p class="doux petit">${esc(j.message || (j.quand ? 'Générées le ' + j.quand : ''))}. Chaque piste commence par le décompte.${j.lecteur ? ' La partition suit celle que tu écoutes.' : ''}</p>
       ${chutes()}
       ${f.map(x => `<div class="piste"><span>${esc(x.replace(/\.mp3$/, '').replace(P.titre + ' - ', ''))}</span>
-        <audio controls preload="none" src="${url(x)}"></audio><a class="bouton mini" href="${url(x)}" download>MP3</a></div>`).join('')}
+        <audio controls preload="none" src="${url(x)}"></audio><a class="bouton mini" href="${url(x)}">MP3</a></div>`).join('')}
       <p class="petit doux" style="margin-top:1rem">Voix : Albus Korde from LUNAI Project et Llane Crow from LUNAI Project (lunaiproject.github.io) — usage non commercial, crédits à mentionner si tu partages. Piano : Salamander Grand Piano, Alexander Holm (CC BY 3.0).</p>
       <div class="actions"><button data-va="3">← Modifier les réglages</button><span class="espace"></span><button class="mini" id="purge" title="Les pistes et les lignes chantées gardées sont effacées ; elles se recalculent en générant à nouveau">Effacer les pistes</button></div></div>`;
     veilleEnregistrements($$('.piste audio', el));  // avant « relie » : le mélange ne rend l'écran qu'une fois l'enregistrement parti

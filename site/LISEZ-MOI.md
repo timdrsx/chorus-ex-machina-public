@@ -48,6 +48,7 @@ lui-même, sans Google Fonts ni jsDelivr.
 | Essai du compteur | `node site/essais/compteur_essai.mjs` |
 | Essai du partage, côté serveur (~1 s) | `node site/essais/partage_essai.mjs` |
 | Partage par lien (~2 min, site déjà assemblé) | `node site/essais/partage_site.mjs [--dossier site/dist] [--url <site>/chanter/]` (chant généré, lien créé, ouvert sur un téléphone simulé, joué, supprimé) |
+| Téléchargements (~1 min, site déjà assemblé) | `node site/essais/telecharge_site.mjs [--dossier site/dist] [--url <site>/chanter/]` (MP3, zip, projet et MusicXML cliqués, fichiers reçus relus) |
 | Gel pendant la lecture (~2 min) | `node site/essais/lecture_fluide.mjs [--sans-assembler] [pdf…]` (code 0 : tout gel sous 2 s) |
 | Écrans du téléphone (~45 s, site déjà assemblé) | `node site/essais/captures_mobile.mjs --sortie <dossier> [--largeur 1280 --hauteur 800] [--sombre]` |
 | Vérification sur ordinateur (~1 min, site déjà assemblé) | `node site/essais/relecture_pc.mjs --pdf <partition numérique> [--dossier site/dist]` (original et lecture côte à côte, jamais recouverts) |

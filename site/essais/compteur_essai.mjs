@@ -1,5 +1,5 @@
 // Essai rapide du compteur (site/functions/compte.js) avec la fausse base D1 de serveur_site.mjs (~1 s).
-// Lancer depuis la racine, après node site/assemble.mjs : node site/essais/compteur_essai.mjs
+// Lancer depuis la racine, après node site/assemble.mjs : node site/essais/compteur_essai.mjs [--dossier site/dist]
 // Vérifie : seuls « visite » et « pistes » (1 à 32) sont comptés ; tout le reste (autres événements, autres
 // paramètres, corps, cookie, adresse IP, GET) ne laisse aucune trace ; la base ne contient que (jour, evenement, total).
 import assert from 'node:assert/strict';
@@ -9,7 +9,8 @@ import path from 'node:path';
 import { demarre } from './serveur_site.mjs';
 
 const base = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'compteur-')), 'c.sqlite');
-const s = await demarre({ port: 0, base });
+const dossier = process.argv.includes('--dossier') ? process.argv[process.argv.indexOf('--dossier') + 1] : 'site/dist';
+const s = await demarre({ dossier, port: 0, base });
 const envoie = (q, o = {}) => fetch(`${s.url}/compte${q}`, { method: 'POST', ...o });
 try {
   assert.equal((await envoie('?e=visite')).status, 204);
@@ -25,7 +26,7 @@ try {
   assert.equal((await r.arrayBuffer()).byteLength, 0);
 
   const tables = s.base.prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'index')").all().map((x) => x.name);
-  assert.deepEqual(tables.filter((t) => !t.startsWith('sqlite_')), ['totaux']);
+  assert.deepEqual(tables.filter((t) => !t.startsWith('sqlite_')).sort(), ['partages', 'totaux']);
   const colonnes = s.base.prepare('PRAGMA table_info(totaux)').all().map((x) => x.name);
   assert.deepEqual(colonnes, ['jour', 'evenement', 'total']);
   const lignes = s.base.prepare('SELECT * FROM totaux ORDER BY evenement').all().map((x) => ({ ...x }));

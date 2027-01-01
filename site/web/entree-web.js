@@ -5,4 +5,6 @@
 'use strict';
 // la carte d'installation va dans #preparation, que app.js remet dans chaque vue tant que le site n'est pas prêt
 const PREPARATION_SITE = document.getElementById('preparation');
+// partage d'un chant par lien : carte de l'étape « Pistes » et liste de l'accueil (app.js)
+window.CHORUS_PARTAGE = import('/site/partage.mjs');
 window.CHORUS_AVANT_MOTEUR = () => import('/site/site.mjs').then((m) => m.pret(PREPARATION_SITE));

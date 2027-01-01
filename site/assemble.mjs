@@ -2,7 +2,7 @@
 // Lancer depuis la racine du dépôt :
 //   node site/assemble.mjs [--sortie site/dist] [--donnees <racine des données>] [--sans-compteur] [--appli web|prototype]
 //                          [--lien-code <adresse du dépôt public>] [--morceau-mio 20]
-// Sortie : <sortie>/public/ (fichiers servis, avec _headers et _routes.json), <sortie>/functions/compte.js (compteur),
+// Sortie : <sortie>/public/ (fichiers servis, avec _headers et _routes.json), <sortie>/functions/ (compteur, partages),
 // <sortie>/d1/schema.sql, <sortie>/wrangler.toml. Voir site/LISEZ-MOI.md.
 // --donnees : où trouver ce qui est hors git (navigateur/node_modules, site/node_modules, navigateur/paquets, livraisons/04/modeles/web,
 //   outil/voix, appli/outils/homr) ; par défaut la racine du dépôt.
@@ -123,7 +123,7 @@ if (fs.existsSync(path.join(DIR_MODELES, 'ppocr.json'))) {
 
 // ---- coquille ----
 const WEB = path.join(SITE, 'web');
-for (const f of ['site.mjs', 'site.css', 'entree-prototype.mjs', 'entree-web.js', 'neuve.js', 'icone-192.png', 'icone-512.png', 'icone-masquable-512.png']) {
+for (const f of ['site.mjs', 'partage.mjs', 'ecoute.mjs', 'site.css', 'entree-prototype.mjs', 'entree-web.js', 'neuve.js', 'icone-192.png', 'icone-512.png', 'icone-masquable-512.png']) {
   ajoute(coquille, '/site/' + f, path.join(WEB, f));
 }
 ajoute(coquille, `/site/textes/${LANGUE}.json`, path.join(SITE, 'textes', `${LANGUE}.json`));
@@ -179,6 +179,14 @@ const PIED = `<footer class="pied-site"><nav><a href="/">${T.nav.accueil}</a><a 
 const TETE = `<link rel="manifest" href="/manifest.webmanifest">\n  <meta name="theme-color" content="#14213d">\n`
   + `  <link rel="stylesheet" href="/site/polices/polices.css">\n  <link rel="stylesheet" href="/site/site.css">\n`
   + `  <script type="module" src="/site/site.mjs"></script>\n`;
+// page d'un chant partagé (site/web/ecoute.mjs) : le lecteur de l'appli, sans moteur ni service worker
+ajoute(coquille, '/ecoute/', Buffer.from(`<!doctype html><html lang="${LANGUE}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">`
+  + `<meta name="robots" content="noindex"><title>${T.pages.ecoute}</title><meta name="description" content="${T.ecoute}"><meta name="theme-color" content="#14213d">`
+  + `<link rel="icon" href="/appli/web/icone.svg" type="image/svg+xml"><link rel="stylesheet" href="/site/polices/polices.css"><link rel="stylesheet" href="/appli/web/style.css"><link rel="stylesheet" href="/site/site.css">`
+  + ['verovio-toolkit-wasm', 'commun', 'attente', 'repetition'].map((f) => `<script src="/chanter/${f}.js" defer></script>`).join('')
+  + `<script type="module" src="/site/ecoute.mjs"></script><script type="module" src="/site/site.mjs"></script></head>`
+  + `<body class="site page-ecoute" data-sans-enregistrement="1"><header class="barre"><a class="logo" href="/">${LOGO}<span>Chorus <em>ex machina</em></span></a></header>`
+  + `<main><h1 id="titre" class="titre-accueil"></h1><div id="partage"></div><p class="petit doux">${T.credits_ecoute}</p></main><div id="toast" role="status"></div>${PIED}</body></html>`));
 const remplace = (s, avant, apres) => {
   if (!s.includes(avant)) throw new Error(`Introuvable dans la page de l'appli : ${avant}`);
   return s.replace(avant, apres);
@@ -351,7 +359,7 @@ const CSP = ["default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "styl
 ecrit('/_headers', Buffer.from(`# En-têtes de Cloudflare Pages (assemblés par site/assemble.mjs).
 # COOP/COEP : isolement nécessaire à SharedArrayBuffer (calcul WASM sur plusieurs fils).
 # CSP : aucune ressource d'un autre site ne peut être chargée ni contactée (connect-src 'self').
-# Ces règles ne s'appliquent pas aux réponses des Functions (/compte) : compte.js pose les siennes.
+# Ces règles ne s'appliquent pas aux réponses des Functions (/compte, /partage) : elles posent les leurs.
 /*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
@@ -371,11 +379,9 @@ ecrit('/_headers', Buffer.from(`# En-têtes de Cloudflare Pages (assemblés par 
 /site/fichiers.json
   Cache-Control: no-cache
 `));
-ecrit('/_routes.json', Buffer.from(JSON.stringify({ version: 1, include: COMPTEUR ? ['/compte'] : [], exclude: [] }, null, 1)));
-if (COMPTEUR) {
-  fs.mkdirSync(path.join(SORTIE, 'functions'), { recursive: true });
-  fs.copyFileSync(path.join(SITE, 'functions', 'compte.js'), path.join(SORTIE, 'functions', 'compte.js'));
-}
+ecrit('/_routes.json', Buffer.from(JSON.stringify({ version: 1, include: [...(COMPTEUR ? ['/compte'] : []), '/partage'], exclude: [] }, null, 1)));
+fs.mkdirSync(path.join(SORTIE, 'functions'), { recursive: true });
+for (const f of [...(COMPTEUR ? ['compte.js'] : []), 'partage.js']) fs.copyFileSync(path.join(SITE, 'functions', f), path.join(SORTIE, 'functions', f));
 fs.mkdirSync(path.join(SORTIE, 'd1'), { recursive: true });
 fs.copyFileSync(path.join(SITE, 'd1', 'schema.sql'), path.join(SORTIE, 'd1', 'schema.sql'));
 fs.copyFileSync(path.join(SITE, 'wrangler.toml'), path.join(SORTIE, 'wrangler.toml'));

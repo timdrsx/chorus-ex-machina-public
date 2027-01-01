@@ -2,7 +2,7 @@
 // - sert <dossier>/public comme Pages : « /x/ » -> x/index.html, « /x » (dossier) et « /x.html » -> redirection 308,
 //   adresse inconnue -> 404.html avec le statut 404 ; en-têtes de _headers sur les fichiers seulement ; tout chemin
 //   qui passe par un dossier node_modules -> 404 (wrangler ne les envoie jamais) ;
-// - routes de _routes.json -> la vraie Function (<dossier>/functions/compte.js), avec une fausse base D1 sur SQLite
+// - routes de _routes.json -> les vraies Functions (<dossier>/functions/), avec un faux R2 en mémoire et une fausse base D1 sur SQLite
 //   (node:sqlite) qui suit le même schéma (<dossier>/d1/schema.sql) ;
 // - journal de toutes les requêtes reçues (pour vérifier ce que reçoit le compteur et ce qui est téléchargé).
 // Lancer depuis la racine : node site/essais/serveur_site.mjs [--dossier site/dist] [--port 8655] [--base <fichier.sqlite>]
@@ -70,6 +70,13 @@ export async function demarre({ dossier = 'site/dist', port = 8655, base = null,
   const routes = JSON.parse(fs.readFileSync(path.join(pub, '_routes.json'), 'utf8'));
   const fichierBase = path.resolve(base ?? path.join(racine, 'compteur-local.sqlite'));
   const D1 = fausseD1(fichierBase, fs.readFileSync(path.join(racine, 'd1', 'schema.sql'), 'utf8'));
+  // faux R2 : les contenus en mémoire
+  const objets = new Map();
+  const R2 = {
+    put: async (id, corps) => { const b = Buffer.from(await new Response(corps).arrayBuffer()); objets.set(id, b); return { size: b.length }; },
+    get: async (id) => (objets.has(id) ? { size: objets.get(id).length, body: new Response(objets.get(id)).body } : null),
+    delete: async (id) => { objets.delete(id); },
+  };
   const fonctions = {};
   for (const r of routes.include) {
     fonctions[r] = await import(pathToFileURL(path.join(racine, 'functions', r.slice(1) + '.js')).href);
@@ -91,8 +98,9 @@ export async function demarre({ dossier = 'site/dist', port = 8655, base = null,
     };
     if (fonctions[chemin]) {
       const r = await fonctions[chemin].onRequest({
-        request: new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers }),
-        env: { DB: D1 },
+        request: new Request(`http://${req.headers.host}${req.url}`, { method: req.method, headers: req.headers,
+          body: ['GET', 'HEAD'].includes(req.method) ? undefined : Buffer.concat(corps) }),
+        env: { DB: D1, PARTAGES: R2 },
       });
       return envoie(r.status, Object.fromEntries(r.headers), Buffer.from(await r.arrayBuffer()));
     }
@@ -125,7 +133,7 @@ export async function demarre({ dossier = 'site/dist', port = 8655, base = null,
   await new Promise((ok) => serveur.listen(port, '127.0.0.1', ok));
   const url = `http://127.0.0.1:${serveur.address().port}`;
   return {
-    url, journal, base: D1.sqlite, fichierBase,
+    url, journal, base: D1.sqlite, objets, fichierBase,
     ferme: () => new Promise((ok) => { serveur.closeAllConnections?.(); serveur.close(() => ok()); }),
   };
 }

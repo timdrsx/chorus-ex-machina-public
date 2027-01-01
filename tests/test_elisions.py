@@ -132,7 +132,7 @@ def test_la_langue_se_decide_sur_le_mot_principal():
 @pytest.mark.skipif(shutil.which('deno') is None, reason='Deno absent')
 def test_l_affichage_separe_les_deux_mots():
     # un seul texte « que‿es » : Verovio n'y compte pas la largeur de l'arc, la syllabe suivante s'imprimait dessus
-    src = (APPLI / 'web' / 'app.js').read_text(encoding='utf-8')
+    src = (APPLI / 'web' / 'commun.js').read_text(encoding='utf-8')
     fonction = re.search(r'^function elisions\(xml\) \{\n.*?^\}', src.replace('\r\n', '\n'), re.M | re.S).group()
     prog = fonction + "\nconsole.log(elisions('<text>que‿es</text><text>pé</text><text>‿</text>'));"
     r = subprocess.run([shutil.which('deno'), 'eval', '--quiet', prog], capture_output=True, text=True,

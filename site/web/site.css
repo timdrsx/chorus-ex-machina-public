@@ -32,7 +32,11 @@
 .prep-site .prep-conseil:empty { display: none; }
 .prep-site .barre-prog { height: .6rem; background: var(--ligne); border-radius: 99px; overflow: hidden; margin: .8rem 0; }
 .prep-site .barre-prog > div { height: 100%; background: var(--accent); width: 0; transition: width .2s; }
+.partage-ligne { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .3rem 1rem; padding: .5rem 0; border-bottom: 1px solid var(--ligne); }
+.page-ecoute .barre-prog { margin-top: .8rem; }
 @media (max-width: 720px) {
+  .page-ecoute .barre { position: static; }  /* toute la hauteur pour la partition */
+  .page-ecoute .rep-lecture { scroll-margin-top: .5rem; }
   .texte-site { padding-top: 0; }
   .une { padding-top: .5rem; }
   .une h1 { font-size: 2.1rem; }

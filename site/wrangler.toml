@@ -8,3 +8,8 @@ compatibility_date = "2026-12-01"
 binding = "DB"
 database_name = "chorus-compteur"
 database_id = "332d8f9a-2f56-4fe7-ae54-8cb932e1e3a6"
+
+# chants partagés par lien, chiffrés (functions/partage.js)
+[[r2_buckets]]
+binding = "PARTAGES"
+bucket_name = "chorus-partages"

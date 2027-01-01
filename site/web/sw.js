@@ -13,7 +13,7 @@
 //   navigateur/homr_page.mjs (cacheHomr, versionné : un ancien cache de homr est effacé à l'activation) ;
 // - « <dossier>/?liste » (listes de fichiers que demande synthese.mjs au serveur de développement) : répondu
 //   d'après le manifeste, car un hébergeur de fichiers statiques ne sait pas lister un dossier.
-// POST /compte (compteur) et les autres origines ne passent jamais par les caches.
+// /compte (compteur), /partage (chants partagés) et les autres origines ne passent jamais par les caches.
 const VERSION = '%%VERSION%%';
 const COQUILLE = 'chorus-coquille-' + VERSION;
 const MANIFESTE = '/site/fichiers.json';
@@ -205,6 +205,6 @@ self.addEventListener('fetch', (ev) => {
     ev.respondWith(relaieApi(ev).catch((e) => enJson(503, `${SANS_MOTEUR} (sw : ${e?.message ?? e})`)));
     return;
   }
-  if (ev.request.method !== 'GET' || u.origin !== self.location.origin || u.pathname === '/compte' || u.pathname === '/sw.js') return;
+  if (ev.request.method !== 'GET' || u.origin !== self.location.origin || u.pathname === '/compte' || u.pathname === '/partage' || u.pathname === '/sw.js') return;
   ev.respondWith(repond(ev, u).catch((e) => { console.error('chorus sw', u.pathname, String(e)); throw e; }));
 });

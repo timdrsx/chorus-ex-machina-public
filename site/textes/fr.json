@@ -2,9 +2,12 @@
   "langue": "fr",
   "nom": "Chorus ex machina",
   "description": "Pistes de répétition chantées, pupitre par pupitre, calculées dans votre navigateur à partir de votre partition.",
+  "ecoute": "Un chant à répéter : la partition suit, chacun choisit sa voix.",
+  "credits_ecoute": "Voix de synthèse : Albus Korde from LUNAI Project et Llane Crow from LUNAI Project (lunaiproject.github.io), usage non commercial. Piano : Salamander Grand Piano, Alexander Holm (CC BY 3.0).",
   "pages": {
     "accueil": "Chorus ex machina — pistes de répétition chantées",
     "chanter": "Chanter une partition — Chorus ex machina",
+    "ecoute": "Un chant à répéter — Chorus ex machina",
     "credits": "Crédits — Chorus ex machina",
     "licence": "Licence — Chorus ex machina",
     "mentions-legales": "Mentions légales — Chorus ex machina",
@@ -19,7 +22,7 @@
     "mentions-legales": "Mentions légales",
     "vie-privee": "Vie privée",
     "contact": "Contact",
-    "pied": "Tout le calcul se fait dans votre navigateur. Vos partitions ne quittent pas votre appareil."
+    "pied": "Tout le calcul se fait dans votre navigateur. Vos partitions ne quittent votre appareil que si vous créez un lien pour les partager."
   },
   "js": {
     "maj_dispo": "Une nouvelle version du site est prête.",

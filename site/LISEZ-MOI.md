@@ -16,6 +16,7 @@ onnxruntime-web). Hébergement prévu : Cloudflare Pages (`*.pages.dev`). **Rien
 | | la carte d'installation de `pret()` va dans `#preparation` ; tant que `CHORUS_SITE.pret` n'est pas tenu, `app.js` montre `vuePreparation()` et le champ de dépôt n'existe pas |
 | `web/entree-prototype.mjs` | entrée de `/chanter/` avec `--appli prototype` : `pret()` puis le prototype `navigateur/index.mjs` |
 | `web/site.css`, `web/icone-*.png` | habillage (palette d'`appli/web/style.css`) et icônes de l'appli installable (`outils/icones.py`) |
+| `functions/partage.js`, `web/partage.mjs`, `web/ecoute.mjs` | partage d'un chant par lien (`/ecoute/#<id>.<clé>`) : contenu chiffré dans le navigateur, rangé dans R2 (`PARTAGES`), fiche dans D1 ; effacé après 183 jours ou par son auteur |
 | `functions/compte.js`, `d1/schema.sql` | compteur (Pages Function + base D1) : des totaux par jour, rien d'autre |
 | `wrangler.toml` | configuration Cloudflare (identifiant de la base à remplir) |
 | `essais/serveur_site.mjs` | faux Cloudflare Pages local (fichiers, `_headers`, redirections, Function sur SQLite) |
@@ -45,6 +46,8 @@ lui-même, sans Google Fonts ni jsDelivr.
 | Assembler | `node site/assemble.mjs [--sortie site/dist] [--appli web\|prototype] [--sans-compteur] [--lien-code <url>]` (`web`, l'interface complète, par défaut depuis la bêta du 2026-12-10) |
 | Essayer à la main | `node site/essais/serveur_site.mjs` puis http://127.0.0.1:8655/ |
 | Essai du compteur | `node site/essais/compteur_essai.mjs` |
+| Essai du partage, côté serveur (~1 s) | `node site/essais/partage_essai.mjs` |
+| Partage par lien (~2 min, site déjà assemblé) | `node site/essais/partage_site.mjs [--dossier site/dist] [--url <site>/chanter/]` (chant généré, lien créé, ouvert sur un téléphone simulé, joué, supprimé) |
 | Gel pendant la lecture (~2 min) | `node site/essais/lecture_fluide.mjs [--sans-assembler] [pdf…]` (code 0 : tout gel sous 2 s) |
 | Écrans du téléphone (~45 s, site déjà assemblé) | `node site/essais/captures_mobile.mjs --sortie <dossier> [--largeur 1280 --hauteur 800] [--sombre]` |
 | Vérification sur ordinateur (~1 min, site déjà assemblé) | `node site/essais/relecture_pc.mjs --pdf <partition numérique> [--dossier site/dist]` (original et lecture côte à côte, jamais recouverts) |
@@ -117,6 +120,10 @@ LCEN art. 1-1 II), le dépôt public ouvert (lien `--lien-code`), et `npx wrangl
 
 1. Base du compteur : `npx wrangler d1 create chorus-compteur`, reporter son `database_id` dans `site/wrangler.toml`,
    puis `npx wrangler d1 execute chorus-compteur --remote --file site/d1/schema.sql`.
+   Partages : activer R2 dans le tableau de bord, puis `npx wrangler r2 bucket create chorus-partages` et
+   `npx wrangler r2 bucket lifecycle add chorus-partages fin --expire-days 190` (filet : la Function efface déjà à 183 jours).
+   Retirer un partage signalé, `<id>` étant le début du lien jusqu'au point : `npx wrangler r2 object delete chorus-partages/<id> --remote`
+   puis `npx wrangler d1 execute chorus-compteur --remote --command "DELETE FROM partages WHERE id = '<id>'"`.
 2. Assembler : `node site/assemble.mjs --lien-code https://github.com/<compte>/<dépôt>`.
 3. Projet Pages : `cd site/dist && npx wrangler pages project create chorus-ex-machina --production-branch main`.
 4. Déployer : `npx wrangler pages deploy` (depuis `site/dist` : `public/` et `functions/` partent ensemble ; la

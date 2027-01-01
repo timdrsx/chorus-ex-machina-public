@@ -8,6 +8,7 @@ const VERSION_REPERE = 1;
 // adresse de ce fichier : le module de ralenti est à côté, dans l'appli comme sur le site
 const ADRESSE_REPETITION = typeof document === 'undefined' ? '' : document.currentScript?.src || location.href;
 const RETRAIT_DB = -10;       // les autres voix derrière la mienne : comme les pistes « avec le chœur » (autres_db)
+const ECHELLE = 38, ECHELLE_MIN = 24;  // taille de la gravure : celle de l'appli, et la plus petite encore lisible
 const SUIVI_SUSPENDU = 8000;  // ms sans défilement automatique après un défilement à la main
 const GAIN_CHOEUR = 0.6;      // tout le chœur : comme le Tutti
 // silence que l'encodeur puis le décodeur MP3 ajoutent devant le son (mesuré dans Chrome : navigateur/essais/banc_repetition.py)
@@ -33,6 +34,15 @@ function mesureA(mesures, t) {
 function debutMesure(mesures, i) {
   const m = mesures.slice(Math.max(0, i)).find(x => x.debut != null);
   return m ? m.debut : 0;
+}
+
+// Cadre de la partition (pixels) : toutes les voix d'un système (le plus haut) y tiennent, sans dépasser la place que laissent
+// les commandes ; des systèmes bas gardent un cadre plus grand, qui en montre plusieurs. Si la place manque, la gravure
+// rapetisse (echelle), jusqu'à ECHELLE_MIN ; au-delà, le cadre prend presque tout l'écran.
+function cadrePartition(systeme, place, ecran, echelle) {
+  const voulu = systeme + 24;  // un peu d'air au-dessus et au-dessous
+  return { hauteur: Math.round(Math.min(Math.max(voulu, Math.min(0.62 * ecran, place)), Math.max(place, 0.85 * ecran))),
+    echelle: voulu <= place ? echelle : Math.min(echelle, Math.max(ECHELLE_MIN, Math.floor(echelle * place / voulu))) };
 }
 
 // « mesure 12 (2e fois) » : numéro imprimé dans la partition
@@ -397,9 +407,13 @@ class LecteurRepetition {
     this.moteur.pause();
     this.libre = 0; this.rang = -1;
     this.montreSuivi();
-    // la liste des enregistrements est sous la partition : on ramène celle-ci à l'écran, avec le bouton Pause
+    this.amene();
+  }
+
+  // l'écoute commence : la partition entière à l'écran, avec le bouton Pause (les enregistrements sont plus bas dans la page)
+  amene() {
     const r = $('#rep-partition', this.el).getBoundingClientRect();
-    if (r.top < 60 || Math.min(r.bottom, innerHeight) - r.top < Math.min(r.height, innerHeight) * 0.95) $('.rep-lecture', this.el).scrollIntoView({ block: 'start', behavior: 'smooth' });
+    if (r.top < 60 || r.bottom > innerHeight) $('.rep-lecture', this.el).scrollIntoView({ block: 'start', behavior: 'smooth' });
   }
 
   // rend la main au mélange des voix, au même endroit
@@ -492,6 +506,8 @@ class LecteurRepetition {
     this.el.addEventListener('pointerup', e => { const b = e.target.closest('button, input:not([type=number])'); if (b) setTimeout(() => b.blur()); });
     this.touche ??= e => this.clavier(e);
     document.addEventListener('keydown', this.touche);
+    this.taille ??= () => this.redimensionne();
+    addEventListener('resize', this.taille);
     this.dessineVoix();
     this.montreOutils();
     this.montre(0);
@@ -536,7 +552,16 @@ class LecteurRepetition {
     try {
       await verovioPret();
       if (this.ferme || this.passe !== passe) return;
-      const t = await rendXml(el, xml);
+      let t, echelle = ECHELLE;
+      for (let essai = 0; ; essai++) {
+        t = await rendXml(el, xml, { scale: echelle });
+        if (this.ferme || this.passe !== passe) return;
+        const c = this.cadrePartition(el, echelle);
+        el.style.maxHeight = `${c.hauteur}px`;
+        if (c.echelle >= echelle || essai === 2) break;  // toutes les voix tiennent, ou plus petit serait illisible
+        echelle = c.echelle;
+      }
+      this.fenetre = [innerWidth, innerHeight];
       this.notes = LecteurRepetition.notesParMesure(t);
     } catch (e) {
       el.innerHTML = blocErreur(e.message);  // le son reste utilisable sans la partition
@@ -552,6 +577,22 @@ class LecteurRepetition {
     this.rang = -1;
     this.montreOutils();
     this.montre(this.instant());
+  }
+
+  cadrePartition(el, echelle) {
+    const lecture = $('.rep-lecture', this.el), marge = parseFloat(getComputedStyle(lecture).scrollMarginTop) || 0;
+    const place = innerHeight - marge - (el.getBoundingClientRect().top - lecture.getBoundingClientRect().top) - 12;
+    return cadrePartition(Math.max(0, ...$$('g.system', el).map(g => g.getBoundingClientRect().height)), place, innerHeight, echelle);
+  }
+
+  // fenêtre agrandie, téléphone tourné ; sur un téléphone, la barre d'adresse qui se replie ne compte pas
+  redimensionne() {
+    clearTimeout(this.attente);
+    this.attente = setTimeout(() => {
+      if (this.ferme || !this.fenetre) return;
+      const [l, h] = this.fenetre;
+      if (innerWidth !== l || Math.abs(innerHeight - h) > (petitEcran() ? 150 : 20)) this.dessinePartition();
+    }, 300);
   }
 
   // --- tempo, boucle, clavier ---
@@ -642,6 +683,7 @@ class LecteurRepetition {
       if (this.ferme || this.suivi) return this.veille(false);
     }
     if (this.moteur.position >= this.repere.duree - 0.05) this.moteur.position = 0;  // fini : on reprend au début
+    this.amene();
     await this.lance(this.moteur.position, this.choix.compte);
   }
 
@@ -756,8 +798,8 @@ class LecteurRepetition {
     $$('.mesure-jouee', this.el).forEach(x => x.remove());
     const g = this.gMesures[i];
     this.cadre(g, 'mesure-jouee');
-    // défilement seulement quand la mesure sort de ce qu'on voit : la page ne bouge pas à chaque mesure
-    const vol = $('#rep-partition', this.el), v = vol.getBoundingClientRect(), m = g.getBoundingClientRect();
+    // le système entier, avec toutes ses voix ; défilement seulement quand il sort de ce qu'on voit : la page ne bouge pas à chaque mesure
+    const vol = $('#rep-partition', this.el), v = vol.getBoundingClientRect(), m = (g.closest('g.system') || g).getBoundingClientRect();
     if ((m.top < v.top || m.bottom > v.bottom) && performance.now() > (this.libre ?? 0)) {
       vol.scrollTop += m.top - v.top - Math.max(8, Math.min(40, (v.height - m.height) / 2));
       this.defile = vol.scrollTop;  // défilement automatique : pas pris pour celui du choriste
@@ -778,5 +820,5 @@ class LecteurRepetition {
     this.poseBoucle(a, b);
   }
 
-  quitte() { this.ferme = true; for (const p of this.pistes) p.audio.pause(); document.removeEventListener('keydown', this.touche); cancelAnimationFrame(this.image); this.moteur?.libere(); }
+  quitte() { this.ferme = true; for (const p of this.pistes) p.audio.pause(); document.removeEventListener('keydown', this.touche); removeEventListener('resize', this.taille); clearTimeout(this.attente); cancelAnimationFrame(this.image); this.moteur?.libere(); }
 }

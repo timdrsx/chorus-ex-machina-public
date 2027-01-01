@@ -4,7 +4,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { createRequire } from 'node:module';
 
-const [PARTIE, BASE, ID, ANCIEN, MODULES, CHROME, CAPTURES] = process.argv.slice(2);
+const [PARTIE, BASE, ID, ANCIEN, MODULES, CHROME, CAPTURES, HUIT] = process.argv.slice(2);
 const puppeteer = createRequire(path.join(MODULES, 'x.js'))('puppeteer-core');
 os.setPriority(os.constants.priority.PRIORITY_BELOW_NORMAL);
 const pause = (ms) => new Promise((ok) => setTimeout(ok, ms));
@@ -221,7 +221,40 @@ try {
     juge("téléphone : Pause et partition entières à l'écran pendant un enregistrement ; réglages rendus ensuite", JSON.stringify(tel), tel.bouton >= 0 && tel.haut > 0 && tel.bas <= tel.ecran && tel.trait[0] >= 0 && tel.trait[1] <= tel.ecran && tel.reglages);
     await p.setViewport(avantVue ?? { width: 1280, height: 900 });
   }
-  if (PARTIE === 'boucle') await boucle(); else if (PARTIE === 'hauteur') { await hauteur(); await enregistrements(ANCIEN); } else {
+  // --- huit voix : toutes visibles ensemble dans le cadre, et le cadre à l'écran pendant l'écoute ---
+  async function huitVoix() {
+    const avant = p.viewport();
+    for (const [nom, width, height] of [['portable', 1366, 650], ['grand écran', 1920, 1000], ['téléphone', 390, 760]]) {
+      await p.setViewport({ width, height }); await ouvre(HUIT);
+      await p.evaluate(() => { scrollTo(0, 0); repetition.choix.compte = false; });
+      await p.$eval('#rep-jouer', (b) => b.click());
+      await p.waitForFunction('repetition.moteur.enMarche', { timeout: 20000 }); await pause(1200);
+      // ce qui se voit : de la première ligne de la première portée aux paroles de la dernière
+      const vue = () => p.evaluate(() => {
+        const v = document.querySelector('#rep-partition').getBoundingClientRect(), g = repetition.gMesures[repetition.rang], b = document.querySelector('#rep-jouer').getBoundingClientRect();
+        const s = [...g.querySelectorAll('g.staff > path, g.verse')].map((x) => x.getBoundingClientRect());
+        return { portees: g.querySelectorAll('g.staff').length, cadre: [v.top, v.bottom].map(Math.round), voix: [Math.min(...s.map((x) => x.top)), Math.max(...s.map((x) => x.bottom))].map(Math.round), bouton: Math.round(b.top), ecran: innerHeight };
+      });
+      const debut = await vue(); await photo(`huit-${width}`);
+      await p.evaluate(() => repetition.va(repetition.repere.mesures[repetition.repere.mesures.length - 12].debut)); await pause(500);
+      const fin = await vue(); await photo(`huit-${width}-fin`);
+      juge(`huit voix ensemble à l'écran, début et fin (${nom})`, JSON.stringify([debut, fin]), [debut, fin].every((r) => r.portees === 8
+        && r.voix[0] >= r.cadre[0] && r.voix[1] <= r.cadre[1] && r.cadre[1] <= r.ecran && r.bouton >= 0));
+      await p.$eval('#rep-jouer', (b) => b.click());
+      const ms = await p.evaluate(async () => {
+        const el = document.querySelector('#rep-partition'), t = performance.now(); await rendXml(el, repetition.xml);
+        const u = performance.now(); await repetition.dessinePartition(); return [u - t, performance.now() - u].map(Math.round);
+      });
+      juge(`huit voix, 74 mesures : une gravure, puis l'affichage complet (ms, pour mémoire) (${nom})`, ms.join(', '), true);
+    }
+    // fenêtre rapetissée : la partition s'y adapte d'elle-même
+    await p.setViewport({ width: 1366, height: 900 }); await ouvre(HUIT);
+    await p.setViewport({ width: 1366, height: 600 }); await pause(1500);
+    const [h, s] = await p.evaluate(() => [document.querySelector('#rep-partition').clientHeight, repetition.gMesures[0].closest('g.system').getBoundingClientRect().height].map(Math.round));
+    juge('huit voix, fenêtre rapetissée : système dans le cadre, cadre dans la fenêtre', `${s} dans ${h} px`, s <= h && h < 600);
+    await p.setViewport(avant ?? { width: 1280, height: 900 });
+  }
+  if (PARTIE === 'boucle') await boucle(); else if (PARTIE === 'hauteur') { await hauteur(); await enregistrements(ANCIEN); await huitVoix(); } else {
   await p.goto(adresse);
   await p.waitForFunction('repetition?.gMesures?.length', { timeout: 40000 });
   const nb = await p.evaluate(() => [repetition.gMesures.length, repetition.repere.mesures.length]);

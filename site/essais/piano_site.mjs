@@ -95,6 +95,12 @@ try {
   let w = await travail();
   while (!['fini', 'erreur'].includes(w.etat)) { await dort(1000); w = await travail(); }
   critere('pistes faites', w.etat === 'fini', w.message);
+  await page.waitForFunction(() => typeof repetition !== 'undefined' && repetition?.gMesures?.length, { timeout: 120_000 });
+  const cadre = await page.evaluate(() => {
+    const el = document.querySelector('#rep-partition');
+    return { systeme: Math.round(Math.max(...[...el.querySelectorAll('g.system')].map((s) => s.getBoundingClientRect().height))), cadre: el.clientHeight, limite: el.style.maxHeight, ecran: innerHeight };
+  });
+  critere('partition des pistes : toutes les voix dans le cadre', !!cadre.limite && cadre.systeme > 0 && cadre.systeme <= cadre.cadre && cadre.cadre < cadre.ecran, cadre);
   const repere = JSON.parse(await lit(`/api/projets/${id}/lecteur/repere.json`));
   const v = repere.voix.find((x) => x.instruments);
   critere('le lecteur a la voix du piano', v?.piano === true, v?.nom);

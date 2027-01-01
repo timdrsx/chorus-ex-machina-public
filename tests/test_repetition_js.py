@@ -135,3 +135,12 @@ def test_enregistrement_lent():
 def test_repere_du_moteur_et_de_la_page_a_la_meme_version():
     from moteur import mixage
     assert _js('VERSION_REPERE') == mixage.VERSION_REPERE
+
+
+def test_cadre_de_la_partition():
+    # (système, place, écran, échelle) -> le cadre tient toutes les voix ; gravure rapetissée seulement si la place manque
+    assert _js('cadrePartition(600, 700, 900, 38)') == {'hauteur': 624, 'echelle': 38}
+    assert _js('cadrePartition(100, 700, 1000, 38)') == {'hauteur': 620, 'echelle': 38}  # une voix : plusieurs systèmes visibles
+    r = _js('cadrePartition(600, 500, 740, 38)')
+    assert r['echelle'] < 38 and 600 * r['echelle'] / 38 + 24 <= 510
+    assert _js('cadrePartition(2000, 400, 600, 38)') == {'hauteur': 510, 'echelle': 24}  # jamais plus que l'écran

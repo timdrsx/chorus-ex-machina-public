@@ -148,6 +148,25 @@ def test_plan_consonne_empruntee_a_une_autre_langue():
     assert chant.plan_phonemes(seule, gap=0.2, respirer=False)[0] == ('pt/v', pytest.approx(0.93), pytest.approx(1.0))
 
 
+def test_plan_oi_apres_une_consonne():
+    # « foi », « croix » : « ou » et « w » sur le temps, les consonnes gardent leur durée juste avant lui (rapport 42)
+    def plan(attaque, voyelle='fr/ah', midi=69, avant=0.667, duree=1.0, **p):
+        notes = [{'t0': 1.0, 't1': 1.0 + avant, 'midi': 60, 'ph': (['fr/l', 'fr/eh'], 1, {'fr/eh'})},
+                 {'t0': 1.0 + avant, 't1': 1.0 + avant + duree, 'midi': midi, 'ph': ((*attaque, voyelle), len(attaque), (voyelle,))}]
+        return chant.plan_phonemes(notes, gap=1.0, respirer=False, p=p)[1:]
+    for attaque, midi, debuts in ((['fr/f'], 69, [1.527]), (['fr/m'], 45, [1.597]), (['fr/j'], 45, [1.557]), (['fr/k', 'fr/r'], 69, [1.527, 1.597])):
+        q = plan([*attaque, 'fr/w'], midi=midi)
+        assert [ph for ph, _, _ in q] == ['fr/eh', *attaque, 'fr/ou', 'fr/w', 'fr/ah']
+        assert [a for _, a, _ in q] == pytest.approx([1.0, *debuts, 1.667, 1.737, 1.787])
+        assert [a for _, a, _ in q[1:]] == pytest.approx([b for _, _, b in q[:-1]])
+    # note brève : 25 % de la note au plus, en gardant les proportions
+    q = plan(['fr/m', 'fr/w'], avant=0.1, duree=0.12)
+    assert [b - a for _, a, b in q[2:4]] == pytest.approx([0.0175, 0.0125])
+    # « loin », « oi » sans consonne, ancien plan : pas de « ou »
+    for q in (plan(['fr/l', 'fr/w'], 'fr/in'), plan(['fr/w']), plan(['fr/f', 'fr/w'], glissantes='avant')):
+        assert 'fr/ou' not in [ph for ph, _, _ in q]
+
+
 def test_plan_consonnes_finales_chantees_en_debit_rapide():
     # croches à 138 : « Have you heard that they're » ; chaque finale (v, d, t) est suivie d'une attaque consonantique
     # qui démarre avant la fin de la note : la finale doit être avancée, pas réduite à rien (bug « Ha you hear tha »)

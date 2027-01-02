@@ -327,7 +327,7 @@ def phrases(evts, tmap, transpose, syllabes):
 
 # version du placement des phonèmes : entre dans la clé du cache des lignes (projet.taches), pour que les lignes
 # chantées avec un ancien placement soient rechantées
-VERSION_PLAN = 9
+VERSION_PLAN = 10
 REPRISE = 0.08  # durée (s) de la fermeture qui sépare une note répétée sans syllabe de la précédente (chantier L)
 VOYELLE_GARDEE = 0.45  # part de sa durée qu'une voyelle garde quand les consonnes voisines la grignotent
 
@@ -405,10 +405,12 @@ FERMETURE_Y = 0.045     # s : bouche fermée ('cl') avant l'une d'elles ; 60 ms 
 OCCLUSIVE_Y = 0.08      # s : la consonne elle-même ; le « y » garde sa durée ordinaire
 GRAVE_Y = 53            # midi (fa3) : essayé et écouté à la basse seulement
 FRICATIVES_GRAVES = {'fr/z', 'fr/j'}  # « lé-sion », « joie » : même défaut, gain à la basse seulement (rapport 41)
+# « oi » après une consonne (« voix », « foi », « croix ») : un vrai « ou » avant le « w », sur le temps (25 % de la note au plus) ; seul, le
+# « w » ne s'entendait que 4 à 40 ms, « vua », « fua » (rapport 42).
+OI = (('fr/ou', 0.07), ('fr/w', 0.05))
 # Le son d'une autre langue de la même voix, choisi à l'écoute (rapport 42) : le « v » français de « voix » se perd (« wa »), le « s » de
-# « suis » devient « z » dans le grave. (attaque) : (consonne, durée avant le temps, grave seulement, sons chantés sur le temps avant la
-# voyelle). « voix » : un vrai « ou » avant le « w », qui seul ne s'entendait que 10 à 30 ms (« vua »).
-EMPRUNTS = {('fr/v', 'fr/w'): ('pt/v', 0.09, False, (('fr/ou', 0.07), ('fr/w', 0.05))),
+# « suis » devient « z » dans le grave. (attaque) : (consonne, durée avant le temps, grave seulement, sons chantés sur le temps avant la voyelle)
+EMPRUNTS = {('fr/v', 'fr/w'): ('pt/v', 0.09, False, OI),
             ('fr/s', 'fr/uy'): ('en/s', 0.11, True, (('fr/uy', GLISSANTE),))}
 AVANT_GLISSANTE_SONORE = 0.11  # s : l'une d'elles devant une semi-voyelle, sur une note grave
 NOTE_COURTE = 0.4
@@ -465,8 +467,8 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
     une brève fermeture avant la consonne, un peu plus longue, tout avant le temps.
     « s », « ch », « f » français + semi-voyelle après une note plus longue (« ciel », « chien », « foi », rapport 41) : la
     consonne dure AVANT_GLISSANTE_SIFFLANTE là aussi ; « z », « j » AVANT_GLISSANTE_SONORE, sur une note grave.
-    « voix », et « suis » sur une note grave (rapport 42) : consonne d'une autre langue (EMPRUNTS), semi-voyelle sur le temps,
-    précédée d'un « ou » dans « voix ».
+    « voix », et « suis » sur une note grave (rapport 42) : consonne d'une autre langue (EMPRUNTS), semi-voyelle sur le temps.
+    « oi » après une consonne (« foi », « croix », rapport 42) : « ou » puis « w » sur le temps (OI), consonnes de même durée avant lui.
     p : réglages de la voix (chantier voix 4) ; p['finales'] = 'note' : consonnes finales plus longues sur les notes
     longues (_selon_note) ; p['attaques'] = 'note' : consonnes d'attaque plus longues après une voyelle tenue ;
     p['souffle_ecart'] : silence (s) entre la fin de la respiration et la première consonne (SOUFFLE_AVANT_ATTAQUE).
@@ -517,6 +519,12 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
             fixe = [max(base, min(tenue, place - base)), base]
         else:
             fixe = [min(base, room / max(len(onset), 1))] * len(onset)
+        if (durees is None and p.get('glissantes') != 'avant' and len(onset) > 1 and onset[-1] == 'fr/w' and vowel == 'fr/ah'
+                and 'fr/ou' not in onset):
+            total = sum(d for _, d in OI)
+            glisse = min(total, 0.25 * glen)
+            onset = [*onset[:-1], *(c for c, _ in OI)]
+            fixe = [*fixe[:-1], *(d * glisse / total for _, d in OI)]
         if durees is not None and onset and sum(durees[gi][0]) > 0:
             od = [max(0.0, float(x)) for x in durees[gi][0]]
             # 'repartition' : le temps des durées fixes, partagé selon les durées prédites ; sinon les durées

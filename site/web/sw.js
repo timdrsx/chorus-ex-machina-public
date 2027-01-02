@@ -205,6 +205,6 @@ self.addEventListener('fetch', (ev) => {
     ev.respondWith(relaieApi(ev).catch((e) => enJson(503, `${SANS_MOTEUR} (sw : ${e?.message ?? e})`)));
     return;
   }
-  if (ev.request.method !== 'GET' || u.origin !== self.location.origin || u.pathname === '/compte' || u.pathname === '/partage' || u.pathname === '/sw.js') return;
+  if (ev.request.method !== 'GET' || u.origin !== self.location.origin || u.pathname === '/compte' || u.pathname === '/partage' || u.pathname === '/signale' || u.pathname === '/sw.js') return;
   ev.respondWith(repond(ev, u).catch((e) => { console.error('chorus sw', u.pathname, String(e)); throw e; }));
 });

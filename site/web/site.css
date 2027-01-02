@@ -59,3 +59,14 @@
   body:has(.actions.suite) .bandeau-site { bottom: 5rem; }
   .pied-site a { padding: .3rem 0; }
 }
+/* « Signaler un problème » (signale.mjs) */
+.signale-bouton { margin: .9rem 0; }
+.atelier-ouvert .pied-site { display: none; }
+.signale textarea { display: block; width: 100%; margin: .4rem 0 0; font: inherit; padding: .5rem .6rem; border: 1px solid var(--ligne); border-radius: 8px;
+  background: var(--fond); color: var(--texte); resize: vertical; }
+.signale .actions { align-items: center; }
+.sig-ok { color: var(--ok); font-weight: 600; }
+.sig-partition { border-top: 1px solid var(--ligne); margin-top: 1.1rem; }
+.sig-cache { position: absolute; width: 1px; height: 1px; opacity: 0; }
+label.bouton:has(+ .sig-cache:focus-visible) { outline: 2px solid var(--accent); outline-offset: 2px; }
+label.bouton:has(+ .sig-cache:disabled) { opacity: .5; pointer-events: none; }

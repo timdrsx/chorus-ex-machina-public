@@ -23,8 +23,9 @@
     "mentions-legales": "Mentions légales",
     "vie-privee": "Vie privée",
     "contact": "Contact",
-    "pied": "Vos partitions restent sur votre appareil. Elles n'en sortent que si vous créez un lien pour les partager.",
-    "aide": "Mode d'emploi"
+    "pied": "Vos partitions restent sur votre appareil. Elles n'en sortent que si vous créez un lien pour les partager, ou si vous nous les envoyez en signalant un problème.",
+    "aide": "Mode d'emploi",
+    "signale": "Signaler un problème"
   },
   "js": {
     "maj_dispo": "Une nouvelle version du site est prête.",

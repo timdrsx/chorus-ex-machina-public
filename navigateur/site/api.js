@@ -14,7 +14,7 @@
     formats: '.pdf,.musicxml,.xml,.mxl,.png,.jpg,.jpeg,.tif,.tiff',
     formatsCorrige: '.musicxml,.xml,.mxl',
     conseilFormats: 'Le PDF de votre partition, le plus souvent. Un scan, une photo ou un fichier MusicXML vont aussi.',
-    calculLocal: 'Votre partition reste sur votre appareil : elle n\'en sort que si vous créez un lien pour la partager.',
+    calculLocal: 'Votre partition reste sur votre appareil : elle n\'en sort que si vous créez un lien pour la partager, ou si vous nous l\'envoyez pour signaler un problème.',
     // lecture d'un scan dans la page (homr en WASM, chantier 07h) : ~42 s par page sur un portable ordinaire ;
     // valeur de départ, remplacée par la vitesse mesurée sur l'appareil (appli/web/attente.js)
     secondesParPage: 45,

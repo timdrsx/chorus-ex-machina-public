@@ -63,7 +63,7 @@ const QUESTIONS = [
   ['probleme', 'Quelque chose ne marche pas', () => `
     <p>${AIDE_SITE() ? 'Rechargez la page : vos chants sont gardés. Utilisez de préférence <b>Chrome</b> ou <b>Edge</b>, à jour, sur un ordinateur, et pas en navigation privée.'
       : 'Rechargez la page. Si cela recommence, fermez l’appli et relancez-la : vos chants sont gardés.'}</p>
-    ${AIDE_SITE() ? '<p>Si cela continue, signalez-le par le lien « Contact », tout en bas de la page, en disant ce que vous faisiez et le message affiché.</p>' : ''}`],
+    ${AIDE_SITE() ? '<p>Si cela continue, appuyez sur « Signaler un problème », ici ou tout en bas de la page : nous saurons où vous en êtes, sans rien écrire.</p><p><button data-signale>Signaler un problème</button></p>' : ''}`],
 ];
 
 // question : celle à ouvrir d'office (bouton « Quel fichier choisir ? » d'un message d'erreur…)

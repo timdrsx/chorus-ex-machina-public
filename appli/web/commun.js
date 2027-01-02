@@ -46,16 +46,20 @@ const api = {
   },
 };
 
+// ce qui vient d'aller mal part avec « Signaler un problème » (site/web/signale.mjs ; sans effet dans l'appli locale)
+const noteErreur = (message, detail = null) => dispatchEvent(new CustomEvent('chorus-erreur', { detail: { message, detail } }));
+
 let toastT;
 function toast(t, erreur = false) {
+  if (erreur) noteErreur(t);
   const el = $('#toast'); el.textContent = t; el.classList.add('vu'); el.classList.toggle('t-erreur', erreur);
   clearTimeout(toastT); toastT = setTimeout(() => el.classList.remove('vu'), erreur ? 7000 : 2200);
 }
 // filet de sécurité : une action qui échoue sans être prise en charge s'affiche quand même, en clair
 window.addEventListener('unhandledrejection', e => { toast(e.reason?.message || PAR_CODE[500], true); });
 
-// message d'erreur, avec le détail technique replié (utile pour signaler un problème)
-const blocErreur = (msg, detail) => `<p class="erreur">${esc(msg)}</p>${detail ? `<details class="petit doux"><summary>Détail technique (pour signaler le problème)</summary><pre class="technique">${esc(detail)}</pre></details>` : ''}`;
+// message d'erreur, avec le détail technique replié ; sur le site, un bouton pour le signaler
+const blocErreur = (msg, detail) => (noteErreur(msg, detail), `<p class="erreur">${esc(msg)}</p>${detail ? `<details class="petit doux"><summary>Détail technique</summary><pre class="technique">${esc(detail)}</pre></details>` : ''}${$('.pied-site [data-signale]') ? '<p><button class="mini" data-signale>Signaler un problème</button></p>' : ''}`);
 
 // téléphone : l'éditeur ne s'ouvre pas de lui-même en plein écran, les réglages secondaires sont repliés
 const petitEcran = () => matchMedia('(max-width: 720px)').matches;

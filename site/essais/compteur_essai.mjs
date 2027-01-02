@@ -26,7 +26,7 @@ try {
   assert.equal((await r.arrayBuffer()).byteLength, 0);
 
   const tables = s.base.prepare("SELECT name FROM sqlite_master WHERE type IN ('table', 'index')").all().map((x) => x.name);
-  assert.deepEqual(tables.filter((t) => !t.startsWith('sqlite_')).sort(), ['partages', 'totaux']);
+  assert.deepEqual(tables.filter((t) => !t.startsWith('sqlite_')).sort(), ['partages', 'signalements', 'totaux']);
   const colonnes = s.base.prepare('PRAGMA table_info(totaux)').all().map((x) => x.name);
   assert.deepEqual(colonnes, ['jour', 'evenement', 'total']);
   const lignes = s.base.prepare('SELECT * FROM totaux ORDER BY evenement').all().map((x) => ({ ...x }));

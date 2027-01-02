@@ -17,6 +17,7 @@ onnxruntime-web). Hébergement prévu : Cloudflare Pages (`*.pages.dev`). **Rien
 | `web/entree-prototype.mjs` | entrée de `/chanter/` avec `--appli prototype` : `pret()` puis le prototype `navigateur/index.mjs` |
 | `web/site.css`, `web/icone-*.png` | habillage (palette d'`appli/web/style.css`) et icônes de l'appli installable (`outils/icones.py`) |
 | `functions/partage.js`, `web/partage.mjs`, `web/ecoute.mjs` | partage d'un chant par lien (`/ecoute/#<id>.<clé>`) : contenu chiffré dans le navigateur, rangé dans R2 (`PARTAGES`), fiche dans D1 ; effacé après 183 jours ou par son auteur |
+| `functions/signale.js`, `web/signale.mjs`, `signalements.mjs` | « Signaler un problème » : envoi dès l'appui, puis détail et partition facultatifs (D1 `signalements`, R2 `signalement-<id>`, trois mois) ; `signalements.mjs` les lit depuis cet ordinateur |
 | `functions/compte.js`, `d1/schema.sql` | compteur (Pages Function + base D1) : des totaux par jour, rien d'autre |
 | `wrangler.toml` | configuration Cloudflare (identifiant de la base à remplir) |
 | `essais/serveur_site.mjs` | faux Cloudflare Pages local (fichiers, `_headers`, redirections, Function sur SQLite) |
@@ -48,6 +49,9 @@ lui-même, sans Google Fonts ni jsDelivr.
 | Essai du compteur | `node site/essais/compteur_essai.mjs` |
 | Essai du partage, côté serveur (~1 s) | `node site/essais/partage_essai.mjs` |
 | Partage par lien (~2 min, site déjà assemblé) | `node site/essais/partage_site.mjs [--dossier site/dist] [--url <site>/chanter/]` (chant généré, lien créé, ouvert sur un téléphone simulé, joué, supprimé) |
+| Signalements, côté serveur (~1 s) | `node site/essais/signale_essai.mjs` |
+| Signaler un problème (~20 s, site assemblé) | `node site/essais/signale_site.mjs` (ordinateur, téléphone, connexion coupée, chant partagé, moteur en panne) |
+| Lire les signalements reçus | `node site/signalements.mjs`, puis `node site/signalements.mjs <début de l'id>` (partition copiée dans `signalements/`, hors git) ; `--efface` |
 | Téléchargements (~1 min, site déjà assemblé) | `node site/essais/telecharge_site.mjs [--dossier site/dist] [--url <site>/chanter/]` (MP3, zip, projet et MusicXML cliqués, fichiers reçus relus) |
 | Gel pendant la lecture (~2 min) | `node site/essais/lecture_fluide.mjs [--sans-assembler] [pdf…]` (code 0 : tout gel sous 2 s) |
 | Parcours d'un débutant (~50 s, site déjà assemblé) | `node site/essais/parcours_debutant.mjs [--largeur 390 --hauteur 844] [--chant] [--images]` (aide à chaque écran, boutons nommés présents, exemple et PDF lus ; `--images` refait `web/aide/*.webp`) |

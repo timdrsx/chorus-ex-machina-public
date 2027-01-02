@@ -8,8 +8,8 @@
 // Limites : au-delà, l'offre gratuite de R2 (10 Go, 1 million d'écritures par mois) serait dépassée, et facturée. Aucun plafond de
 // dépense de Cloudflare ne couvre R2 : ce sont elles qui protègent.
 export const TAILLE_MAX = 60e6;       // un chant (8 voix, 6 minutes : ~35 Mo)
-export const TOTAL_MAX = 9e9;         // tous les partages en cours
-export const PAR_JOUR = 300;          // dépôts par jour, tout le site, même supprimés ou ratés ensuite (chaque écriture dans R2 compte)
+export const TOTAL_MAX = 8.5e9;       // tous les partages en cours (9 Go avec les partitions de signale.js)
+export const PAR_JOUR = 250;          // (300 avec signale.js) dépôts par jour, tout le site, même supprimés ou ratés ensuite (chaque écriture dans R2 compte)
 export const JOURS = 183;             // six mois
 const PLEIN = 'Il n’y a plus de place pour de nouveaux partages en ce moment. Réessayez demain, ou envoyez les MP3.';
 const ID = /^[A-Za-z0-9_-]{22}$/, EMPREINTE = /^[0-9a-f]{64}$/;

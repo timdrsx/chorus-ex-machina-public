@@ -3,7 +3,9 @@
 // n'enregistre l'adresse IP, les en-têtes, les cookies, le corps de la requête ni l'heure : seulement le nom de
 // l'événement (liste fermée), un nombre borné et la date du jour (UTC). Tout le reste est ignoré.
 // POST /compte?e=visite | POST /compte?e=pistes&n=<1..32>  ->  204 sans corps. Autre méthode : 405.
-// Les totaux de plus de 25 mois sont effacés au passage.
+// Les totaux de plus de 25 mois sont effacés au passage, et les signalements de plus de trois mois (signale.js).
+import { efface } from './signale.js';
+
 const EVENEMENTS = { visite: 1, pistes: 32 };  // nombre maximal par requête
 
 export async function onRequest({ request, env }) {
@@ -21,6 +23,7 @@ export async function onRequest({ request, env }) {
           + 'ON CONFLICT (jour, evenement) DO UPDATE SET total = total + ?3').bind(jour, e, n),
         env.DB.prepare("DELETE FROM totaux WHERE jour < date('now', '-25 months')"),
       ]);
+      await efface(env);
     } catch { /* compteur indisponible : le site n'en dépend pas */ }
   }
   return new Response(null, { status: 204, headers: sans });

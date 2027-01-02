@@ -123,7 +123,7 @@ if (fs.existsSync(path.join(DIR_MODELES, 'ppocr.json'))) {
 
 // ---- coquille ----
 const WEB = path.join(SITE, 'web');
-for (const f of ['site.mjs', 'partage.mjs', 'ecoute.mjs', 'site.css', 'entree-prototype.mjs', 'entree-web.js', 'neuve.js', 'icone-192.png', 'icone-512.png', 'icone-masquable-512.png']) {
+for (const f of ['site.mjs', 'partage.mjs', 'signale.mjs', 'ecoute.mjs', 'site.css', 'entree-prototype.mjs', 'entree-web.js', 'neuve.js', 'icone-192.png', 'icone-512.png', 'icone-masquable-512.png']) {
   ajoute(coquille, '/site/' + f, path.join(WEB, f));
 }
 dossier(coquille, '/site/aide/', path.join(WEB, 'aide'), (f) => f.endsWith('.webp'));  // images du mode d'emploi (essais/parcours_debutant.mjs)
@@ -144,6 +144,7 @@ ajoute(coquille, '/site/polices/OFL.txt', path.join(FONTS, 'LICENSE'));
 
 // ---- pages ----
 const T = JSON.parse(lit(path.join(SITE, 'textes', `${LANGUE}.json`)));
+const SIGNALE = `<button class="signale-bouton" data-signale>${T.nav.signale}</button>`;  // site/web/signale.mjs
 const prototype = lit(path.join(NAV, 'index.html'));
 const LOGO = prototype.match(/<svg class="logo-symbole"[\s\S]*?<\/svg>/)[0];
 const gabarit = lit(path.join(SITE, 'gabarit.html'));
@@ -177,7 +178,7 @@ const page404 = page('404', '/404');  // servi par Pages pour toute adresse inco
 // ---- l'appli (/chanter/) ----
 const PIED = `<footer class="pied-site"><nav><a href="/">${T.nav.accueil}</a><a href="/aide/">${T.nav.aide}</a><a href="/credits/">${T.nav.credits}</a>`
   + `<a href="/licence/">${T.nav.licence}</a><a href="/mentions-legales/">${T.nav['mentions-legales']}</a>`
-  + `<a href="/vie-privee/">${T.nav['vie-privee']}</a><a href="https://github.com/timdrsx" rel="noopener">${T.nav.contact}</a></nav></footer>`;
+  + `<a href="/vie-privee/">${T.nav['vie-privee']}</a><a href="https://github.com/timdrsx" rel="noopener">${T.nav.contact}</a></nav>${SIGNALE}</footer>`;
 const TETE = `<link rel="manifest" href="/manifest.webmanifest">\n  <meta name="theme-color" content="#14213d">\n`
   + `  <link rel="stylesheet" href="/site/polices/polices.css">\n  <link rel="stylesheet" href="/site/site.css">\n`
   + `  <script type="module" src="/site/site.mjs"></script>\n`;
@@ -186,7 +187,7 @@ ajoute(coquille, '/ecoute/', Buffer.from(`<!doctype html><html lang="${LANGUE}">
   + `<meta name="robots" content="noindex"><title>${T.pages.ecoute}</title><meta name="description" content="${T.ecoute}"><meta name="theme-color" content="#14213d">`
   + `<link rel="icon" href="/appli/web/icone.svg" type="image/svg+xml"><link rel="stylesheet" href="/site/polices/polices.css"><link rel="stylesheet" href="/appli/web/style.css"><link rel="stylesheet" href="/site/site.css">`
   + ['verovio-toolkit-wasm', 'commun', 'attente', 'repetition'].map((f) => `<script src="/chanter/${f}.js" defer></script>`).join('')
-  + `<script type="module" src="/site/ecoute.mjs"></script><script type="module" src="/site/site.mjs"></script></head>`
+  + `<script type="module" src="/site/signale.mjs"></script><script type="module" src="/site/ecoute.mjs"></script><script type="module" src="/site/site.mjs"></script></head>`
   + `<body class="site page-ecoute" data-sans-enregistrement="1"><header class="barre"><a class="logo" href="/">${LOGO}<span>Chorus <em>ex machina</em></span></a></header>`
   + `<main><h1 id="titre" class="titre-accueil"></h1>${insecables(T.aide_ecoute)}<div id="partage"></div><p class="petit doux">${T.credits_ecoute}</p></main><div id="toast" role="status"></div>${PIED}</body></html>`));
 const remplace = (s, avant, apres) => {
@@ -208,6 +209,10 @@ if (APPLI === 'prototype') {
   h = h.replace(/\s*<link rel="stylesheet" href="https:\/\/fonts\.googleapis\.com[^>]*>/, '');  // la police vient de TETE
   h = h.replace(/<script src="https:\/\/cdn\.jsdelivr\.net\/npm\/verovio@[^/]+\/dist\/verovio-toolkit-wasm\.js"/, '<script src="/chanter/verovio-toolkit-wasm.js"');
   h = remplace(h, '</head>', TETE + '</head>');
+  h = remplace(h, '<meta charset="utf-8">', '<meta charset="utf-8">\n  <script type="module" src="/site/signale.mjs"></script>');  // avant tout : il note les pannes du démarrage
+  // pied de l'appli : les liens s'ouvrent à côté, pour ne pas quitter un chant en cours de création
+  h = remplace(h, '</body>', `<footer class="pied-site">${SIGNALE}<nav>${['aide', 'mentions-legales', 'vie-privee']
+    .map((n) => `<a href="/${n}/" target="_blank" rel="noopener">${T.nav[n]}</a>`).join('')}</nav></footer>\n</body>`);
   // moteur de la page (07a) : api.js avant app.js ; il attend pret() (fichiers lourds en cache) avant de lancer le Worker
   h = h.replace(/(\s*)<script src="app\.js/, '$1<script src="/site/entree-web.js" defer></script>'
     + '$1<script src="/chanter/api.js" defer></script>$1<script src="app.js');
@@ -361,7 +366,7 @@ const CSP = ["default-src 'self'", "script-src 'self' 'wasm-unsafe-eval'", "styl
 ecrit('/_headers', Buffer.from(`# En-têtes de Cloudflare Pages (assemblés par site/assemble.mjs).
 # COOP/COEP : isolement nécessaire à SharedArrayBuffer (calcul WASM sur plusieurs fils).
 # CSP : aucune ressource d'un autre site ne peut être chargée ni contactée (connect-src 'self').
-# Ces règles ne s'appliquent pas aux réponses des Functions (/compte, /partage) : elles posent les leurs.
+# Ces règles ne s'appliquent pas aux réponses des Functions (/compte, /partage, /signale) : elles posent les leurs.
 /*
   Cross-Origin-Opener-Policy: same-origin
   Cross-Origin-Embedder-Policy: require-corp
@@ -381,9 +386,9 @@ ecrit('/_headers', Buffer.from(`# En-têtes de Cloudflare Pages (assemblés par 
 /site/fichiers.json
   Cache-Control: no-cache
 `));
-ecrit('/_routes.json', Buffer.from(JSON.stringify({ version: 1, include: [...(COMPTEUR ? ['/compte'] : []), '/partage'], exclude: [] }, null, 1)));
+ecrit('/_routes.json', Buffer.from(JSON.stringify({ version: 1, include: [...(COMPTEUR ? ['/compte'] : []), '/partage', '/signale'], exclude: [] }, null, 1)));
 fs.mkdirSync(path.join(SORTIE, 'functions'), { recursive: true });
-for (const f of [...(COMPTEUR ? ['compte.js'] : []), 'partage.js']) fs.copyFileSync(path.join(SITE, 'functions', f), path.join(SORTIE, 'functions', f));
+for (const f of [...(COMPTEUR ? ['compte.js'] : []), 'partage.js', 'signale.js']) fs.copyFileSync(path.join(SITE, 'functions', f), path.join(SORTIE, 'functions', f));
 fs.mkdirSync(path.join(SORTIE, 'd1'), { recursive: true });
 fs.copyFileSync(path.join(SITE, 'd1', 'schema.sql'), path.join(SORTIE, 'd1', 'schema.sql'));
 fs.copyFileSync(path.join(SITE, 'wrangler.toml'), path.join(SORTIE, 'wrangler.toml'));

@@ -115,14 +115,35 @@ def test_plan_consonne_soufflee_devant_une_semi_voyelle():
         q = {ph: (a, b) for ph, a, b in plan(c, semi, midi)}
         assert q[c] == pytest.approx((1.597 - d, 1.597)) and q[semi] == pytest.approx((1.597, 1.667))
         assert q['fr/eh'][0] == pytest.approx(1.667) and q['fr/ah'] == pytest.approx((1.0, 1.597 - d))
-    # « j » plus haut, « v », « suis » dans le grave (bizarres à l'écoute), autre consonne, autre langue, syllabe sans semi-voyelle : rien ne change
-    for cas in (('fr/j', 'fr/w', 54), ('fr/v', 'fr/w', 45), ('fr/s', 'fr/uy', 53), ('fr/r', 'fr/y', 45), ('it/s', 'it/y', 45), ('fr/s', 'fr/r', 45)):
+    # « j » plus haut, « v » devant « y », autre consonne, autre langue, syllabe sans semi-voyelle : rien ne change
+    for cas in (('fr/j', 'fr/w', 54), ('fr/v', 'fr/y', 45), ('fr/r', 'fr/y', 45), ('it/s', 'it/y', 45), ('fr/s', 'fr/r', 45)):
         assert plan(*cas) == plan(*cas, glissantes='avant')
     # début de phrase : la consonne reste dans la place prise sur le silence (0,2 s au plus avec le « y »)
     seule = [{'t0': 1.0, 't1': 2.0, 'midi': 60, 'ph': (['fr/s', 'fr/y', 'fr/eh'], 2, {'fr/eh'})}]
     assert chant.plan_phonemes(seule, gap=1.0, respirer=False)[0][1:] == pytest.approx((0.8, 0.93))
     # note d'avant à peine plus longue que les notes brèves : la voyelle garde au moins 30 % de sa durée
     assert all(b - a >= 0.3 * 0.32 for ph, a, b in plan('fr/s', avant=0.32) if ph == 'fr/ah')
+
+
+def test_plan_consonne_empruntee_a_une_autre_langue():
+    # « voix » partout, « suis » dans le grave : « v » portugais, « s » anglais, semi-voyelle sur le temps (rapport 42)
+    def plan(consonne, semi, midi, avant=0.667, duree=1.0, **p):
+        notes = [{'t0': 1.0, 't1': 1.0 + avant, 'midi': 60, 'ph': (['fr/l', 'fr/ah'], 1, {'fr/ah'})},
+                 {'t0': 1.0 + avant, 't1': 1.0 + avant + duree, 'midi': midi, 'ph': ((consonne, semi, 'fr/eh'), 2, ('fr/eh',))}]
+        return chant.plan_phonemes(notes, gap=1.0, respirer=False, p=p)[1:]
+    for c, semi, midi, autre, d in (('fr/v', 'fr/w', 45, 'pt/v', 0.09), ('fr/v', 'fr/w', 69, 'pt/v', 0.09), ('fr/s', 'fr/uy', 53, 'en/s', 0.11)):
+        q = plan(c, semi, midi)
+        assert [ph for ph, _, _ in q] == ['fr/ah', autre, semi, 'fr/eh']
+        assert [a for _, a, _ in q] == pytest.approx([1.0, 1.667 - d, 1.667, 1.727])
+        assert [a for _, a, _ in q[1:]] == pytest.approx([b for _, _, b in q[:-1]])
+        assert plan(c, semi, midi, glissantes='avant')[1][0] == c
+    assert plan('fr/s', 'fr/uy', 54)[1][0] == 'fr/s'
+    # notes très brèves : la voyelle d'avant garde 30 % de sa durée, la semi-voyelle prend 25 % de la sienne
+    q = plan('fr/v', 'fr/w', 45, avant=0.1, duree=0.12)
+    assert q[0][2] - q[0][1] == pytest.approx(0.03) and q[2][2] - q[2][1] == pytest.approx(0.03)
+    # début de phrase : au plus la place prise sur le silence
+    seule = [{'t0': 1.0, 't1': 2.0, 'midi': 60, 'ph': (['fr/v', 'fr/w', 'fr/ah'], 2, {'fr/ah'})}]
+    assert chant.plan_phonemes(seule, gap=0.2, respirer=False)[0] == ('pt/v', pytest.approx(0.93), pytest.approx(1.0))
 
 
 def test_plan_consonnes_finales_chantees_en_debit_rapide():

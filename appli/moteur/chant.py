@@ -327,7 +327,7 @@ def phrases(evts, tmap, transpose, syllabes):
 
 # version du placement des phonèmes : entre dans la clé du cache des lignes (projet.taches), pour que les lignes
 # chantées avec un ancien placement soient rechantées
-VERSION_PLAN = 6
+VERSION_PLAN = 7
 REPRISE = 0.08  # durée (s) de la fermeture qui sépare une note répétée sans syllabe de la précédente (chantier L)
 VOYELLE_GARDEE = 0.45  # part de sa durée qu'une voyelle garde quand les consonnes voisines la grignotent
 
@@ -404,6 +404,9 @@ OCCLUSIVES_Y = {'fr/d', 'fr/b'}  # devant « y » sur une note grave, la voix le
 FERMETURE_Y = 0.045     # s : bouche fermée ('cl') avant l'une d'elles ; 60 ms et un « i » à la place du « y » sonnaient forcés
 OCCLUSIVE_Y = 0.08      # s : la consonne elle-même ; le « y » garde sa durée ordinaire
 GRAVE_Y = 53            # midi (fa3) : essayé et écouté à la basse seulement
+FRICATIVES_GRAVES = {'fr/z', 'fr/j'}  # « lé-sion », « joie » : même défaut, gain à la basse seulement (rapport 41) ; « v » : bizarre à l'écoute
+SOUFFLEES_GRAVES_EXCLUES = {('fr/s', 'fr/uy')}  # « suis » à la basse : 140 ms y sont bizarres à l'écoute
+AVANT_GLISSANTE_SONORE = 0.11  # s : l'une d'elles devant une semi-voyelle, sur une note grave
 NOTE_COURTE = 0.4
 NOTE_LONGUE = 1.0
 
@@ -456,6 +459,8 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
     croche : « ten-ta-tchon »).
     « d » ou « b » + « y » (« ra-diant », « Dieu », rapport 40) sur une note grave, dans la phrase, quand la place suffit :
     une brève fermeture avant la consonne, un peu plus longue, tout avant le temps.
+    « s », « ch », « f » français + semi-voyelle après une note plus longue (« ciel », « chien », « foi », rapport 41) : la
+    consonne dure AVANT_GLISSANTE_SIFFLANTE là aussi ; « z », « j » AVANT_GLISSANTE_SONORE, sur une note grave.
     p : réglages de la voix (chantier voix 4) ; p['finales'] = 'note' : consonnes finales plus longues sur les notes
     longues (_selon_note) ; p['attaques'] = 'note' : consonnes d'attaque plus longues après une voyelle tenue ;
     p['souffle_ecart'] : silence (s) entre la fin de la respiration et la première consonne (SOUFFLE_AVANT_ATTAQUE).
@@ -477,6 +482,7 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
             base = _selon_note(ve - vs if seq else gap, ATTAQUE_COURTE, ATTAQUE_LONGUE)
         glen = g['t1'] - g['t0']
         glisse = 0.0
+        grave = g.get('midi') is not None and g['midi'] <= GRAVE_Y
         if (durees is None and p.get('glissantes') != 'avant' and len(onset) > 1
                 and onset[-1].split('/')[-1] in GLISSANTES and room < base * len(onset)):
             glisse = min(GLISSANTE, 0.25 * glen)
@@ -486,10 +492,17 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
                 fixe[0] = min(AVANT_GLISSANTE_SIFFLANTE, PLACE_SIFFLANTE * (ve - vs))
             fixe.append(glisse)
         elif (seq and durees is None and p.get('glissantes') != 'avant' and len(onset) == 2 and onset[0] in OCCLUSIVES_Y
-                and onset[1] == 'fr/y' and g.get('midi') is not None and g['midi'] <= GRAVE_Y
+                and onset[1] == 'fr/y' and grave
                 and room >= FERMETURE_Y + OCCLUSIVE_Y + base):
             onset = ['cl', *onset]
             fixe = [FERMETURE_Y, OCCLUSIVE_Y, base]
+        elif (durees is None and p.get('glissantes') != 'avant' and len(onset) == 2 and onset[0].startswith('fr/')
+                and onset[1].split('/')[-1] in GLISSANTES and not (grave and tuple(onset) in SOUFFLEES_GRAVES_EXCLUES)
+                and (onset[0].split('/')[-1] in SIFFLANTES or grave and onset[0] in FRICATIVES_GRAVES)):
+            # après une note assez longue, rien ne bouge que la consonne, prise sur la voyelle d'avant
+            tenue = AVANT_GLISSANTE_SIFFLANTE if onset[0].split('/')[-1] in SIFFLANTES else AVANT_GLISSANTE_SONORE
+            place = PLACE_SIFFLANTE * (ve - vs) if seq else room
+            fixe = [max(base, min(tenue, place - base)), base]
         else:
             fixe = [min(base, room / max(len(onset), 1))] * len(onset)
         if durees is not None and onset and sum(durees[gi][0]) > 0:

@@ -9,6 +9,12 @@
 .une h1 { font-size: 2.5rem; }
 .chapeau { font-size: 1.15rem; color: var(--texte); }
 .assurance { background: var(--accent-doux); border-radius: var(--rayon); padding: .8rem 1rem; }
+/* images du mode d'emploi : de vraies captures, faites par essais/parcours_debutant.mjs */
+.capture { display: block; width: 100%; height: auto; border: 1px solid var(--ligne); border-radius: var(--rayon); box-shadow: var(--ombre); margin: .8rem 0 1.2rem; }
+.lien-aide { white-space: nowrap; }
+.questions details { border-bottom: 1px solid var(--ligne); padding: .7rem 0; }
+.questions summary { cursor: pointer; font-weight: 600; }
+.texte-site li { margin-bottom: .35rem; }
 .grand-bouton { font-size: 1.1rem; padding: .7rem 1.4rem; }
 .etapes-site ol { counter-reset: e; list-style: none; padding: 0; display: grid; gap: .8rem; }
 .etapes-site li { counter-increment: e; background: var(--carte); border: 1px solid var(--ligne); border-radius: var(--rayon);
@@ -44,6 +50,7 @@
   .site .barre { flex-direction: row; align-items: center; top: 0; }
   .site .barre .logo { font-size: 1.25rem; gap: .4rem; }
   .site .barre .logo-symbole { height: 1.3rem; }
+  .nav-site .lien-aide { display: none; }  /* il est dans le texte et au pied de la page */
   .page-accueil .nav-site { display: none; }  /* le même bouton est juste dessous, en grand */
   .nav-site .bouton { min-height: 2.2rem; padding: .2rem .7rem; font-size: .9rem; }
   .prep-site .actions button { width: 100%; }

@@ -8,15 +8,16 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const vue = () => $('#vue');
 
 // messages d'erreur : toujours en français simple, jamais un code ou un message technique du navigateur
-const SANS_REPONSE = "L'appli ne répond pas : vérifie qu'elle est toujours lancée (fenêtre « Chorus ex machina » ouverte), puis réessaie.";
+const sansReponse = () => (window.CHORUS_SITE ? 'Le site ne répond pas. Recharge la page : tes partitions sont gardées.'
+  : "L'appli ne répond pas : vérifie qu'elle est toujours lancée (fenêtre « Chorus ex machina » ouverte), puis réessaie.");
 const PAR_CODE = {
   400: "L'appli a refusé cette demande. Vérifie ce que tu as saisi ou choisi, puis réessaie.",
   403: "Cette action n'est pas permise.",
   404: "Ce qui est demandé n'existe plus (partition supprimée ?). Retourne à l'accueil.",
   409: 'Un calcul est déjà en cours pour cette partition : attends qu\'il se termine.',
   413: 'Le fichier est trop lourd pour être envoyé.',
-  422: "La demande envoyée à l'appli est incomplète. Recharge la page (F5) et réessaie.",
-  500: "L'appli a rencontré un problème inattendu. Réessaie ; si cela recommence, relance l'appli.",
+  422: "La demande envoyée à l'appli est incomplète. Recharge la page et réessaie.",
+  500: "L'appli a rencontré un problème inattendu. Réessaie ; si cela recommence, recharge la page.",
 };
 async function message(r) {
   let j = null;
@@ -29,7 +30,7 @@ async function message(r) {
 }
 async function appel(u, options) {
   let r;
-  try { r = await fetch(u, options); } catch { throw Object.assign(new Error(SANS_REPONSE), { status: 0 }); }
+  try { r = await fetch(u, options); } catch { throw Object.assign(new Error(sansReponse()), { status: 0 }); }
   if (!r.ok) throw await message(r);
   return r;
 }

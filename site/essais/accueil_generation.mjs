@@ -89,7 +89,7 @@ try {
   critere('rien sans génération', (await etiquette(a)) === '' && (await etiquette(b)) === '');
   await lance(a);
   await accueil();
-  critere('en cours, à côté du bon nom', await attend(a, 'génération en cours', 15_000) && (await etiquette(b)) === '', await etiquette(a));
+  critere('en cours, à côté du bon nom', await attend(a, 'création des pistes', 15_000) && (await etiquette(b)) === '', await etiquette(a));
   await page.screenshot({ path: path.join(SORTIE, '1-en-cours.png') });
   critere('le lien mène aux pistes', await page.evaluate((i) => document.querySelector(`#liste a[data-id="${i}"]`).getAttribute('href').endsWith('/4'), a));
   critere('l’écran ne déborde pas', await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -112,10 +112,10 @@ try {
     const [x, y] = [await etiquette(a), await etiquette(b)];
     vus.add(x);
     vusB.add(y);
-    if (![x, y].some((e) => /cours|mixage|attente/.test(e))) break;
+    if (![x, y].some((e) => /création|assemblage|attente/.test(e))) break;
   }
   critere('l’avancement progresse', vus.size > 2, [...vus]);
-  critere('le second part tout seul', [...vusB].some((e) => /en cours|mixage/.test(e)), [...vusB]);
+  critere('le second part tout seul', [...vusB].some((e) => /création|assemblage/.test(e)), [...vusB]);
   critere('les deux fins annoncées', (await etiquette(a)) === 'pistes prêtes' && (await etiquette(b)) === 'pistes prêtes', { a: await etiquette(a), b: await etiquette(b) });
   await page.screenshot({ path: path.join(SORTIE, '3-finies.png') });
   for (const id of [a, b]) {

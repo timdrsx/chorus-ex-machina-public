@@ -119,6 +119,8 @@ try {
   await touche('#rep-jouer');
   await page.waitForFunction('repetition.moteur.enMarche', { timeout: 60_000 });
   await ecran(page, 'écran gardé pendant l’écoute', 1);
+  // l'écoute amène la partition à l'écran : toucher le bouton pendant ce défilement tombe à côté
+  await page.waitForFunction(() => { const y = scrollY, fixe = y === window.yVu; window.yVu = y; return fixe; }, { polling: 250, timeout: 10_000 });
   await touche('#rep-jouer'); await dort(300);
   await ecran(page, 'écran rendu à la pause', 0);
   await page.evaluate(() => document.querySelector('.piste audio').play()); await dort(500);

@@ -39,7 +39,7 @@ function vuePreparation() {
   document.body.classList.add('en-preparation');
   vue().innerHTML = `${enTeteAccueil()}<div id="place-preparation"></div>${sitePanne
     ? `<div class="carte" role="alert"><h2>Le site n'a pas pu démarrer</h2>${blocErreur(sitePanne.message)}<div class="actions"><button class="principal" id="recharge">Réessayer</button></div></div>`
-    : `<div class="depot attente" role="status"><div class="spinner"></div><div class="grand">Le site se prépare…</div>
+    : `<div class="depot attente" role="status"><div class="spinner"></div><div class="grand">Le site s'ouvre…</div>
       <div class="doux">Encore quelques secondes, et tu pourras ${etat.id ? 'retrouver ta partition' : 'choisir ta partition'}.</div></div>`}`;
   if (!sitePanne) $('#place-preparation').replaceWith(PREPARATION);
   else $('#recharge').onclick = () => location.reload();
@@ -98,7 +98,7 @@ async function route() {
 
 const enTeteAccueil = () => `
     <h1 class="titre-accueil">Pistes de répétition chantées</h1>
-    <p class="doux">Donne la partition de ton chœur : chaque pupitre est chanté par une voix de synthèse, avec les paroles.</p>`;
+    <p class="doux">Donne la partition de ton chœur : l'appli la lit, puis une voix de synthèse chante chaque pupitre, avec les paroles.</p>`;
 
 async function vueAccueil() {
   const tactile = matchMedia('(pointer: coarse)').matches;
@@ -108,11 +108,13 @@ async function vueAccueil() {
       <svg class="depot-icone" viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M28 5H13a4 4 0 0 0-4 4v30a4 4 0 0 0 4 4h22a4 4 0 0 0 4-4V16z"/><path d="M28 5v11h11"/><path d="M21 34V23l9-2v11"/><ellipse cx="18.5" cy="34" rx="2.6" ry="2" fill="currentColor"/><ellipse cx="27.5" cy="32" rx="2.6" ry="2" fill="currentColor"/></svg>
       <div class="grand">${tactile ? 'Ta partition' : 'Dépose ta partition ici'}</div>
       <span class="bouton principal depot-bouton">Choisir un fichier</span>
-      <p class="petit doux">${esc(SITE?.conseilFormats || 'Le plus fiable : le fichier MuseScore (.mscz) ou MusicXML. Un PDF exporté par un logiciel de musique est lu exactement ; un scan ou une photo passe par la reconnaissance optique.')}</p>
+      <p class="petit doux">${esc(SITE?.conseilFormats || 'Un PDF, un fichier MuseScore (.mscz) ou MusicXML, un scan ou une photo.')}</p>
       ${SITE ? `<p class="petit doux">${esc(SITE.calculLocal)}</p>` : ''}
     </label>
-    <div class="actions"><label class="bouton mini" title="Un projet enregistré (fichier .chorus) : partition, corrections et réglages, sans les pistes">Ouvrir un projet enregistré<input type="file" id="ouvrir" accept=".chorus,.zip" hidden></label><span class="petit doux" id="place"></span></div>
-    <div class="carte" id="recentes" style="margin-top:1.2rem"><h2>Partitions récentes</h2><div class="liste-projets" id="liste"><div class="spinner"></div></div></div><div id="partages" hidden></div>`;
+    <div class="actions"><button class="mini" data-aide="fichier">Quel fichier choisir ?</button><button class="mini" id="exemple" title="« Au clair de la lune » à quatre voix, pour découvrir l'appli">Essayer avec un exemple</button><span class="espace"></span>
+      <label class="bouton mini" title="Un projet enregistré (fichier .chorus) : partition, corrections et réglages, sans les pistes">Ouvrir un projet enregistré<input type="file" id="ouvrir" accept=".chorus,.zip" hidden></label><span class="petit doux" id="place"></span></div>
+    ${bandeAide(1)}
+    <div class="carte" id="recentes"><h2>Mes partitions</h2><p class="doux petit">Appuie sur un titre pour reprendre où tu en étais.</p><div class="liste-projets" id="liste"><div class="spinner"></div></div></div><div id="partages" hidden></div>`;
   const partages = $('#partages');
   window.CHORUS_PARTAGE?.then(m => m.liste(partages));  // site : liens créés dans ce navigateur (site/web/partage.mjs)
   const depot = $('#depot'), input = $('#fichier');
@@ -120,6 +122,9 @@ async function vueAccueil() {
   depot.ondragover = e => { e.preventDefault(); depot.classList.add('survol'); };
   depot.ondragleave = () => depot.classList.remove('survol');
   depot.ondrop = e => { e.preventDefault(); depot.classList.remove('survol'); e.dataTransfer.files[0] && envoie(e.dataTransfer.files[0]); };
+  $('#exemple').onclick = async () => {
+    try { await envoie(new File([await (await appel('exemple.musicxml')).blob()], 'Au clair de la lune (exemple).musicxml')); } catch (e) { toast(e.message, true); }
+  };
   $('#ouvrir').onchange = e => e.target.files[0] && envoie(e.target.files[0], '/api/projets/ouvrir');
   // la page a pu changer pendant l'attente (alerte d'un scan déposé tout de suite) : on n'écrit que dans ses éléments
   const place = $('#place'), boite = $('#liste');
@@ -143,9 +148,9 @@ async function vueAccueil() {
 // Accueil : les générations en cours, à côté du nom de leur partition ; le lien mène alors droit aux pistes. Une
 // génération qui finit pendant que la page est affichée le dit aussi (celles d'avant, non : rien de neuf à signaler).
 function etiquetteGeneration(t, suivie) {
-  if (t?.etat === 'en cours') return { texte: t.annule ? 'arrêt en cours' : t.attente ? 'en attente de son tour' : t.fait >= 1 ? 'assemblage des pistes' : `génération en cours · ${Math.floor(t.fait * 100)} %`, classe: 'encours' };
+  if (t?.etat === 'en cours') return { texte: t.annule ? 'arrêt en cours' : t.attente ? 'en attente de son tour' : t.fait >= 1 ? 'assemblage des pistes' : `création des pistes · ${Math.floor(t.fait * 100)} %`, classe: 'encours' };
   if (suivie && t?.etat === 'fini') return { texte: 'pistes prêtes', classe: 'ok' };
-  if (suivie && t?.etat === 'erreur') return { texte: 'génération échouée', classe: 'attention' };
+  if (suivie && t?.etat === 'erreur') return { texte: 'création des pistes échouée', classe: 'attention' };
   return null;
 }
 async function suisGenerations(boite) {
@@ -193,7 +198,7 @@ async function vuePlace() {
     const site = est?.usage ? Math.max(0, est.usage - r.total) : 0;
     const libre = est?.quota ? Math.max(0, est.quota - est.usage) : 0;
     el.innerHTML = `<div class="carte"><p style="margin:0"><b>Partitions : ${octets(r.total)}</b>${site ? ` · Voix et fichiers du site : environ ${octets(site)}` : ''}${libre ? ` · Encore disponible : environ ${octets(libre)}` : ''}</p>
-      <p class="petit doux" style="margin:.4rem 0 0">Les pistes prennent presque toute la place. Tu peux les effacer en gardant la partition et tes corrections : il suffira de les générer à nouveau.</p></div>
+      <p class="petit doux" style="margin:.4rem 0 0">Les pistes prennent presque toute la place. Tu peux les effacer en gardant la partition et tes corrections : il suffira de les créer à nouveau.</p></div>
       ${lignes.length ? `<div class="carte"><label class="case"><input type="checkbox" id="pl-tout"> Tout choisir</label>
       <div class="liste-place">${lignes.map(p => `<label class="place-ligne"><input type="checkbox" value="${esc(p.id)}" ${choix.has(p.id) ? 'checked' : ''}>
         <span class="place-nom">${esc(p.titre)}${p.statut === 'lecture' ? ' <span class="pastille">lecture en cours</span>' : p.statut === 'erreur' ? ' <span class="pastille attention">illisible</span>' : ''}
@@ -233,7 +238,7 @@ async function vuePlace() {
     const noms = l => l.length > 1 ? `ces ${l.length} partitions` : `« ${l[0].titre} »`;
     $('#pl-pistes').onclick = () => {
       const l = pris().filter(p => p.pistes);
-      if (confirm(`Effacer les pistes de ${noms(l)} (${octets(somme(l, 'pistes'))}) ? Il faudra les générer à nouveau pour les écouter.`)) fait(l, p => `/api/projets/${p.id}/pistes`, `Pistes effacées : ${octets(somme(l, 'pistes'))} libérés`);
+      if (confirm(`Effacer les pistes de ${noms(l)} (${octets(somme(l, 'pistes'))}) ? Il faudra les créer à nouveau pour les écouter.`)) fait(l, p => `/api/projets/${p.id}/pistes`, `Pistes effacées : ${octets(somme(l, 'pistes'))} libérés`);
     };
     $('#pl-supprime').onclick = () => {
       const l = pris();
@@ -250,7 +255,7 @@ async function envoie(f, adresse = '/api/projets') {
     if (SITE && adresse === '/api/projets' && !(await alerteScan(f))) return;
     const { id } = await api.fichier(adresse, f); va(2, id);
   }
-  catch (e) { vue().innerHTML = `<div class="carte"><h2>Ce fichier ne peut pas être lu</h2>${blocErreur(e.message, e.detail)}<div class="actions"><a class="bouton" href="#/" data-route>Déposer un autre fichier</a></div></div>`; }
+  catch (e) { vue().innerHTML = `<div class="carte"><h2>Ce fichier ne peut pas être lu</h2>${blocErreur(e.message, e.detail)}<div class="actions"><a class="bouton principal" href="#/" data-route>Choisir un autre fichier</a><button data-aide="fichier">Quel fichier choisir ?</button></div></div>`; }
 }
 
 // --- scans sur le site (chantier 07) : alerte de qualité avant la lecture, rappel pendant la vérification -----------
@@ -344,7 +349,7 @@ function vueLecture() {
   const P = etat.P;
   if (P.statut === 'erreur') {
     vue().innerHTML = `<div class="carte"><h2>Lecture impossible</h2>${blocErreur(P.erreur, P.erreur_detail)}
-      <div class="actions"><a class="bouton" href="#/">Déposer un autre fichier</a>${P.parent ? '' : '<button id="supprimer">Supprimer</button>'}</div></div>`;
+      <div class="actions"><a class="bouton principal" href="#/">Choisir un autre fichier</a><button data-aide="fichier">Quel fichier choisir ?</button>${P.parent ? '' : '<button id="supprimer">Supprimer</button>'}</div></div>`;
     if ($('#supprimer')) $('#supprimer').onclick = () => supprimePartition(P, `Supprimer « ${P.titre} » ?`);
     return;
   }
@@ -356,7 +361,7 @@ function vueLecture() {
   if (SITE) ecran.garde(true);
   const depuis = t >= 60 ? `${Math.floor(t / 60)} min ${t % 60} s` : `${t} s`;
   vue().innerHTML = `<div class="carte"><div class="spinner"></div><p style="text-align:center">${esc(P.progres || 'Lecture de la partition…')}</p>
-    <p class="doux petit" style="text-align:center">${pg && TS ? esc(remplit(suiviScan.mesuree ? TS.progression_mesuree : TS.progression, { reste: duree(pg.reste) })) : scan ? (enScan ? esc(TS.lecture) : 'Un scan demande une reconnaissance optique : compte environ 20 à 40 secondes par page.') : 'Notes, rythmes, voix, paroles, reprises.'}
+    <p class="doux petit" style="text-align:center">${pg && TS ? esc(remplit(suiviScan.mesuree ? TS.progression_mesuree : TS.progression, { reste: duree(pg.reste) })) : scan ? (enScan ? esc(TS.lecture) : 'La lecture d\'un scan est plus longue : compte environ 20 à 40 secondes par page.') : 'L\'appli cherche les notes, les voix et les paroles. Tu n\'as rien à faire : la suite s\'affichera toute seule.'}
     ${t >= 10 ? `<br>En cours depuis ${depuis}. ${enScan ? '' : 'Tu peux laisser cette page ouverte.'}` : ''}</p>
     ${enScan ? `<p style="text-align:center">${esc(TS.consigne)}</p>` : ''}
     ${P.parent ? '' : '<div class="actions" style="justify-content:center"><button class="mini" id="supprimer">Arrêter et supprimer</button></div>'}</div>`;
@@ -374,6 +379,7 @@ async function vueVerif() {
   const nCouplets = P.couplets.length;
   vue().innerHTML = `
     <h1><input type="text" id="titre" value="${esc(P.titre)}" style="font-size:1.3rem;font-weight:700;width:min(36rem,90vw)" aria-label="Titre"></h1>
+    ${bandeAide(2)}
     <div class="actions" style="margin-top:0"><a class="bouton mini" href="/api/projets/${P.id}/projet.chorus" title="Un fichier .chorus : la partition, ses corrections et ses réglages (sans les pistes, qui se recalculent), à rouvrir ici ou sur un autre appareil${P.parent ? ' ; toute la partition, avec ses parties' : ''}">Enregistrer le projet</a>
       ${P.parent ? '' : '<button class="mini" id="supprimer">Supprimer la partition</button>'}</div>
     <p>
@@ -407,29 +413,31 @@ async function vueVerif() {
       <details ${al.length <= 6 ? 'open' : ''}><summary>${al.length} remarque${al.length > 1 ? 's' : ''} de la lecture</summary>
       <p class="doux petit" style="margin:.3rem 0">Ces mesures sont aussi montrées dans l'éditeur, avec les mesures douteuses.</p>
       <ul>${al.map(a => `<li>${a.mesure ? `<b>Mesure ${esc(a.mesure)}</b>` : ''}${a.portee != null && P.portees[a.portee] ? ` · ${esc(P.portees[a.portee].nom)}` : ''} ${esc(a.texte)}</li>`).join('')}</ul></details></div>` : ''}
-    <div class="carte">
-      <h2>Pupitres et divisions</h2>
+    <details class="carte pli" id="carte-pupitres" ${preference('pli-pupitres', '0') === '1' ? 'open' : ''}>
+      <summary><h2>Pupitres et divisions <small>${esc(resumePupitres(P))}</small></h2></summary>
+      <p class="doux petit">Il manque une voix, ou un nom est faux ? C'est ici que ça se change. Sinon, laisse tout comme c'est.</p>
       <p class="doux petit">Une portée peut porter un pupitre, ou deux (partition serrée : sopranes et altis en haut, ténors et basses en bas ;
       la voix hampes en haut va au pupitre du haut). Chaque pupitre peut se diviser en plusieurs pistes, de la plus aiguë à la plus grave.</p>
       <p class="doux petit">Pour chaque portée, choisis : <b>Chantée</b> (une voix du chœur), <b>Au piano</b> (un instrument, moins fort que les voix) ou <b>Muette</b>.
       Les instruments reconnus sont déjà au piano : tu n'as rien à cocher.</p>
       <div id="structure"></div>
       <div class="actions"><button id="appliquer" disabled>Appliquer les changements</button><span class="doux petit" id="struct-msg"></span></div>
-    </div>
+    </details>
     <div class="carte" id="carte-lecture">
       <div class="onglets"><button data-o="correction">${petitEcran() ? 'Vérifier la lecture' : 'Corriger la lecture'} <span class="compte" id="compte-relire" hidden></span></button><button data-o="lignes">Écouter chaque voix</button></div>
       <div id="onglet"></div>
     </div>
-    <div class="actions suite"><span class="espace"></span><button class="principal" id="vers3">Réglages des voix →</button></div>`;
+    <div class="actions suite"><span class="espace"></span><button class="principal" id="vers3">${SUITE_VOIX}</button></div>`;
 
   $('#titre').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/reglages`, { titre: e.target.value }); toast('Titre enregistré'); };
   if ($('#enchainer')) $('#enchainer').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/enchainer`, e.target.value === 'passage' ? { forme: 'passage' } : { n: +e.target.value }); route(); };
   if ($('#contrechants')) $('#contrechants').onchange = async e => { await api.envoie('PUT', `/api/projets/${P.id}/enchainer`, { contrechants: e.target.value }); route(); };
   $('#vers3').onclick = async () => { if (await appliquePupitres()) { await relireSiBesoin(); va(3); } };
   if ($('#supprimer')) $('#supprimer').onclick = () => supprimePartition(P, `Supprimer « ${P.titre} »${(P.parties || []).length ? ' et ses parties' : ''}, ses corrections et ses pistes ? Enregistre d'abord le projet pour le garder.`);
-  // téléphone : comparer l'original et la lecture d'abord, le reste dessous (l'avertissement d'un scan reste en tête)
-  if (petitEcran()) $('h1', vue()).after(...[$('#a-relire'), $('#rappel-scan'), $('#carte-lecture')].filter(Boolean));
+  // juste sous l'aide, qui en parle : les mesures à relire ; téléphone : l'original et la lecture aussi, le reste dessous
+  $('.aide-etape', vue()).after(...[$('#a-relire'), $('#rappel-scan'), petitEcran() && $('#carte-lecture')].filter(Boolean));
   const appliquePupitres = dessineStructure(P);
+  retientPli($('#carte-pupitres'), 'pupitres');
   brancheParties(P);
   const ong = $$('.onglets button');
   // chargement de l'éditeur en cours : le rappel des scans l'attend (sinon sa fin efface la mesure choisie)
@@ -449,10 +457,19 @@ async function vueVerif() {
     const ici = rangCourant();
     if (mesuresDouteuses().some(([m]) => m === ici)) ouvreMesure(ici); else allerDoute(1);
   };
-  $('#a-relire').onclick = e => { if (e.target.closest('#ar-ouvre')) editeur(true); };
+  $('#a-relire').onclick = e => { if (e.target.closest('#ar-ouvre')) editeur(true); if (e.target.closest('#ar-suite')) $('#vers3').click(); };
   rappelScan(P).then(() => { if ($('#rs-editeur')) $('#rs-editeur').onclick = () => editeur(false); });
   // l'éditeur n'est pas ouvert d'office (MuseScore, MusicXML) : les mesures à relire sont cherchées quand même
   if (!$('#atelier')) compteRelire(P);
+}
+
+// carte repliable : ouverte ou fermée, elle le reste d'une partition à l'autre
+function retientPli(d, nom) { d.ontoggle = () => preference(`pli-${nom}`, null, d.open ? '1' : '0'); }
+
+// « Soprano, Alto, Ténor, Basse, et 2 instruments au piano »
+function resumePupitres(P) {
+  const n = P.structure.filter(s => roleDe(s, P.portees[s.index]) === 'piano').length;
+  return `${Object.keys(P.lignes).join(', ')}${n ? `, et ${n} portée${n > 1 ? 's' : ''} au piano` : ''}`;
 }
 
 async function compteRelire(P) {
@@ -474,9 +491,9 @@ function bandeauRelire() {
   el.hidden = false;
   el.className = `a-relire ${n ? 'reste' : 'fini'}`;
   el.innerHTML = n ? `<span class="ar-signe" aria-hidden="true">⚠</span>
-      <div class="ar-texte"><b>${n} mesure${s} à relire</b><span>L'appli n'est pas sûre de les avoir bien lues. Compare-les à ta partition avant de créer les pistes.</span></div>
+      <div class="ar-texte"><b>${n} mesure${s} à relire</b><span>L'appli n'est pas sûre de les avoir bien lues. Compare-les à ta partition : les erreurs laissées ici s'entendront dans le chant.</span></div>
       <button class="principal" id="ar-ouvre">${n > 1 ? `Relire les ${n} mesures` : 'Relire la mesure'} →</button>`
-    : `<span class="ar-signe" aria-hidden="true">✓</span><div class="ar-texte"><b>${ed.index.justes?.length ? 'Tout est relu' : 'Aucune mesure à relire'}</b></div>`;
+    : `<span class="ar-signe" aria-hidden="true">✓</span><div class="ar-texte"><b>${ed.index.justes?.length ? 'Tout est relu' : 'Aucune mesure à relire'}</b><span>Tu peux passer à la suite.</span></div><button class="principal" id="ar-suite">${SUITE_VOIX}</button>`;
 }
 
 // --- parties (messe : Kyrie, Gloria…) ---------------------------------------------------
@@ -490,7 +507,7 @@ function blocParties(P) {
   const L = P.parties || [];
   return `<div class="carte" id="parties">
     <h2>${L.length ? `${L.length} parties` : 'Parties'}</h2>
-    ${L.length ? `<p class="doux petit">Cette partition contient plusieurs pièces. Chacune a son projet et ses propres pistes : ouvre-la pour régler ses pupitres et ses voix, puis générer.</p>
+    ${L.length ? `<p class="doux petit">Cette partition contient plusieurs pièces. Chacune a son projet et ses propres pistes : ouvre-la pour régler ses voix et créer ses pistes.</p>
       <ul class="liste-parties">${L.map(x => `<li><a href="#/p/${x.id}/2"><b>${esc(x.nom)}</b></a> <span class="doux petit">mesures ${esc(x.de)} à ${esc(x.a)}</span>
         ${x.statut === 'erreur' ? '<span class="pastille attention">illisible</span>' : ''}</li>`).join('')}</ul>`
       : '<p class="doux petit">Aucune partie trouvée : la partition est d\'un seul tenant. Si c\'est une messe ou un recueil, tu peux la découper ici.</p>'}
@@ -556,6 +573,7 @@ function dessineStructure(P) {
     try { await envoie(); } catch (e) {
       structureEnAttente = envoie;
       $('#struct-msg').innerHTML = `<span class="erreur">${esc(e.message)}</span>`; $('#appliquer').disabled = false;
+      $('#carte-pupitres').open = true;
       $('#struct-msg').scrollIntoView({ block: 'center' });
       return false;
     }
@@ -754,7 +772,7 @@ function poseIndex(P, index) {
 async function vueCorrection() {
   const P = etat.P, onglet = $('#onglet');
   const pages = SCAN(P) ? (P.nb_pages || 0) : 0;
-  const plein = preference('atelier', petitEcran() ? '0' : '1') === '1';
+  const plein = preference('atelier', '0') === '1';
   // projet lu d'un scan (site) : l'éditeur plein écran couvre le rappel de la page, il porte donc le sien
   const TR = SITE && SCAN(P) && /optique/i.test(P.source || '') ? await textesScans().catch(() => null) : null;
   if (!onglet?.isConnected) return;  // écran quitté entre-temps
@@ -777,6 +795,7 @@ async function vueCorrection() {
         <p><b>Notes serrées dans un temps</b> (trois croches qui font un temps : triolet) : choisis la première, puis <kbd>T</kbd>.</p>
         <p><b>Autres</b> : <kbd>+</kbd> liaison, <kbd>L</kbd> paroles de la note, <kbd>P</kbd> paroles du passage, <kbd>Espace</kbd> écouter d'ici, <kbd>D</kbd> mesure douteuse suivante, <kbd>J</kbd> juste, <kbd>M</kbd> écouter la mesure, <kbd>Échap</kbd> désélectionner.</p>
       </div></details>
+      <button class="mini" data-aide="corriger">? Aide</button>
       <button class="mini" id="ed-options" aria-expanded="false" aria-controls="at-options">Affichage ▾</button>
       <div class="at-options" id="at-options">
       <span class="espace"></span>
@@ -982,6 +1001,7 @@ function barreDoutes() {
   const i = ici == null ? -1 : ms.findIndex(([mi]) => mi === ici);
   el.innerHTML = `<div class="barre-doutes ${ms.length ? '' : 'rien'}">
     ${ms.length ? `<b>⚠ ${ms.length} mesure${ms.length > 1 ? 's' : ''} à relire</b>` : '<b>✓ Aucune mesure douteuse</b>'}
+    ${ms.length ? '' : `<button class="mini principal" id="d-continue">${SUITE_VOIX}</button>`}
     <button class="mini" id="d-prec" ${ms.length ? '' : 'disabled'} title="Mesure douteuse précédente (Maj+D)">◀ Précédente</button>
     <button class="mini principal" id="d-suiv" ${ms.length ? '' : 'disabled'} title="Mesure douteuse suivante (D)">Suivante ▶</button>
     ${i >= 0 ? `<span class="doux">${i + 1} sur ${ms.length}</span>` : ''}
@@ -991,6 +1011,7 @@ function barreDoutes() {
     <span class="doux">D : suivante · J : juste · M : écouter la mesure</span></div>`;
   $('#d-prec').onclick = () => allerDoute(-1);
   $('#d-suiv').onclick = () => allerDoute(1);
+  if ($('#d-continue')) $('#d-continue').onclick = () => $('#vers3').click();
   if ($('#d-seule')) $('#d-seule').onclick = () => $('#ed-vue-r').click();
   $('#d-niveau').onchange = e => { ed.seuil = +e.target.value; marque(); barreDoutes(); panneauDoute(); };
 }
@@ -1123,6 +1144,7 @@ function panneauDoute() {
         <span class="espace"></span>
         <span class="at-vue" role="group" aria-label="Mesures à parcourir"><button class="mini ${toutes ? '' : 'actif'}" id="dp-relire" aria-pressed="${!toutes}" ${ms.length ? '' : 'disabled'}>À relire (${ms.length})</button><button class="mini ${toutes ? 'actif' : ''}" id="dp-toutes" aria-pressed="${toutes}">Toutes (${n})</button></span>
         ${detail ? '<button class="mini" id="dp-ferme" title="Fermer la mesure et revenir à la partition entière (Échap)">Fermer la mesure</button>' : ''}</div>
+      ${us.length && detail && $('#v-orig') ? '<p class="dp-consigne">Compare les deux images. <b>Pareilles ?</b> Appuie sur « ✓ Juste ». <b>Différentes ?</b> Clique la note fausse, puis corrige-la avec les outils.</p>' : ''}
       ${raisons}
       ${faux.length ? `<div class="dp-comptes">${faux.map(pi => `<div><b>${esc(nomPartie(pi))}</b> ${compteHtml(pi, mi)}</div>`).join('')}</div>` : ''}
       ${!detail && !pl && $('#v-orig') && ed.placesLues ? '<p class="doux petit">La place de cette mesure sur l\'original n\'est pas connue : compare avec la page d\'origine.</p>' : ''}
@@ -1187,7 +1209,7 @@ function panneauMesure(el, { mi, us, pl, parts, justes }) {
     <div class="dp-info">
       ${us.length ? `<ul class="dp-raisons">${us.map(d => `<li><b>${esc(nomPartie(d.part))}</b> : ${d.raisons.length ? d.raisons.map(r => esc(r.replace(/\bvoix (\d+)\b/g, (_, v) => nomVoix(d.part, v)))).join(' ; ') : 'plusieurs petits signes'}</li>`).join('')}</ul>` : ''}
       ${faux ? `<div class="dp-comptes">${parts.map(pi => `<div><b>${esc(nomPartie(pi))}</b> ${compteHtml(pi, mi)}</div>`).join('')}</div>` : ''}
-      <p class="doux petit">${parts.length && parts.every(pi => justes.has(`${pi}-${mi}`)) ? '✓ Marquée juste. ' : ''}${us.some(d => d.notes?.length) ? 'En rouge : les notes à vérifier. ' : ''}Touche une note pour la corriger.</p>
+      <p class="doux petit">${parts.length && parts.every(pi => justes.has(`${pi}-${mi}`)) ? '✓ Marquée juste. ' : ''}${us.some(d => d.notes?.length) ? 'En rouge : les notes à vérifier. ' : ''}${us.length ? 'C\'est pareil que l\'original ? Appuie sur « ✓ Juste ». Sinon, touche la note fausse pour la corriger.' : 'Touche une note pour la corriger.'}</p>
     </div>`;
   brancheChoix();
   $('#dp-avant').onclick = () => va(-1);
@@ -2614,21 +2636,22 @@ function vueReglages() {
   const noms = Object.keys(P.lignes);
   const opt = (obj, v) => Object.entries(obj).map(([k, t]) => `<option value="${k}" ${k === v ? 'selected' : ''}>${esc(t)}</option>`).join('');
   const lent = (r.vitesses || [1]).find(v => v !== 1);
-  const pli = petitEcran() ? '' : 'open';
+  const pli = (k, d = '0') => `data-pli="${k}" ${preference(`pli-${k}`, d) === '1' ? 'open' : ''}`;
   vue().innerHTML = `
     <h1>Réglages — ${esc(P.titre)}</h1>
+    ${bandeAide(3)}
     <div class="carte">
       <h2>Voix</h2>
-      <p class="doux petit">Choisis la voix et le timbre de chaque piste. L'octave se règle quand la partition est écrite à l'octave
-      (par exemple sopranos notées en clé de sol 8) ou pour rester dans la tessiture de la voix.</p>
+      <p class="doux petit">Chaque piste a déjà une voix qui lui convient : « ▶ Extrait » la fait entendre. Change l'octave seulement si une piste chante trop haut ou trop bas.</p>
       <div class="ligne-champs petit" style="margin-bottom:.5rem">Extrait à écouter : mesures
         <input type="number" id="ap-m1" value="1" min="1" max="${P.mesures}"> à <input type="number" id="ap-m2" value="${Math.min(8, P.mesures)}" min="1" max="${P.mesures}"></div>
-      <table class="table-voix"><thead><tr><th>Piste</th><th>Tessiture chantée</th><th>Voix</th><th>Timbre</th><th>Octave</th><th>Clair / sombre</th><th>Volume</th><th></th></tr></thead>
+      <table class="table-voix"><thead><tr><th>Piste</th><th>Tessiture chantée</th><th>Voix</th><th>Timbre</th><th>Octave</th><th>Sombre / clair</th><th>Volume</th><th></th></tr></thead>
       <tbody id="voix"></tbody></table>
+      <p class="petit" id="voix-hors" hidden>En rouge : des notes trop hautes ou trop graves pour cette voix. Essaie une autre voix ou une autre octave.</p>
     </div>
     <div class="grille">
-      <details class="carte pli" ${pli}>
-        <summary><h2>Prononciation</h2></summary>
+      <details class="carte pli" ${pli('prononciation')}>
+        <summary><h2>Prononciation <small id="res-langues"></small></h2></summary>
         <div class="champ"><span>Langues des paroles</span><div>${Object.entries(LANGUES).map(([k, t]) => `<label class="case"><input type="checkbox" class="r-langue" value="${k}" ${r.langues.includes(k) ? 'checked' : ''}>${t}</label>`).join('')}</div>
           <span class="petit">Plusieurs langues : chaque phrase est attribuée automatiquement.</span></div>
         <div class="ligne-champs">
@@ -2641,10 +2664,10 @@ function vueReglages() {
         <button id="voir-pron">Voir la transcription mot par mot</button>
         <div id="pron"></div>
       </details>
-      <details class="carte pli carte-tempo" ${pli}>
-        <summary><h2>Tempo</h2></summary>
+      <details class="carte pli carte-tempo" ${r.tempo_lu ? pli('tempo') : 'open'}>
+        <summary><h2>Tempo <small id="res-tempo"></small></h2></summary>
         <div id="t-original" hidden></div>
-        ${r.tempo_lu ? '<p class="doux petit">Tempos lus dans la partition (ceux que joue le logiciel d\'édition).</p>' : '<p class="alerte petit">Aucun tempo lu dans la partition : vérifie celui-ci.</p>'}
+        ${r.tempo_lu ? '<p class="doux petit">La vitesse du chant, telle qu\'elle est écrite dans la partition. Plus le nombre est grand, plus le chant est rapide.</p>' : '<p class="alerte petit">La partition ne dit pas à quelle vitesse chanter : vérifie celle-ci. Plus le nombre est grand, plus le chant est rapide.</p>'}
         <table class="table-tempo"><thead><tr><th>Mesure</th><th>Pulsation</th><th>Progressif</th><th></th></tr></thead><tbody id="tempos"></tbody></table>
         <div id="t-autres" hidden></div>
         <p class="doux petit">Progressif : la pulsation glisse jusqu'au changement suivant (ritardando, accelerando), vers la valeur indiquée ou, à défaut, vers celle du changement suivant.</p>
@@ -2656,35 +2679,35 @@ function vueReglages() {
           <label class="champ"><span>Allongement</span><span><input type="number" id="r-po" value="${r.points_orgue}" min="1" max="4" step="0.1"> ×</span></label>
           <label class="champ"><span>Respiration après</span><span><input type="number" id="r-pause" value="${r.pause_po}" min="0" max="2" step="0.05"> s</span></label></div>` : ''}
       </details>
-      <details class="carte pli" ${pli}>
-        <summary><h2>Chant</h2></summary>
+      <details class="carte pli" ${pli('chant')}>
+        <summary><h2>Chant <small>Qualité, vibrato, voix à chanter</small></h2></summary>
         <label class="champ"><span>Qualité du rendu</span><select id="r-qualite">${opt(SITE ? { 4: 'Brouillon', 8: 'Rapide', 20: 'Meilleure qualité (plus long)', 40: 'Maximale (bien plus long)' }
           : { 4: 'Rapide (brouillon)', 20: 'Standard', 40: 'Maximale (plus lent)' }, String(!SITE && r.qualite === 8 ? 20 : r.qualite))}</select></label>
         <label class="champ"><span>Vibrato sur les notes longues</span><input type="range" id="r-vibrato" min="0" max="2" step="0.1" value="${r.vibrato}"></label>
         <label class="case"><input type="checkbox" id="r-resp" ${r.respirations ? 'checked' : ''}>Respirations audibles avant les phrases</label>
         ${noms.length > 1 ? `<label class="champ"><span>Voix chantées</span><select id="r-seulement"><option value="">Toutes les lignes</option>${noms.map(n => `<option value="${esc(n)}" ${n === r.seulement ? 'selected' : ''}>Seulement « ${esc(n)} » (les autres au piano)</option>`).join('')}</select></label>` : ''}
       </details>
-      <details class="carte pli" ${pli}>
-        <summary><h2>Mixage</h2></summary>
+      <details class="carte pli" ${pli('mixage')}>
+        <summary><h2>Mixage <small>Métronome, volume des autres voix, fichiers à produire</small></h2></summary>
         <div class="ligne-champs">
           <label class="champ"><span>Métronome</span><select id="r-metro">${opt({ decompte: 'Décompte au début', continu: 'Pendant toute la pièce', aucun: 'Aucun' }, r.metronome)}</select></label>
           <label class="champ"><span>Temps de décompte</span><input type="number" id="r-decompte" value="${r.decompte ?? ''}" placeholder="1 mesure" min="1" max="16"></label>
         </div>
-        <label class="champ"><span>Les autres voix, derrière la tienne : <b id="v-autres">${r.autres_db} dB</b></span><input type="range" id="r-autres" min="-30" max="0" step="1" value="${r.autres_db}"></label>
+        <label class="champ"><span>Les autres voix, derrière la tienne : <b id="v-autres">${r.autres_db} dB</b><br><small>vers la gauche : plus discrètes ; vers la droite : plus fortes</small></span><input type="range" id="r-autres" min="-30" max="0" step="1" value="${r.autres_db}"></label>
         <div class="ligne-champs">
           <label class="champ"><span>Piano qui double ta ligne</span><select id="r-piano">${opt({ '': 'Non', '-18': 'Discret', '-12': 'Moyen', '-6': 'Fort' }, r.piano_db == null ? '' : String(r.piano_db))}</select></label>
           ${P.structure.some(s => !s.chante && s.piano !== false && P.portees[s.index].jouable) ? `<label class="champ"><span>Instruments, joués au piano</span><select id="r-instruments">${opt({ '': 'Non', '-12': 'Discrets', '-6': 'Moyens', '-3': 'Forts' }, r.instruments_db === null ? '' : String(r.instruments_db ?? -6))}</select></label>` : ''}
           <label class="champ"><span>Stéréo</span><select id="r-stereo">${opt({ spatial: 'Chœur réparti, ta voix au centre', separe: 'Ta voix à gauche, le chœur à droite' }, r.stereo)}</select></label>
-          <label class="champ"><span>Qualité MP3</span><select id="r-debit">${opt({ 128: '128 kb/s', 160: '160 kb/s', 192: '192 kb/s', 256: '256 kb/s' }, String(r.debit))}</select></label>
+          <label class="champ"><span>Qualité MP3</span><select id="r-debit">${opt({ 128: 'Fichiers légers (128 kb/s)', 160: 'Normale (160 kb/s)', 192: 'Bonne (192 kb/s)', 256: 'La meilleure (256 kb/s)' }, String(r.debit))}</select></label>
         </div>
         <div class="champ"><span>Fichiers à produire</span><div>
-          ${[['avec_choeur', 'Ta ligne + le chœur'], ['seule', 'Ta ligne seule'], ['tutti', 'Tout le chœur']].map(([k, t]) => `<label class="case"><input type="checkbox" class="r-sortie" value="${k}" ${r.sorties.includes(k) ? 'checked' : ''}>${t}</label>`).join('')}</div></div>
+          ${[['avec_choeur', 'Ta ligne + le chœur'], ['seule', 'Ta ligne seule'], ['tutti', 'Tout le chœur ensemble']].map(([k, t]) => `<label class="case"><input type="checkbox" class="r-sortie" value="${k}" ${r.sorties.includes(k) ? 'checked' : ''}>${t}</label>`).join('')}</div></div>
       </details>
     </div>
     ${window.CHORUS_SITE?.estimeGeneration ? '<div id="seule-voix" class="alerte" role="status" hidden></div>' : ''}
     <div class="actions suite"><button data-va="2">← Vérification</button><span class="espace"></span>
       <span class="doux petit" id="pistes-chantees"></span>
-      <button class="principal" id="lancer">Générer les pistes →</button></div>
+      <button class="principal" id="lancer">Créer les pistes →</button></div>
     ${window.CHORUS_SITE?.estimeGeneration ? '<p class="doux petit" id="estimation" role="status" style="text-align:right"></p>' : ''}`;
   majPistesChantees();
   majEstimation();
@@ -2706,6 +2729,7 @@ function vueReglages() {
         <td data-l="Volume"><input type="number" class="v-vol" aria-label="Volume en décibels" value="${v.volume}" min="-12" max="12" step="1" style="width:4.2rem"> dB</td>
         <td class="cv-ecoute"><button class="mini v-ecoute">▶ Extrait</button></td></tr>`;
     }).join('');
+    $('#voix-hors').hidden = !$('.hors', corps);
     $$('tr', corps).forEach(tr => {
       const n = tr.dataset.n, v = r.voix[n];
       const maj = () => sauveReglages({ voix: r.voix });
@@ -2718,9 +2742,13 @@ function vueReglages() {
     });
   };
   rendVoix();
+  $$('[data-pli]').forEach(d => retientPli(d, d.dataset.pli));
 
   // prononciation
-  const majSi = () => $$('[data-si]').forEach(el => el.hidden = !r.langues.includes(el.dataset.si));
+  const majSi = () => {
+    $$('[data-si]').forEach(el => el.hidden = !r.langues.includes(el.dataset.si));
+    $('#res-langues').textContent = r.langues.map(l => LANGUES[l] || l).join(', ');
+  };
   majSi();
   $$('.r-langue').forEach(c => c.onchange = () => {
     const l = $$('.r-langue').filter(x => x.checked).map(x => x.value);
@@ -2746,6 +2774,8 @@ function vueReglages() {
     return `<tr class="t-extrait"><td colspan="4">${mots ? `<span class="petit">Écrit : ${mots}</span>` : ''}${pl ? bandeOriginal(bandeMesure(pl), `Mesure ${t.mesure} sur l'original`) : ''}</td></tr>`;
   };
   const rendT = () => {
+    const t0 = r.tempos[0], u0 = t0 && uniteTempo(P.mesures_info[0].ts);
+    $('#res-tempo').textContent = t0 ? `${Math.round(t0.qpm / u0.f * 10) / 10} à la ${u0.nom}${r.tempos.length > 1 ? `, puis ${r.tempos.length - 1} changement${r.tempos.length > 2 ? 's' : ''}` : ''}` : '';
     corpsT.innerHTML = r.tempos.map((t, i) => {
       const m = P.mesures_info[Math.min(Math.max(t.mesure, 1), P.mesures) - 1], u = uniteTempo(m.ts);
       return `<tr data-i="${i}"><td><input type="number" class="t-m" value="${t.mesure}" min="1" max="${P.mesures}" ${i === 0 ? 'disabled' : ''}>
@@ -2836,7 +2866,7 @@ async function ecouteExtrait(nom, btn) {
       body: JSON.stringify({ ligne: nom, m1: +$('#ap-m1').value, m2: +$('#ap-m2').value }) });
     if (!r.ok) throw await message(r);
     extrait = new Audio(URL.createObjectURL(await r.blob())); extrait.play();
-  } catch (e) { toast(e instanceof TypeError ? SANS_REPONSE : e.message, true); }
+  } catch (e) { toast(e instanceof TypeError ? sansReponse() : e.message, true); }
   btn.disabled = false; btn.textContent = t;
 }
 
@@ -2864,11 +2894,11 @@ async function montrePrononciation(r) {
 // confirm() : son bouton « Annuler » voudrait dire « continuer ».
 function boutonArret(box, id) {
   const repos = () => {
-    box.innerHTML = '<div class="actions"><button class="mini" id="gen-annule">Annuler la génération</button></div>';
+    box.innerHTML = '<div class="actions"><button class="mini" id="gen-annule">Annuler la création des pistes</button></div>';
     $('#gen-annule').onclick = demande;
   };
   const demande = () => {
-    box.innerHTML = `<div class="arret-question" role="alertdialog" aria-labelledby="gen-question"><p id="gen-question"><b>Arrêter la génération des pistes ?</b><br>
+    box.innerHTML = `<div class="arret-question" role="alertdialog" aria-labelledby="gen-question"><p id="gen-question"><b>Arrêter la création des pistes ?</b><br>
       <span class="petit">Il faudra la relancer pour avoir ces pistes. La partition et les réglages sont gardés.</span></p>
       <div class="actions"><button class="principal" id="gen-continue">Non, continuer</button><span class="espace"></span><button id="gen-arrete">Oui, arrêter</button></div></div>`;
     $('#gen-continue').onclick = repos;
@@ -2884,7 +2914,7 @@ function boutonArret(box, id) {
 async function vuePistes() {
   const P = etat.P;
   let arretVu = false;
-  vue().innerHTML = `<h1>Pistes — ${esc(P.titre)}</h1><div id="pistes"><div class="spinner"></div></div>`;
+  vue().innerHTML = `<h1>Pistes — ${esc(P.titre)}</h1>${bandeAide(4)}<div id="pistes"><div class="spinner"></div></div>`;
   // iPhone : la page est tombée pendant ce chant et il a repris seul ; dit une fois les pistes faites aussi, pour comprendre
   const chutes = () => {
     const t = window.CHORUS_SITE?.trace?.(P.id);
@@ -2898,12 +2928,12 @@ async function vuePistes() {
     catch (e) { el.innerHTML = `<div class="carte">${blocErreur(e.message)}<p class="doux petit">Nouvel essai dans quelques secondes…</p></div>`; sondage = setTimeout(suivre, 4000); return; }
     if (arretVu && j.etat !== 'en cours') {
       arretVu = false;
-      if (j.etat === 'aucun') toast('Génération annulée');
-      else if (j.etat === 'fini' && !j.message) toast('Génération annulée : voici les pistes d’avant');
+      if (j.etat === 'aucun') toast('Création des pistes annulée');
+      else if (j.etat === 'fini' && !j.message) toast('Création annulée : voici les pistes d’avant');
     }
     if (j.etat === 'aucun') {
-      el.innerHTML = `<div class="carte"><p>Aucune piste générée pour l'instant.</p>${chutes()}
-        <div class="actions"><button data-va="3">← Réglages</button><button class="principal" id="gen">Générer les pistes</button></div></div>`;
+      el.innerHTML = `<div class="carte"><p>Les pistes de ce chant ne sont pas encore créées. Appuie sur le bouton rouge pour commencer.</p>${chutes()}
+        <div class="actions"><button data-va="3">← Réglages</button><button class="principal" id="gen">Créer les pistes</button></div></div>`;
       $('#gen').onclick = async () => {
         await lanceGeneration(P.id);
         suivre();
@@ -2930,7 +2960,7 @@ async function vuePistes() {
       }
       if (j.annule) { arretVu = true; $('#gen-arret').innerHTML = ''; }
       $('#gen-suivi').innerHTML = j.annule ? '<h2>Arrêt en cours…</h2><p class="doux petit">Le calcul s’arrête dans quelques instants.</p>' : j.attente ? `<h2>En attente</h2><p>${esc(j.message.replace(/^En attente : l/, 'L'))}</p>
-        <p class="doux petit">Une seule génération à la fois : celle-ci commencera toute seule. Garde cette page ouverte ; tu peux aller voir une autre partition pendant ce temps.</p>` : `<h2>${esc(j.message)}</h2>
+        <p class="doux petit">Un seul chant à la fois : celui-ci commencera tout seul. Garde cette page ouverte ; tu peux aller voir une autre partition pendant ce temps.</p>` : `<h2>${esc(j.message)}</h2>
         <div class="barre-prog" style="margin:.5rem 0 1rem"><div style="width:${(avance * 100).toFixed(1)}%"></div></div>
         <p class="doux petit">${Math.floor(ecoule / 60)} min ${ecoule % 60} s écoulées${reste != null ? ` · environ ${Math.max(1, Math.ceil(reste / 60))} min restantes` : resteEst != null ? ` · environ ${Math.max(1, Math.ceil(resteEst / 60))} min restantes (estimation)` : ''}.
         Le calcul se fait sur ton appareil ; les lignes déjà chantées avec les mêmes réglages sont reprises telles quelles.</p>
@@ -2941,8 +2971,8 @@ async function vuePistes() {
       return;
     }
     if (j.etat === 'erreur') {
-      el.innerHTML = `<div class="carte"><h2>${j.coupee ? 'La génération s’est arrêtée' : 'La génération a échoué'}</h2>${blocErreur(j.message, j.detail ?? (j.coupee ? window.CHORUS_SITE?.trace?.(P.id) : null))}
-        <div class="actions"><button data-va="3">← Réglages</button>${j.coupee ? '<button class="principal" id="gen-reprend">Continuer la génération</button>' : ''}</div></div>`;
+      el.innerHTML = `<div class="carte"><h2>${j.coupee ? 'La création des pistes s’est arrêtée' : 'La création des pistes a échoué'}</h2>${blocErreur(j.message, j.detail ?? (j.coupee ? window.CHORUS_SITE?.trace?.(P.id) : null))}
+        <div class="actions"><button data-va="3">← Réglages</button>${j.coupee ? '<button class="principal" id="gen-reprend">Continuer</button>' : ''}</div></div>`;
       if (j.coupee) $('#gen-reprend').onclick = async () => { await lanceGeneration(P.id, null, true); suivre(); };
       return;
     }
@@ -2953,18 +2983,18 @@ async function vuePistes() {
     // pistes d'avant le lecteur : une nouvelle génération le prépare, sans rechanter les lignes inchangées ; pistes
     // lentes seulement (lecteur : false) : pas de lecteur, qui joue la vitesse normale
     const prepare = j.lecteur ? '' : `<div class="carte"><h2>Répéter</h2><p>${j.lecteur === false
-      ? "Pour répéter ici avec la partition, coche la vitesse normale dans les réglages, puis génère à nouveau."
+      ? "Pour répéter ici avec la partition, coche la vitesse normale dans les réglages, puis crée les pistes à nouveau."
       : 'Écoute ta voix avec la partition qui suit. Ces pistes datent d’avant le lecteur : il faut le préparer une fois. Les voix déjà chantées avec les mêmes réglages sont reprises.'}</p>
       ${j.lecteur === false ? '' : '<div class="actions"><button class="principal" id="rep-prepare">Préparer le lecteur</button></div>'}</div>`;
     el.innerHTML = `<div id="repetition">${prepare}</div><div id="partage"></div><div class="carte">
       <div class="actions" style="margin-top:0"><h2 style="margin:0">${f.length} fichiers prêts</h2><span class="espace"></span>
-        ${j.zip ? `<a class="bouton principal" href="${url(j.zip)}">Tout télécharger (.zip)</a>` : ''}</div>
-      <p class="doux petit">${esc(j.message || (j.quand ? 'Générées le ' + j.quand : ''))}. Chaque piste commence par le décompte.${j.lecteur ? ' La partition suit celle que tu écoutes.' : ''}</p>
+        ${j.zip ? `<a class="bouton principal" href="${url(j.zip)}">Tout télécharger</a>` : ''}</div>
+      <p class="doux petit">${esc(j.message || (j.quand ? 'Créées le ' + j.quand : ''))}. Appuie sur ▶ pour écouter, sur « Télécharger » pour garder le fichier : il arrive dans le dossier « Téléchargements » de ton appareil. « Tout télécharger » les réunit dans un seul fichier (.zip). « Seule » : cette voix sans les autres ; « Tutti » : tout le chœur ; sinon, la voix devant et le chœur derrière. Chaque piste commence par le décompte.${j.lecteur ? ' La partition suit celle que tu écoutes.' : ''}</p>
       ${chutes()}
       ${f.map(x => `<div class="piste"><span>${esc(x.replace(/\.mp3$/, '').replace(P.titre + ' - ', ''))}</span>
-        <audio controls preload="none" src="${url(x)}"></audio><a class="bouton mini" href="${url(x)}">MP3</a></div>`).join('')}
+        <audio controls preload="none" src="${url(x)}"></audio><a class="bouton mini" href="${url(x)}">Télécharger</a></div>`).join('')}
       <p class="petit doux" style="margin-top:1rem">Voix : Albus Korde from LUNAI Project et Llane Crow from LUNAI Project (lunaiproject.github.io) — usage non commercial, crédits à mentionner si tu partages. Piano : Salamander Grand Piano, Alexander Holm (CC BY 3.0).</p>
-      <div class="actions"><button data-va="3">← Modifier les réglages</button><span class="espace"></span><button class="mini" id="purge" title="Les pistes et les lignes chantées gardées sont effacées ; elles se recalculent en générant à nouveau">Effacer les pistes</button></div></div>`;
+      <div class="actions"><button data-va="3">← Modifier les réglages</button><span class="espace"></span><button class="mini" id="purge" title="Les pistes et les lignes chantées gardées sont effacées ; elles se recalculent en créant les pistes à nouveau">Effacer les pistes</button></div></div>`;
     veilleEnregistrements($$('.piste audio', el));  // avant « relie » : le mélange ne rend l'écran qu'une fois l'enregistrement parti
     if (j.lecteur) {
       repetition = new LecteurRepetition($('#repetition'), P.id, ecranAllume);
@@ -2979,7 +3009,7 @@ async function vuePistes() {
       suivre();
     };
     $('#purge').onclick = async () => {
-      if (!confirm('Effacer les pistes de cette partition ? Il faudra les générer à nouveau pour les écouter.')) return;
+      if (!confirm('Effacer les pistes de cette partition ? Il faudra les créer à nouveau pour les écouter.')) return;
       try { const r = await api.envoie('DELETE', `/api/projets/${P.id}/pistes`); toast(`Pistes effacées : ${mo(r.liberes)} libérés`); suivre(); } catch (e) { toast(e.message, true); }
     };
   };

@@ -57,7 +57,7 @@ async function cas(nom, prepare, { clique = true } = {}) {
     if (CAPTURES) await page.screenshot({ path: path.join(CAPTURES, `maj-${nom}.png`) });
   }
   const t = Date.now();
-  const origine = await page.evaluate(() => performance.timeOrigin);
+  const origine = await page.evaluate(() => performance.timeOrigin).catch(() => 0);  // « ouverture » : la page peut se recharger à cet instant
   if (clique) await (await page.$$('.bandeau-site button')).at(-1).click();
   let ok = false;
   while (!ok && Date.now() - t < 10_000) {

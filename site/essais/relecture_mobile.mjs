@@ -50,7 +50,10 @@ try {
         const b = t.getBoundingClientRect(), x = b.left + b.width / 2, y = b.top + b.height / 2;
         return [...document.querySelectorAll('#dp-lu > .anneau.doute')].some(a => { const c = a.getBoundingClientRect(); return Math.abs(c.left + c.width / 2 - x) < 3 && Math.abs(c.top + c.height / 2 - y) < 3; }); }).length,
       ensemble: !r('.dp-vues') || (r('.dp-vues').top >= r('.barre').bottom - 1 && r('.dp-vues').bottom <= r('.actions.suite').top + 1), large: document.documentElement.scrollWidth - innerWidth }; });
-  const tape = async (s) => { await page.tap(s); await dort(900); return vue(); };
+  // comme un doigt : un bouton caché par la barre du bas est d'abord amené à l'écran
+  const montre = (s) => page.evaluate((s) => { const b = document.querySelector(s), r = b.getBoundingClientRect();
+    if (!b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2))) b.scrollIntoView({ block: 'center' }); }, s);
+  const tape = async (s) => { await montre(s); await page.tap(s); await dort(900); return vue(); };
   let v = await vue();
   await capture('ouverture');
   dit(JSON.stringify(v));
@@ -66,7 +69,7 @@ try {
   } else {
     const D = v.doutes;
     if (await page.$('#ar-ouvre')) {  // scan : le bouton du rappel ouvre la première, pas la deuxième
-      await page.tap('#ar-ouvre'); await dort(1500); v = await vue();
+      await montre('#ar-ouvre'); await page.tap('#ar-ouvre'); await dort(1500); v = await vue();
     }
     critere('ouvre_sur_la_premiere_douteuse', D.length > 2 && v.mesure === D[0] && v.avant && new RegExp(`1 sur ${D.length}$`).test(v.titre), v.titre);
     const vus = [v.mesure];
@@ -93,7 +96,7 @@ try {
     await capture('douteuse');
     for (let k = 0; k <= D.length && !v.rien; k++) {
       const m = v.mesure, n = v.doutes.length;
-      await page.tap('#dp-juste');
+      await montre('#dp-juste'); await page.tap('#dp-juste');
       await page.waitForFunction((n) => mesuresDouteuses().length < n, { timeout: 30_000 }, n);
       await dort(700); v = await vue();
       if (k === 0) critere('juste_passe_a_une_autre_douteuse', !v.doutes.includes(m) && v.doutes.includes(v.mesure), v.titre);

@@ -248,7 +248,7 @@ export async function pret(hote = document.querySelector('main'), { auto = new U
   carte.querySelector('h2').textContent = entame ? J.prep_titre_reste : J.prep_titre;
   carte.querySelector('.prep-texte').textContent = remplit(entame ? J.prep_reste : J.prep_texte, { reste: t(octets), taille: t(total) });
   const mobile = navigator.userAgentData?.mobile ?? /Android|iPhone|iPad|Mobile/.test(navigator.userAgent);
-  carte.querySelector('.prep-conseil').textContent = mobile ? J.prep_mobile : '';
+  carte.querySelector('.prep-conseil').textContent = mobile ? J.prep_mobile : window.chorusSite?.chromeOuEdge ? '' : J.non_pris_en_charge;
   carte.querySelector('summary').textContent = J.prep_details;
   const bouton = carte.querySelector('button');
   bouton.textContent = remplit(entame ? J.prep_bouton_reste : J.prep_bouton, { reste: t(octets) });
@@ -268,14 +268,16 @@ export async function pret(hote = document.querySelector('main'), { auto = new U
   const persiste = await navigator.storage?.persist?.().catch(() => false);
   carte.querySelector('.prep-place').textContent += ' ' + (persiste ? J.prep_persiste_oui : J.prep_persiste_non);
 
-  const aFaire = octets;
+  const aFaire = octets, debut = Date.now();
   let fait = 0;
   const avance = (n) => {
     fait += n;
     const pc = Math.min(100, Math.floor((100 * fait) / Math.max(1, aFaire)));
     barre.style.width = pc + '%';
     barre.parentElement.setAttribute('aria-valuenow', pc);
-    etat.textContent = remplit(J.prep_encours, { fait: t(fait), reste: t(aFaire), pc });
+    // temps restant : après cinq secondes, quand la vitesse de la connexion se voit
+    const s = (Date.now() - debut) / 1000, min = Math.ceil((aFaire - fait) * s / Math.max(1, fait) / 60);
+    etat.textContent = remplit(J.prep_encours, { fait: t(fait), reste: t(aFaire), pc }) + (s > 5 && fait < aFaire ? remplit(min > 1 ? J.prep_temps : J.prep_temps_court, { min }) : '');
   };
   avance(0);
   for (let essai = 0; ; essai++) {

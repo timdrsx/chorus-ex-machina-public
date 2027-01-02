@@ -57,6 +57,7 @@
 !appli/web/*.js
 !appli/web/*.css
 !appli/web/*.svg
+!appli/web/exemple.musicxml
 
 !essais/
 !essais/*.py
@@ -122,6 +123,8 @@
 !site/web/*.js
 !site/web/*.css
 !site/web/*.png
+!site/web/aide/
+!site/web/aide/*.webp
 !site/functions/
 !site/functions/*.js
 !site/d1/

@@ -13,9 +13,8 @@
   window.CHORUS_SITE = {
     formats: '.pdf,.musicxml,.xml,.mxl,.png,.jpg,.jpeg,.tif,.tiff',
     formatsCorrige: '.musicxml,.xml,.mxl',
-    conseilFormats: 'Le plus fiable : le fichier MusicXML (dans MuseScore, Finale, Sibelius… : Fichier > Exporter). '
-      + 'Un PDF exporté par un logiciel de musique est lu exactement.',
-    calculLocal: 'Tout se calcule dans ce navigateur : ta partition ne quitte ton appareil que si tu crées un lien pour la partager.',
+    conseilFormats: 'Le PDF de ta partition, le plus souvent. Un scan, une photo ou un fichier MusicXML vont aussi.',
+    calculLocal: 'Ta partition reste sur ton appareil : elle n\'en sort que si tu crées un lien pour la partager.',
     // lecture d'un scan dans la page (homr en WASM, chantier 07h) : ~42 s par page sur un portable ordinaire ;
     // valeur de départ, remplacée par la vitesse mesurée sur l'appareil (appli/web/attente.js)
     secondesParPage: 45,
@@ -33,7 +32,7 @@
     bandeau.textContent = t;
     if (!bandeau.isConnected && document.body) document.body.append(bandeau);  // api.js est chargé avec defer
   };
-  dit('Démarrage du moteur…');
+  dit('Le site démarre…');
 
   let resoudPret;
   let rejettePret;

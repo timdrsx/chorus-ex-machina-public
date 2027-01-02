@@ -50,6 +50,7 @@ lui-même, sans Google Fonts ni jsDelivr.
 | Partage par lien (~2 min, site déjà assemblé) | `node site/essais/partage_site.mjs [--dossier site/dist] [--url <site>/chanter/]` (chant généré, lien créé, ouvert sur un téléphone simulé, joué, supprimé) |
 | Téléchargements (~1 min, site déjà assemblé) | `node site/essais/telecharge_site.mjs [--dossier site/dist] [--url <site>/chanter/]` (MP3, zip, projet et MusicXML cliqués, fichiers reçus relus) |
 | Gel pendant la lecture (~2 min) | `node site/essais/lecture_fluide.mjs [--sans-assembler] [pdf…]` (code 0 : tout gel sous 2 s) |
+| Parcours d'un débutant (~50 s, site déjà assemblé) | `node site/essais/parcours_debutant.mjs [--largeur 390 --hauteur 844] [--chant] [--images]` (aide à chaque écran, boutons nommés présents, exemple et PDF lus ; `--images` refait `web/aide/*.webp`) |
 | Écrans du téléphone (~45 s, site déjà assemblé) | `node site/essais/captures_mobile.mjs --sortie <dossier> [--largeur 1280 --hauteur 800] [--sombre]` |
 | Vérification sur ordinateur (~1 min, site déjà assemblé) | `node site/essais/relecture_pc.mjs --pdf <partition numérique> [--dossier site/dist]` (original et lecture côte à côte, jamais recouverts) |
 | Mise à jour (~1 min, site déjà assemblé) | `node site/essais/maj_site.mjs [--dossier site/dist]` ; à lancer avant de publier quand `site.mjs` ou `sw.js` change |

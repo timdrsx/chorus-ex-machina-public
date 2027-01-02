@@ -11,6 +11,10 @@ class LecteurPartage extends LecteurRepetition {
 }
 
 const el = $('#partage');
+// explications repliées par le choriste : elles le restent au chant suivant
+const aide = $('#aide-ecoute');
+aide.open = preference('aide-ecoute', '1') === '1';
+aide.ontoggle = () => preference('aide-ecoute', null, aide.open ? '1' : '0');
 // iPhone : sans cela, le bouton « silencieux » du téléphone coupe aussi le chant
 if (navigator.audioSession) navigator.audioSession.type = 'playback';
 // un autre lien ouvert dans le même onglet ne change que la fin de l'adresse : la page ne se rechargerait pas

@@ -43,9 +43,26 @@ h3 { font-size: .95rem; margin: 1rem 0 .5rem; color: var(--doux); text-transform
 .etapes a.faite::after { background: color-mix(in srgb, var(--accent) 40%, var(--ligne)); }
 .etapes a.actif { color: var(--accent); font-weight: 600; }
 .etapes a.actif::after { background: var(--accent); }
+/* aide (aide.js) : bouton de la barre, cadre « que faire ici » en tête de chaque étape, fenêtre des questions courantes */
+.aide-bouton { margin-left: auto; border-radius: 99px; padding: .35rem 1rem; font-weight: 600; border-color: var(--logo-bleu); color: var(--logo-bleu); flex: none; }
+.aide-etape { background: color-mix(in srgb, var(--logo-bleu) 9%, var(--carte)); border-left: 4px solid var(--logo-bleu); border-radius: var(--rayon); padding: .8rem 1.1rem; margin: 0 0 1.2rem; }
+.aide-etape > summary { font-weight: 700; cursor: pointer; }
+.aide-etape ol, .aide-ici ol { margin: .5rem 0 0; padding-left: 1.4rem; display: grid; gap: .35rem; }
+.aide { width: min(720px, 96vw); max-width: none; max-height: 92dvh; padding: 0; border: 0; border-radius: var(--rayon); background: var(--carte); color: var(--texte); }
+.aide[open] { display: flex; flex-direction: column; }
+.aide::backdrop { background: rgba(0,0,0,.55); }
+.aide .or-tete { border-bottom: 1px solid var(--ligne); padding: .7rem 1.2rem; }
+.aide .or-tete h2 { margin: 0; }
+.aide-corps { overflow: auto; padding: .6rem 1.2rem 1.2rem; }
+.aide-corps h3 { text-transform: none; letter-spacing: 0; font-size: 1.05rem; color: var(--texte); }
+.aide-corps details { border-bottom: 1px solid var(--ligne); padding: .6rem 0; }
+.aide-corps summary { cursor: pointer; font-weight: 600; }
+.dp-consigne { margin: .4rem 0; }
+.actions + .aide-etape { margin-top: 1.2rem; }
 main { max-width: 1180px; margin: 0 auto; padding: 1.5rem; }
 .carte { background: var(--carte); border: 1px solid var(--ligne); border-radius: var(--rayon); padding: 1.2rem 1.3rem; margin-bottom: 1.2rem; box-shadow: var(--ombre); }
-.grille { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(320px, 100%), 1fr)); gap: 1.2rem; }
+.grille { display: grid; grid-template-columns: minmax(0, 1fr); gap: .8rem; }
+.grille .pli > .champ { max-width: 36rem; }
 .grille > .carte { margin: 0; }
 .depot { display: block; border: 2px dashed var(--ligne); border-radius: var(--rayon); padding: 2.2rem 1rem; text-align: center; cursor: pointer; transition: .15s; background: var(--carte); }
 .depot.survol { border-color: var(--accent); background: var(--accent-doux); }
@@ -418,14 +435,16 @@ main:has(#atelier) { max-width: 1500px; }
 /* sections repliables des réglages (repliées d'office sur un téléphone) */
 .pli > summary { list-style: none; display: flex; align-items: center; justify-content: space-between; }
 .pli > summary::-webkit-details-marker { display: none; }
+.pli > summary { cursor: pointer; gap: 1rem; }
 .pli > summary h2 { margin: 0; }
+.pli > summary small { display: block; font-size: .88rem; font-weight: 400; color: var(--doux); }
+.carte > small, .champ small { color: var(--doux); }
 .pli > summary::after { content: ''; width: .5rem; height: .5rem; margin-right: .3rem; border: solid var(--doux); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .15s; }
 .pli[open] > summary::after { transform: rotate(-135deg); }
 .pli[open] > summary { margin-bottom: .75rem; }
 select { max-width: 100%; }
 
 /* réglage du tempo : l'original à côté */
-.grille > .carte-tempo { grid-column: 1 / -1; }
 #t-original { margin-bottom: 1rem; }
 .to-bande { position: relative; display: block; width: 100%; max-width: 760px; min-height: 0; padding: 0; margin: .3rem 0 .5rem; overflow: hidden;
   background-color: #fff; background-repeat: no-repeat; border: 1px solid var(--ligne); border-radius: 6px; cursor: zoom-in; }
@@ -447,6 +466,10 @@ select { max-width: 100%; }
   /* le nom défile avec la page, les étapes restent en haut */
   .barre { flex-direction: column; align-items: stretch; gap: 0; padding: 0 1rem; top: -3rem; }
   .barre .logo { height: 3rem; font-size: 1.45rem; }
+  .barre .aide-bouton { position: absolute; top: .4rem; right: 1rem; min-height: 2.2rem; padding: .2rem .8rem; }
+  .aide-etape { padding: .7rem .9rem; margin-bottom: 1rem; }
+  .at-barre > [data-aide] { display: none; }  /* celui de la barre du haut suffit */
+  #ar-suite { display: none; }  /* le même bouton est toujours en bas de l'écran */
   .etapes { gap: .3rem; }
   .etapes a { flex: 1 1 0; min-width: 0; padding: .5rem 0 .65rem; font-size: .85rem; }
   main { padding: 1rem; }

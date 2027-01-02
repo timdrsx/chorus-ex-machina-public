@@ -126,6 +126,7 @@ const WEB = path.join(SITE, 'web');
 for (const f of ['site.mjs', 'partage.mjs', 'ecoute.mjs', 'site.css', 'entree-prototype.mjs', 'entree-web.js', 'neuve.js', 'icone-192.png', 'icone-512.png', 'icone-masquable-512.png']) {
   ajoute(coquille, '/site/' + f, path.join(WEB, f));
 }
+dossier(coquille, '/site/aide/', path.join(WEB, 'aide'), (f) => f.endsWith('.webp'));  // images du mode d'emploi (essais/parcours_debutant.mjs)
 ajoute(coquille, `/site/textes/${LANGUE}.json`, path.join(SITE, 'textes', `${LANGUE}.json`));
 ajoute(coquille, '/appli/web/style.css', path.join(RACINE, 'appli', 'web', 'style.css'));
 ajoute(coquille, '/appli/web/icone.svg', path.join(RACINE, 'appli', 'web', 'icone.svg'));
@@ -158,11 +159,12 @@ const remplit = (s, v) => s.replace(/\{\{([\w.-]+)\}\}/g, (tout, k) => {
   if (x === undefined) throw new Error(`Texte manquant : ${k}`);
   return x;
 });
+const insecables = (s) => s.replace(/« /g, '«\u00a0').replace(/ »/g, '\u00a0»');  // un guillemet ne reste pas seul en bout de ligne
 function page(nom, url) {
-  const contenu = remplit(lit(path.join(SITE, 'pages', LANGUE, nom + '.html')), valeurs);
+  const contenu = insecables(remplit(lit(path.join(SITE, 'pages', LANGUE, nom + '.html')), valeurs));
   return Buffer.from(remplit(gabarit, { ...T, ...valeurs, langue: LANGUE, page: nom, logo: LOGO, titre: T.pages[nom], contenu }));
 }
-for (const [nom, url] of [['accueil', '/'], ['credits', '/credits/'], ['licence', '/licence/'],
+for (const [nom, url] of [['accueil', '/'], ['aide', '/aide/'], ['credits', '/credits/'], ['licence', '/licence/'],
                           ['mentions-legales', '/mentions-legales/'], ['vie-privee', '/vie-privee/']]) {
   ajoute(coquille, url, page(nom, url));
 }
@@ -173,7 +175,7 @@ ajoute(coquille, '/neuve/', Buffer.from(`<!doctype html><html lang="${LANGUE}"><
 const page404 = page('404', '/404');  // servi par Pages pour toute adresse inconnue (hors coquille)
 
 // ---- l'appli (/chanter/) ----
-const PIED = `<footer class="pied-site"><nav><a href="/">${T.nav.accueil}</a><a href="/credits/">${T.nav.credits}</a>`
+const PIED = `<footer class="pied-site"><nav><a href="/">${T.nav.accueil}</a><a href="/aide/">${T.nav.aide}</a><a href="/credits/">${T.nav.credits}</a>`
   + `<a href="/licence/">${T.nav.licence}</a><a href="/mentions-legales/">${T.nav['mentions-legales']}</a>`
   + `<a href="/vie-privee/">${T.nav['vie-privee']}</a><a href="https://github.com/timdrsx" rel="noopener">${T.nav.contact}</a></nav></footer>`;
 const TETE = `<link rel="manifest" href="/manifest.webmanifest">\n  <meta name="theme-color" content="#14213d">\n`
@@ -186,7 +188,7 @@ ajoute(coquille, '/ecoute/', Buffer.from(`<!doctype html><html lang="${LANGUE}">
   + ['verovio-toolkit-wasm', 'commun', 'attente', 'repetition'].map((f) => `<script src="/chanter/${f}.js" defer></script>`).join('')
   + `<script type="module" src="/site/ecoute.mjs"></script><script type="module" src="/site/site.mjs"></script></head>`
   + `<body class="site page-ecoute" data-sans-enregistrement="1"><header class="barre"><a class="logo" href="/">${LOGO}<span>Chorus <em>ex machina</em></span></a></header>`
-  + `<main><h1 id="titre" class="titre-accueil"></h1><div id="partage"></div><p class="petit doux">${T.credits_ecoute}</p></main><div id="toast" role="status"></div>${PIED}</body></html>`));
+  + `<main><h1 id="titre" class="titre-accueil"></h1>${insecables(T.aide_ecoute)}<div id="partage"></div><p class="petit doux">${T.credits_ecoute}</p></main><div id="toast" role="status"></div>${PIED}</body></html>`));
 const remplace = (s, avant, apres) => {
   if (!s.includes(avant)) throw new Error(`Introuvable dans la page de l'appli : ${avant}`);
   return s.replace(avant, apres);
@@ -211,7 +213,7 @@ if (APPLI === 'prototype') {
     + '$1<script src="/chanter/api.js" defer></script>$1<script src="app.js');
   if (!h.includes('/chanter/api.js')) throw new Error("Introuvable dans la page de l'appli : <script src=\"app.js");
   ajoute(coquille, '/chanter/', Buffer.from(h));
-  for (const f of fs.readdirSync(W).filter((f) => /\.(js|mjs|css|svg)$/.test(f))) ajoute(coquille, '/chanter/' + f, path.join(W, f));
+  for (const f of fs.readdirSync(W).filter((f) => /\.(js|mjs|css|svg|musicxml)$/.test(f))) ajoute(coquille, '/chanter/' + f, path.join(W, f));
   const SW07a = path.join(NAV, 'site');
   for (const f of ['api.js', 'travail_site.mjs', 'stockage.mjs', 'essai_vitesse.mjs']) ajoute(coquille, '/chanter/' + f, path.join(SW07a, f));
   ajoute(coquille, '/chanter/synthese.mjs', path.join(NAV, 'synthese.mjs'));

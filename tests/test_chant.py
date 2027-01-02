@@ -70,9 +70,9 @@ def test_plan_voyelle_garde_l_essentiel_de_la_note():
 
 
 def test_plan_semi_voyelle_sur_le_temps_apres_une_note_breve():
-    # « ta-tions » : double croche à 74, puis note tenue. « s » et « y » serrés avant le temps (46 ms) donnaient « tchon »
+    # « (ten)-ta-tions » (« m » au lieu du « t » : lui ne change pas de durée) : double croche à 74, puis note tenue. « s » et « y » serrés avant le temps (46 ms) donnaient « tchon »
     def plan(breve, consonne='fr/s', **p):
-        notes = [{'t0': 1.0, 't1': 1.0 + breve, 'midi': 60, 'ph': (['fr/t', 'fr/ah'], 1, {'fr/ah'})},
+        notes = [{'t0': 1.0, 't1': 1.0 + breve, 'midi': 60, 'ph': (['fr/m', 'fr/ah'], 1, {'fr/ah'})},
                  {'t0': 1.0 + breve, 't1': 2.5, 'midi': 60, 'ph': ([consonne, 'fr/y', 'fr/on'], 2, {'fr/on'})}]
         return {ph: (a, b) for ph, a, b in chant.plan_phonemes(notes, gap=1.0, respirer=False, p=p)}
     q, avant = plan(0.2), plan(0.2, glissantes='avant')
@@ -165,6 +165,72 @@ def test_plan_oi_apres_une_consonne():
     # « loin », « oi » sans consonne, ancien plan : pas de « ou »
     for q in (plan(['fr/l', 'fr/w'], 'fr/in'), plan(['fr/w']), plan(['fr/f', 'fr/w'], glissantes='avant')):
         assert 'fr/ou' not in [ph for ph, _, _ in q]
+
+
+def test_plan_consonne_tenue_devant_une_voyelle():
+    # « fête », « va », « paix » : 110 ms au lieu de 70, prises sur la voyelle d'avant (rapport 43)
+    def plan(attaque, avant=0.667, midi=69, **p):
+        notes = [{'t0': 1.0, 't1': 1.0 + avant, 'midi': 60, 'ph': (['fr/l', 'fr/ah'], 1, {'fr/ah'})},
+                 {'t0': 1.0 + avant, 't1': 3.0, 'midi': midi, 'ph': ((*attaque, 'fr/eh'), len(attaque), ('fr/eh',))}]
+        return chant.plan_phonemes(notes, gap=1.0, respirer=False, p=p)
+    for c in ('f', 's', 'sh', 'v', 'z', 'j', 'p', 't', 'k'):
+        for midi in (45, 69):
+            q = {ph: (a, b) for ph, a, b in plan(['fr/' + c], midi=midi)}
+            assert q['fr/' + c] == pytest.approx((1.557, 1.667)) and q['fr/eh'][0] == pytest.approx(1.667)
+            assert q['fr/ah'] == pytest.approx((1.0, 1.557))
+    # autre consonne, groupe de consonnes, autre langue : rien ne change
+    for attaque in (['fr/l'], ['fr/m'], ['fr/d'], ['fr/r'], ['fr/t', 'fr/r'], ['it/s'], []):
+        assert plan(attaque) == plan(attaque, glissantes='avant')
+    # note d'avant brève : la voyelle garde 55 % de sa durée
+    q = {ph: (a, b) for ph, a, b in plan(['fr/f'], avant=0.2)}
+    assert q['fr/f'] == pytest.approx((1.11, 1.2)) and q['fr/ah'][1] == pytest.approx(1.11)
+    # début de phrase : prise sur le silence
+    seule = [{'t0': 1.0, 't1': 2.0, 'midi': 60, 'ph': (['fr/f', 'fr/eh'], 1, {'fr/eh'})}]
+    assert chant.plan_phonemes(seule, gap=1.0, respirer=False)[0][1:] == pytest.approx((0.89, 1.0))
+
+
+def test_plan_r_en_fin_de_syllabe():
+    # « for-ce », « mer » : l'autre « r » français de la voix, 100 ms pris sur la voyelle (rapport 43)
+    def plan(suite, d=0.667, coda='fr/r', voyelle='fr/oh', **p):
+        notes = [{'t0': 1.0, 't1': 1.0 + d, 'midi': 60, 'ph': (['fr/m', voyelle, coda], 1, {voyelle})}]
+        if suite:
+            notes.append({'t0': 1.0 + d, 't1': 3.0, 'midi': 60, 'ph': (suite, len(suite) - 1, {suite[-1]})})
+        return chant.plan_phonemes(notes, gap=1.0, respirer=False, p=p)
+    q = {ph: (a, b) for ph, a, b in plan(['fr/l', 'fr/ee'])}
+    assert q['fr/rx'] == pytest.approx((1.497, 1.597)) and q['fr/oh'] == pytest.approx((1.0, 1.497)) and 'fr/r' not in q
+    q = {ph: (a, b) for ph, a, b in plan(None)}
+    assert q['fr/rx'] == pytest.approx((1.567, 1.667)) and q['fr/oh'] == pytest.approx((1.0, 1.567))
+    # note brève : la voyelle garde 55 % du temps
+    q = {ph: (a, b) for ph, a, b in plan(None, d=0.15)}
+    assert q['fr/rx'][0] - q['fr/oh'][0] == pytest.approx(0.55 * 0.15)
+    # devant une voyelle ou une semi-voyelle, en attaque, autre langue, autre finale : rien ne change
+    for suite, autre in ((['fr/ae'], {}), (['fr/y', 'fr/ae'], {}), (['fr/l', 'fr/ee'], {'coda': 'it/r', 'voyelle': 'it/o'}),
+                         (['fr/r', 'fr/ee'], {'coda': 'fr/l'})):
+        assert plan(suite, **autre) == plan(suite, glissantes='avant', **autre)
+
+
+def test_f_remonte_vers_la_voyelle():
+    # « f » trop faible : remonté vers -15 dB sous la voyelle, 9 dB au plus, le reste du son intact (rapport 43)
+    sr = chant.SR
+    seq = [('SP', 0.0, 0.25), ('fr/ah', 0.25, 0.8), ('fr/f', 0.8, 0.94), ('fr/ah', 0.94, 1.6), ('SP', 1.6, 1.8)]
+    db = lambda x: 10 * np.log10(np.mean(np.asarray(x, float) ** 2))
+
+    def son(f):  # bruit : « f » à f dB sous les voyelles
+        w = np.random.default_rng(0).normal(0, 0.1, int(1.8 * sr)).astype(np.float32)
+        w[int(0.8 * sr):int(0.94 * sr)] *= 10 ** (f / 20)
+        return w
+    milieu = slice(int(0.83 * sr), int(0.91 * sr))
+    voyelle = slice(int(1.0 * sr), int(1.5 * sr))
+    for f, attendu in ((-20, -15), (-35, -26), (-8, -8)):
+        w = son(f)
+        r = chant.remonte_f(w, 0.0, seq)
+        assert db(r[milieu]) - db(r[voyelle]) == pytest.approx(attendu, abs=0.8)
+        assert np.allclose(r[:int(0.78 * sr)], w[:int(0.78 * sr)]) and np.allclose(r[int(0.96 * sr):], w[int(0.96 * sr):])
+        assert r.dtype == w.dtype and len(r) == len(w)
+    # un « s » ne change pas ; un début de phrase décalé dans le temps se retrouve
+    w = son(-20)
+    assert chant.remonte_f(w, 0.0, [(p.replace('/f', '/s'), a, b) for p, a, b in seq]) is w
+    assert np.allclose(chant.remonte_f(w, 5.0, [(p, a + 5, b + 5) for p, a, b in seq]), chant.remonte_f(w, 0.0, seq), atol=1e-3)
 
 
 def test_plan_consonnes_finales_chantees_en_debit_rapide():

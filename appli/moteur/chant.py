@@ -327,7 +327,7 @@ def phrases(evts, tmap, transpose, syllabes):
 
 # version du placement des phonèmes : entre dans la clé du cache des lignes (projet.taches), pour que les lignes
 # chantées avec un ancien placement soient rechantées
-VERSION_PLAN = 10
+VERSION_PLAN = 11
 REPRISE = 0.08  # durée (s) de la fermeture qui sépare une note répétée sans syllabe de la précédente (chantier L)
 VOYELLE_GARDEE = 0.45  # part de sa durée qu'une voyelle garde quand les consonnes voisines la grignotent
 
@@ -413,6 +413,18 @@ OI = (('fr/ou', 0.07), ('fr/w', 0.05))
 EMPRUNTS = {('fr/v', 'fr/w'): ('pt/v', 0.09, False, OI),
             ('fr/s', 'fr/uy'): ('en/s', 0.11, True, (('fr/uy', GLISSANTE),))}
 AVANT_GLISSANTE_SONORE = 0.11  # s : l'une d'elles devant une semi-voyelle, sur une note grave
+# Devant une voyelle ordinaire (« fête », « va », « paix »), 70 ms sont trop peu : « v » s'efface, « s » devient « z », « p » devient « b »
+# (rapport 43). Ces consonnes seules en attaque prennent jusqu'à TENUE s, dans la place « room ».
+TENUES = {'fr/f', 'fr/s', 'fr/sh', 'fr/v', 'fr/z', 'fr/j', 'fr/p', 'fr/t', 'fr/k'}
+TENUE = 0.11
+# Le « f » est chanté 10 à 14 dB sous « s » et « ch » et s'éteint avant la voyelle (« foi ») : l'allonger n'y fait rien, on le remonte.
+F_NIVEAU = -15.0        # dB : niveau visé, contre la voyelle qui suit
+F_GAIN = 9.0            # dB : au plus
+# « r » en fin de syllabe (« force », « porte », « mer ») : 60 ms de « fr/r » ne raclaient pas assez. L'autre « r » français de la voix, plus
+# long, choisi à l'écoute (rapport 43) ; devant une voyelle (« mer et »), rien ne change.
+VOYELLES_FR = {'fr/' + v for v in ('ah', 'ae', 'eh', 'ee', 'ih', 'oh', 'oo', 'ou', 'uh', 'oe', 'en', 'in', 'on')}
+R_FINAL = 'fr/rx'
+R_FINAL_DUREE = 0.1     # s : pris sur la voyelle d'avant, qui garde 55 % du temps des deux
 NOTE_COURTE = 0.4
 NOTE_LONGUE = 1.0
 
@@ -445,6 +457,18 @@ def groupes(notes):
     return groups
 
 
+def _r_final(seq):
+    """Plan où chaque « r » français de fin de syllabe (après une voyelle, devant une consonne ou un silence) est R_FINAL, plus long."""
+    out = list(seq)
+    for i in range(1, len(out)):
+        (v, x, _), (c, _, b) = out[i - 1], out[i]
+        suivant = out[i + 1][0] if i + 1 < len(out) else 'SP'
+        if c == 'fr/r' and v in VOYELLES_FR and suivant not in VOYELLES_FR and suivant.split('/')[-1] not in GLISSANTES:
+            a = b - min(R_FINAL_DUREE, 0.45 * (b - x))
+            out[i - 1], out[i] = (v, x, a), (R_FINAL, a, b)
+    return out
+
+
 def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
     """[(phonème, début, fin)] en secondes absolues.
 
@@ -469,6 +493,8 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
     consonne dure AVANT_GLISSANTE_SIFFLANTE là aussi ; « z », « j » AVANT_GLISSANTE_SONORE, sur une note grave.
     « voix », et « suis » sur une note grave (rapport 42) : consonne d'une autre langue (EMPRUNTS), semi-voyelle sur le temps.
     « oi » après une consonne (« foi », « croix », rapport 42) : « ou » puis « w » sur le temps (OI), consonnes de même durée avant lui.
+    « f », « s », « ch », « v », « z », « j », « p », « t », « k » français seuls devant une voyelle (rapport 43) : TENUE si la place suffit.
+    « r » français en fin de syllabe (rapport 43) : l'autre « r » de la voix, R_FINAL_DUREE (_r_final).
     p : réglages de la voix (chantier voix 4) ; p['finales'] = 'note' : consonnes finales plus longues sur les notes
     longues (_selon_note) ; p['attaques'] = 'note' : consonnes d'attaque plus longues après une voyelle tenue ;
     p['souffle_ecart'] : silence (s) entre la fin de la respiration et la première consonne (SOUFFLE_AVANT_ATTAQUE).
@@ -517,6 +543,8 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
             tenue = AVANT_GLISSANTE_SIFFLANTE if onset[0].split('/')[-1] in SIFFLANTES else AVANT_GLISSANTE_SONORE
             place = PLACE_SIFFLANTE * (ve - vs) if seq else room
             fixe = [max(base, min(tenue, place - base)), base]
+        elif durees is None and p.get('glissantes') != 'avant' and len(onset) == 1 and onset[0] in TENUES and vowel in voy:
+            fixe = [min(max(base, TENUE), room)]
         else:
             fixe = [min(base, room / max(len(onset), 1))] * len(onset)
         if (durees is None and p.get('glissantes') != 'avant' and len(onset) > 1 and onset[-1] == 'fr/w' and vowel == 'fr/ah'
@@ -571,7 +599,7 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
         for c, d in tail:
             seq.append((c, t, t + d))
             t += d
-    return seq
+    return seq if durees is not None or p.get('glissantes') == 'avant' else _r_final(seq)
 
 
 def f0_courbe(notes, n_frames, t0, vibrato=1.0, glisse=1.0):
@@ -632,6 +660,36 @@ def notes_hauteur(notes, seq):
     return out
 
 
+def remonte_f(wav, t0, seq):
+    """Le son de la phrase (qui commence en t0) où chaque « f » français suivi d'un autre son est remonté vers
+    F_NIVEAU dB sous la voyelle qui suit, de F_GAIN dB au plus, jamais baissé ; le reste du son ne change pas (rapport 43)."""
+    n = int(0.02 * SR)
+    k = np.hanning(n)
+    gain = None
+    for (ph, a, b), suivant in zip(seq, seq[1:]):
+        if ph != 'fr/f' or suivant[0] in ('SP', 'AP'):
+            continue
+        i, j = int((a - t0) * SR), int((b - t0) * SR)
+        g = n + 1  # marge : le niveau se mesure sur une fenêtre de 20 ms
+        debut = max(0, i - g)
+        puissance = np.convolve(wav[debut:j + int(0.3 * SR) + g].astype(np.float64) ** 2, k / k.sum(), 'same') + 1e-10
+        voyelle = puissance[j - debut + int(0.136 * SR):j - debut + int(0.295 * SR)]
+        if i < 0 or j - i < n or not len(voyelle):
+            continue
+        ref = 10 * np.log10(np.mean(voyelle))
+        h = np.clip(ref + F_NIVEAU - 10 * np.log10(puissance[i - debut:j - debut]), 0.0, F_GAIN)
+        r = n // 2
+        h[:r] *= np.linspace(0, 1, r)
+        h[-r:] *= np.linspace(1, 0, r)
+        if gain is None:
+            gain = np.zeros(len(wav))
+        gain[i:j] = h
+    if gain is None:
+        return wav
+    m = np.hanning(int(0.015 * SR))
+    return (wav * 10 ** (np.convolve(gain, m / m.sum(), 'same') / 20)).astype(wav.dtype)
+
+
 def rend_phrase(bank, notes, gap, p):
     seq = plan_phonemes(notes, gap, respiration(p), notes[0].get('avant'), durees_phrase(bank, notes, p), p)
     sing0 = next(s for ph, s, _ in seq if ph != 'AP')
@@ -664,6 +722,8 @@ def rend_phrase(bank, notes, gap, p):
     names = {i.name for i in bank.acoustic.get_inputs()}
     mel = bank.acoustic.run(['mel'], {k: v for k, v in feed.items() if k in names}, RUN)[0]
     wav = bank.vocoder.run(['waveform'], {'mel': mel, 'f0': f0[None]}, RUN)[0][0].copy()
+    if p.get('glissantes') != 'avant':
+        wav = remonte_f(wav, t0, seq)
     t = t0 + np.arange(len(wav)) / SR
     debut = seq[1][1] if seq[1][0] == 'AP' else sing0
     gate = np.clip((t - (debut - 0.01)) / 0.01, 0, 1) * np.clip((sing1 + 0.03 - t) / 0.03, 0, 1)

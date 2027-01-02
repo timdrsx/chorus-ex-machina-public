@@ -8,16 +8,16 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const vue = () => $('#vue');
 
 // messages d'erreur : toujours en français simple, jamais un code ou un message technique du navigateur
-const sansReponse = () => (window.CHORUS_SITE ? 'Le site ne répond pas. Recharge la page : tes partitions sont gardées.'
-  : "L'appli ne répond pas : vérifie qu'elle est toujours lancée (fenêtre « Chorus ex machina » ouverte), puis réessaie.");
+const sansReponse = () => (window.CHORUS_SITE ? 'Le site ne répond pas. Rechargez la page : vos partitions sont gardées.'
+  : "L'appli ne répond pas : vérifiez qu'elle est toujours lancée (fenêtre « Chorus ex machina » ouverte), puis réessayez.");
 const PAR_CODE = {
-  400: "L'appli a refusé cette demande. Vérifie ce que tu as saisi ou choisi, puis réessaie.",
+  400: "L'appli a refusé cette demande. Vérifiez ce que vous avez saisi ou choisi, puis réessayez.",
   403: "Cette action n'est pas permise.",
-  404: "Ce qui est demandé n'existe plus (partition supprimée ?). Retourne à l'accueil.",
-  409: 'Un calcul est déjà en cours pour cette partition : attends qu\'il se termine.',
+  404: "Ce qui est demandé n'existe plus (partition supprimée ?). Retournez à l'accueil.",
+  409: 'Un calcul est déjà en cours pour cette partition : attendez qu\'il se termine.',
   413: 'Le fichier est trop lourd pour être envoyé.',
-  422: "La demande envoyée à l'appli est incomplète. Recharge la page et réessaie.",
-  500: "L'appli a rencontré un problème inattendu. Réessaie ; si cela recommence, recharge la page.",
+  422: "La demande envoyée à l'appli est incomplète. Rechargez la page et réessayez.",
+  500: "L'appli a rencontré un problème inattendu. Réessayez ; si cela recommence, rechargez la page.",
 };
 async function message(r) {
   let j = null;
@@ -72,7 +72,7 @@ let tk = null;
 function verovioPret() {
   return new Promise((res, rej) => {
     if (tk) return res(tk);
-    if (!window.verovio) return rej(new Error("L'afficheur de partition (Verovio) n'a pas pu être chargé : vérifie la connexion internet."));
+    if (!window.verovio) return rej(new Error("L'afficheur de partition (Verovio) n'a pas pu être chargé : vérifiez la connexion internet."));
     const go = () => { tk = new verovio.toolkit(); res(tk); };
     if (verovio.module.calledRun) go(); else verovio.module.onRuntimeInitialized = go;
   });

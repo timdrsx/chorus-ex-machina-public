@@ -22,7 +22,7 @@ SIGNATURES = [(b'%PDF', 'un PDF', '.pdf'), (b'\x89PNG', 'une image PNG', '.png')
               (b'GIF8', 'une image GIF', None), (b'RIFF', 'un fichier son ou vidéo', None),
               (b'ID3', 'un fichier son MP3', None),
               (b'\xd0\xcf\x11\xe0', 'un ancien document Office (Word, Excel)', None)]
-EXPORTER = "Si tu as la partition dans un logiciel de musique, exporte-la en MusicXML ou en PDF."
+EXPORTER = "Si vous avez la partition dans un logiciel de musique, exportez-la en MusicXML ou en PDF."
 
 
 class FichierRefuse(Exception):
@@ -34,9 +34,9 @@ def examine(nom, data):
     ext = Path(nom).suffix.lower()
     if not data:
         raise FichierRefuse("Le fichier est vide (0 octet) : il s'est sans doute mal enregistré ou mal téléchargé. "
-                            "Enregistre-le à nouveau, puis redépose-le.")
+                            "Enregistrez-le à nouveau, puis redéposez-le.")
     if len(data) > TAILLE_MAX:
-        raise FichierRefuse(f'Le fichier est trop lourd (plus de {TAILLE_MAX // 2**20} Mo). Pour un scan, rescanne '
+        raise FichierRefuse(f'Le fichier est trop lourd (plus de {TAILLE_MAX // 2**20} Mo). Pour un scan, rescannez '
                             'à 300 points par pouce, en noir et blanc ou en niveaux de gris.')
     if ext == '.pdf':
         return _pdf(data)
@@ -67,7 +67,7 @@ def _nature(data):
 def _mauvaise_extension(data, attendu, ext_attendue=None):
     quoi, ext = _nature(data)
     if quoi and ext != ext_attendue:
-        conseil = f' Renomme-le en « {ext} » puis redépose-le.' if ext else f' {EXPORTER}'
+        conseil = f' Renommez-le en « {ext} » puis redéposez-le.' if ext else f' {EXPORTER}'
         return FichierRefuse(f"Ce fichier porte le nom d'{attendu} mais c'est en fait {quoi}.{conseil}")
     return FichierRefuse(f"Ce fichier n'est pas {attendu} lisible : il est abîmé, ou ce n'est pas une partition. "
                          f'{EXPORTER}')
@@ -80,20 +80,20 @@ def _pdf(data):
     try:
         doc = pymupdf.open(stream=data, filetype='pdf')
     except Exception:  # noqa: BLE001 - toute erreur d'ouverture veut dire « PDF abîmé »
-        raise FichierRefuse('Ce PDF est abîmé ou incomplet : il ne s\'ouvre pas. Télécharge-le ou exporte-le à '
+        raise FichierRefuse('Ce PDF est abîmé ou incomplet : il ne s\'ouvre pas. Téléchargez-le ou exportez-le à '
                             'nouveau.') from None
     with doc:
         if doc.needs_pass:
-            raise FichierRefuse('Ce PDF est protégé par un mot de passe : il ne peut pas être lu. Ouvre-le avec son '
-                                'mot de passe et enregistre une copie sans protection (Imprimer > « Enregistrer au '
-                                'format PDF »), ou demande la partition sans protection.')
+            raise FichierRefuse('Ce PDF est protégé par un mot de passe : il ne peut pas être lu. Ouvrez-le avec son '
+                                'mot de passe et enregistrez une copie sans protection (Imprimer > « Enregistrer au '
+                                'format PDF »), ou demandez la partition sans protection.')
         n = len(doc)
         if n == 0:
-            raise FichierRefuse("Ce PDF ne contient aucune page : il est abîmé ou incomplet. Télécharge-le ou "
-                                "exporte-le à nouveau.")
+            raise FichierRefuse("Ce PDF ne contient aucune page : il est abîmé ou incomplet. Téléchargez-le ou "
+                                "exportez-le à nouveau.")
         if n > PAGES_MAX:
             raise FichierRefuse(f'Ce PDF a {n} pages : c\'est trop pour une seule partition ({PAGES_MAX} pages au '
-                                'plus). Si c\'est un recueil, garde seulement les pages du chant voulu (par exemple '
+                                'plus). Si c\'est un recueil, gardez seulement les pages du chant voulu (par exemple '
                                 'avec « Imprimer > pages … > Enregistrer au format PDF »).')
         scans, grande, blanches = 0, 0.0, 0
         for page in doc:
@@ -101,7 +101,7 @@ def _pdf(data):
                 images, dessins = page.get_images(), len(page.get_drawings())
                 blanche = not images and not dessins and not page.get_text('text').strip()
             except Exception:  # noqa: BLE001
-                raise FichierRefuse(f'La page {page.number + 1} de ce PDF est abîmée. Télécharge-le ou exporte-le '
+                raise FichierRefuse(f'La page {page.number + 1} de ce PDF est abîmée. Téléchargez-le ou exportez-le '
                                     'à nouveau.') from None
             r = page.rect
             grande = max(grande, r.width * r.height)
@@ -109,16 +109,16 @@ def _pdf(data):
             blanches += blanche
         if blanches == n:
             quoi = 'Ce PDF ne contient que des pages blanches' if n > 1 else 'La page de ce PDF est blanche'
-            raise FichierRefuse(f"{quoi} : il n'y a rien à lire. Vérifie que c'est le bon fichier, ou exporte-le à "
+            raise FichierRefuse(f"{quoi} : il n'y a rien à lire. Vérifiez que c'est le bon fichier, ou exportez-le à "
                                 "nouveau.")
         if scans > PAGES_SCAN_MAX:
             raise FichierRefuse(f'Ce PDF scanné a {n} pages : la reconnaissance optique prendrait trop longtemps '
-                                f'({PAGES_SCAN_MAX} pages au plus, environ 30 secondes chacune). Garde seulement '
+                                f'({PAGES_SCAN_MAX} pages au plus, environ 30 secondes chacune). Gardez seulement '
                                 'les pages du chant voulu.')
         # pages rendues à 300 points par pouce pour la reconnaissance optique : (300 / 72)² pixels par point²
         if scans and grande * (300 / 72) ** 2 > PIXELS_MAX * 2:
             raise FichierRefuse('Les pages de ce PDF sont immenses (format affiche) : la reconnaissance optique ne '
-                                'peut pas les traiter. Exporte ou scanne la partition au format A4.')
+                                'peut pas les traiter. Exportez ou scannez la partition au format A4.')
         return {'pages': n, 'scans': scans}
 
 
@@ -132,24 +132,24 @@ def _image(data, ext):
         largeur, hauteur = im.size
     except Image.DecompressionBombError:
         raise FichierRefuse(f'Cette image est immense (plus de {2 * Image.MAX_IMAGE_PIXELS // 1_000_000} millions '
-                            f'de pixels ; {PIXELS_MAX // 1_000_000} millions au plus). Réduis-la ou rescanne la '
+                            f'de pixels ; {PIXELS_MAX // 1_000_000} millions au plus). Réduisez-la ou rescannez la '
                             'partition à 300 points par pouce.') from None
     except Exception:  # noqa: BLE001
         attendue = {'.jpeg': '.jpg', '.tiff': '.tif'}.get(ext, ext)
         raise _mauvaise_extension(data, f'une image {ext.lstrip(".").upper()}', attendue) from None
     if largeur * hauteur > PIXELS_MAX:
         raise FichierRefuse(f'Cette image est immense ({largeur} × {hauteur} pixels, {largeur * hauteur / 1e6:.0f} '
-                            f'millions de pixels ; {PIXELS_MAX // 1_000_000} millions au plus). Réduis-la ou '
-                            'rescanne la partition à 300 points par pouce.')
+                            f'millions de pixels ; {PIXELS_MAX // 1_000_000} millions au plus). Réduisez-la ou '
+                            'rescannez la partition à 300 points par pouce.')
     if min(largeur, hauteur) < 300:
         raise FichierRefuse(f'Cette image est trop petite ({largeur} × {hauteur} pixels) pour qu\'on y lise des '
-                            'notes. Photographie ou scanne la partition en plus grand (300 points par pouce).')
+                            'notes. Photographiez ou scannez la partition en plus grand (300 points par pouce).')
     try:
         with warnings.catch_warnings():
             warnings.simplefilter('ignore', Image.DecompressionBombWarning)
             Image.open(io.BytesIO(data)).verify()
     except Exception:  # noqa: BLE001
-        raise FichierRefuse('Cette image est abîmée ou incomplète. Enregistre-la à nouveau, puis redépose-la.') \
+        raise FichierRefuse('Cette image est abîmée ou incomplète. Enregistrez-la à nouveau, puis redéposez-la.') \
             from None
     return {'pixels': largeur * hauteur}
 
@@ -181,7 +181,7 @@ def _xml(data, racines, quoi):
         if not _nature(data)[0] or _nature(data)[1] == '.musicxml':
             ou = f' (vers la ligne {e.lineno})' if getattr(e, 'lineno', None) else ''
             raise FichierRefuse(f"Ce fichier {quoi} est abîmé ou incomplet{ou} : il s'est sans doute mal "
-                                'enregistré ou mal téléchargé. Exporte-le à nouveau depuis ton logiciel.') \
+                                'enregistré ou mal téléchargé. Exportez-le à nouveau depuis votre logiciel.') \
                 from None
         raise _mauvaise_extension(data, f'un fichier {quoi}') from None
     racine = vues[0] if vues else None
@@ -205,7 +205,7 @@ def _archive(data, ext):
     except FichierRefuse:
         raise
     except Exception:  # noqa: BLE001 - BadZipFile, zlib.error, lzma.LZMAError, EOFError… : toujours « abîmé »
-        raise FichierRefuse(f'Ce fichier {quoi} est abîmé ou incomplet. Enregistre-le ou exporte-le à nouveau.') \
+        raise FichierRefuse(f'Ce fichier {quoi} est abîmé ou incomplet. Enregistrez-le ou exportez-le à nouveau.') \
             from None
     attendu = ('.mscx',) if ext == '.mscz' else ('.musicxml', '.xml')
     if not any(n.endswith(attendu) for n in noms if not n.startswith('meta-inf/')):
@@ -221,33 +221,33 @@ TECHNIQUE = re.compile(r'Traceback|Error\b|Exception|NoneType|object has no|Errn
 TRADUCTIONS = [
     (r'CalledProcessError.*(MuseScore|mscore)',
      "MuseScore n'a pas pu ouvrir ce fichier : il est peut-être abîmé, ou enregistré par une version de MuseScore "
-     "plus récente que celle de cet appareil. Ouvre-le dans MuseScore et exporte-le en MusicXML (Fichier > "
-     "Exporter), puis dépose le fichier exporté."),
+     "plus récente que celle de cet appareil. Ouvrez-le dans MuseScore et exportez-le en MusicXML (Fichier > "
+     "Exporter), puis déposez le fichier exporté."),
     (r'TimeoutExpired',
-     "La lecture a pris beaucoup trop de temps et a été abandonnée. Essaie avec moins de pages, ou avec un fichier "
-     "MusicXML exporté depuis ton logiciel."),
+     "La lecture a pris beaucoup trop de temps et a été abandonnée. Essayez avec moins de pages, ou avec un fichier "
+     "MusicXML exporté depuis votre logiciel."),
     (r'MemoryError|bad allocation|Insufficient memory|Out ?Of ?Memory|Unable to allocate',
-     "La partition est trop lourde pour la mémoire de cet appareil. Ferme d'autres applications et réessaie, ou "
-     "dépose moins de pages."),
+     "La partition est trop lourde pour la mémoire de cet appareil. Fermez d'autres applications et réessayez, ou "
+     "déposez moins de pages."),
     (r'Too large image',
-     "Les pages sont trop grandes pour la reconnaissance optique. Rescanne la partition au format A4, à 300 points "
+     "Les pages sont trop grandes pour la reconnaissance optique. Rescannez la partition au format A4, à 300 points "
      "par pouce."),
     (r'Fichier MusicXML illisible',
      "Ce fichier MusicXML est abîmé ou incomplet : il s'est sans doute mal enregistré ou mal téléchargé. "
-     "Exporte-le à nouveau depuis ton logiciel."),
+     "Exportez-le à nouveau depuis votre logiciel."),
     (r'No space left|disk full|ENOSPC|\[Errno 28\]',
-     "L'espace de stockage de cet appareil est plein : libère de la place, puis réessaie."),
+     "L'espace de stockage de cet appareil est plein : libérez de la place, puis réessayez."),
     # calcul des modèles (onnxruntime, onnxruntime-web en WebGPU ou WASM) : la partition, déjà lue, n'y est pour rien
     (r'OrtRun|ONNXRuntimeError|onnxruntime|WebGPU|GPUDevice|GPUBuffer',
-     "Le moteur de calcul des voix a rencontré une erreur interne : ta partition n'y est pour rien. Relance la "
-     "génération ; si cela recommence, recharge la page (ou relance l'appli) et signale le problème avec le détail "
+     "Le moteur de calcul des voix a rencontré une erreur interne : votre partition n'y est pour rien. Relancez la "
+     "génération ; si cela recommence, rechargez la page (ou relancez l'appli) et signalez le problème avec le détail "
      "technique."),
 ]
-INCONNUE = ("cette partition contient quelque chose que l'appli ne sait pas encore traiter. Essaie de l'exporter en "
-            "MusicXML (ou en PDF) depuis ton logiciel, ou dépose une autre version de la partition.")
+INCONNUE = ("cette partition contient quelque chose que l'appli ne sait pas encore traiter. Essayez de l'exporter en "
+            "MusicXML (ou en PDF) depuis votre logiciel, ou déposez une autre version de la partition.")
 # génération : la partition est déjà lue ; la déposer à nouveau ou l'exporter autrement n'y changerait rien
-GENERATION = ("un cas imprévu s'est produit pendant le calcul des voix. Relance la génération ; si cela recommence, "
-              "signale le problème avec le détail technique.")
+GENERATION = ("un cas imprévu s'est produit pendant le calcul des voix. Relancez la génération ; si cela recommence, "
+              "signalez le problème avec le détail technique.")
 
 
 def pour_choriste(texte, quoi='La lecture', conseil=INCONNUE):

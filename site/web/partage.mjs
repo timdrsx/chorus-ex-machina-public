@@ -24,7 +24,7 @@ export function emballe(titre, fichiers) {
 }
 
 export function deballe(octets) {
-  if (new TextDecoder().decode(octets.subarray(0, 4)) !== MARQUE) throw new Error('Ce partage vient d’une autre version du site : recharge la page.');
+  if (new TextDecoder().decode(octets.subarray(0, 4)) !== MARQUE) throw new Error('Ce partage vient d’une autre version du site : rechargez la page.');
   const n = new DataView(octets.buffer, octets.byteOffset).getUint32(4);
   const { titre, fichiers } = JSON.parse(new TextDecoder().decode(octets.subarray(8, 8 + n)));
   let i = 8 + n;
@@ -48,8 +48,8 @@ export function lisAdresse(diese) {
 }
 
 // ---- requêtes ----
-const COUPEE = 'La connexion a été coupée. Vérifie qu’internet fonctionne, puis réessaie.';
-const PANNE = 'Le partage n’est pas disponible en ce moment. Réessaie dans quelques minutes.';
+const COUPEE = 'La connexion a été coupée. Vérifiez qu’internet fonctionne, puis réessayez.';
+const PANNE = 'Le partage n’est pas disponible en ce moment. Réessayez dans quelques minutes.';
 const detail = (texte) => { try { return JSON.parse(texte).detail; } catch { return null; } };
 
 // XMLHttpRequest : fetch ne dit pas où en est un envoi
@@ -67,7 +67,7 @@ export async function cree(projet, avance = () => {}) {
   const base = `/api/projets/${projet.id}/lecteur/`;
   const lit = async (nom) => {
     const r = await fetch(base + encodeURIComponent(nom));
-    if (!r.ok) throw new Error('Les pistes n’ont pas pu être relues. Recharge la page, puis réessaie.');
+    if (!r.ok) throw new Error('Les pistes n’ont pas pu être relues. Rechargez la page, puis réessayez.');
     return { nom, octets: new Uint8Array(await r.arrayBuffer()) };
   };
   const repere = await lit('repere.json');
@@ -106,7 +106,7 @@ export async function ouvre({ id, cle }, avance = () => {}) {
     }
   } catch { throw new Error(COUPEE); }
   if (!r.ok) throw new Error(detail(await r.text()) ?? PANNE);
-  try { octets = await dechiffre(octets, deB64(cle)); } catch { throw new Error('Ce lien est abîmé : demande à la personne qui te l’a envoyé de le renvoyer en entier.'); }
+  try { octets = await dechiffre(octets, deB64(cle)); } catch { throw new Error('Ce lien est abîmé : demandez à la personne qui vous l’a envoyé de le renvoyer en entier.'); }
   return deballe(octets);
 }
 
@@ -132,11 +132,11 @@ const enHeure = (s) => new Date(s).toLocaleTimeString('fr-FR', { hour: '2-digit'
 async function copie(p, champ) {
   try { await navigator.clipboard.writeText(adresse(p)); toast('Lien copié'); } catch {
     champ?.select();
-    toast('Le lien n’a pas pu être copié : sélectionne-le, puis copie-le.', true);
+    toast('Le lien n’a pas pu être copié : sélectionnez-le, puis copiez-le.', true);
   }
 }
 async function demandeSuppression(projet, p) {
-  if (!confirm(`Supprimer le lien de « ${p.titre} » ? Il ne marchera plus pour personne. Tes pistes restent sur cet appareil.`)) return false;
+  if (!confirm(`Supprimer le lien de « ${p.titre} » ? Il ne marchera plus pour personne. Vos pistes restent sur cet appareil.`)) return false;
   try { await supprime(projet, p); toast('Lien supprimé'); return true; } catch (e) { toast(e.message, true); return false; }
 }
 
@@ -145,15 +145,15 @@ export function carte(el, projet) {
   el.className = 'carte partage';
   if (!p) {
     el.innerHTML = `<h2>Partager avec le chœur</h2>
-      <p>Crée un lien à envoyer aux choristes. Sur leur téléphone, la partition suit le chant et chacun choisit sa voix, sans rien installer.</p>
-      <p class="petit doux">Le chant est envoyé en ligne, chiffré : seules les personnes qui ont le lien peuvent l’ouvrir. Il est effacé au bout de six mois, ou dès que tu supprimes le lien. Ne partage que des partitions que tu as le droit de diffuser.</p>
+      <p>Créez un lien à envoyer aux choristes. Sur leur téléphone, la partition suit le chant et chacun choisit sa voix, sans rien installer.</p>
+      <p class="petit doux">Le chant est envoyé en ligne, chiffré : seules les personnes qui ont le lien peuvent l’ouvrir. Il est effacé au bout de six mois, ou dès que vous supprimez le lien. Ne partagez que des partitions que vous avez le droit de diffuser.</p>
       <div class="actions"><button class="principal" id="part-cree">Créer le lien</button><span class="petit doux" id="part-etat" role="status"></span></div><div id="part-erreur"></div>`;
     const b = $('#part-cree', el), dit = (t) => { $('#part-etat', el).textContent = t; };
     b.onclick = async () => {
       b.disabled = true; $('#part-erreur', el).innerHTML = '';
       dit('Préparation du chant…');
       try {
-        await cree(projet, (x) => dit(x < 1 ? `Envoi : ${Math.floor(x * 100)} %. Garde cette page ouverte.` : 'Dernière étape…'));
+        await cree(projet, (x) => dit(x < 1 ? `Envoi : ${Math.floor(x * 100)} %. Gardez cette page ouverte.` : 'Dernière étape…'));
         if (el.isConnected) carte(el, projet);
       } catch (e) {
         b.disabled = false; dit('');
@@ -163,12 +163,12 @@ export function carte(el, projet) {
     return;
   }
   el.innerHTML = `<h2>Partager avec le chœur</h2>
-    <p>Envoie ce lien aux choristes. Toute personne qui l’a peut écouter le chant, jusqu’au ${enDate(p.fin)}.</p>
+    <p>Envoyez ce lien aux choristes. Toute personne qui l’a peut écouter le chant, jusqu’au ${enDate(p.fin)}.</p>
     <input type="text" class="large" id="part-lien" readonly aria-label="Lien à envoyer" value="${esc(adresse(p))}">
     <div class="actions"><button class="principal" id="part-copie">Copier le lien</button>
       ${navigator.share ? '<button id="part-envoie">Envoyer…</button>' : ''}<a class="bouton" href="${esc(adresse(p))}" target="_blank" rel="noopener">Ouvrir</a>
       <span class="espace"></span><button class="mini" id="part-supprime">Supprimer le lien</button></div>
-    <p class="petit doux">Le lien donne les pistes telles qu’elles étaient le ${enDate(p.quand)} à ${enHeure(p.quand)}. Si tu les as refaites depuis, supprime-le et crée-en un autre.</p>`;
+    <p class="petit doux">Le lien donne les pistes telles qu’elles étaient le ${enDate(p.quand)} à ${enHeure(p.quand)}. Si vous les avez refaites depuis, supprimez-le et créez-en un autre.</p>`;
   const champ = $('#part-lien', el);
   champ.onclick = () => champ.select();
   $('#part-copie', el).onclick = () => copie(p, champ);

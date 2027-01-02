@@ -164,7 +164,7 @@ async function repond(ev, u) {
 // ---- /api/… : les routes de l'appli, servies par le moteur de la page (interface de 07a) ----
 // Même relais que navigateur/site/sw.js (serveur de développement) : la requête va à la page qui l'a faite
 // (navigator.serviceWorker, api.js), qui la confie à son Worker ; rien ne part sur le réseau.
-const SANS_MOTEUR = "Le moteur du site n'est pas chargé : recharge la page (F5).";
+const SANS_MOTEUR = "Le moteur du site n'est pas chargé : rechargez la page (F5).";
 const enJson = (statut, detail) => new Response(JSON.stringify({ detail }),
   { status: statut, headers: { 'content-type': 'application/json' } });
 

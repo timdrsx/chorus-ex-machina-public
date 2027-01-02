@@ -546,7 +546,7 @@ class Edition:
         pi, mi, part, m, el = self._trouve(ident)
         p = el.find('pitch')
         if p is None:
-            raise ErreurEdition("Un silence n'a pas de hauteur : transforme-le d'abord en note.")
+            raise ErreurEdition("Un silence n'a pas de hauteur : transformez-le d'abord en note.")
         st, octv = p.find('step'), p.find('octave')
         i = PAS.index(st.text) + int(pas)
         o = int(octv.text) + int(octave) + i // 7
@@ -618,7 +618,7 @@ class Edition:
                 del n.find('rest').attrib['measure']
         ql = self._ql(notes[0])
         if ql is None:
-            raise ErreurEdition('Choisis d’abord une figure (noire, blanche…).')
+            raise ErreurEdition('Choisissez d’abord une figure (noire, blanche…).')
         self._modifie_duree(pi, part, m, notes, ql)
 
     @staticmethod
@@ -862,12 +862,12 @@ class Edition:
         pi, mi, part, m, el = self._trouve(ident)
         tete = self._accord(m, el)[0]
         if tete.find('rest') is not None:
-            raise ErreurEdition('Choisis une note (pas un silence) pour commencer la ligne de paroles.')
+            raise ErreurEdition('Choisissez une note (pas un silence) pour commencer la ligne de paroles.')
         syl = decoupe_paroles(texte)
         notes = self._attaques(part, tete)
         if len(syl) > len(notes):
             raise ErreurEdition(f'{len(syl)} syllabes pour {len(notes)} notes jusqu\'à la fin de la voix : '
-                                f'retire {len(syl) - len(notes)} syllabe(s) ou commence plus tôt.')
+                                f'retirez {len(syl) - len(notes)} syllabe(s) ou commencez plus tôt.')
         couplet = str(couplet)
         for k, n in enumerate(notes):
             if k >= len(syl) and not effacer_suite:
@@ -907,7 +907,7 @@ class Edition:
         fermees = {str(c) for c in fermees or ()}
         couplets = {**(couplets or {}), **dict.fromkeys(fermees, '')}
         if not cibles:
-            raise ErreurEdition('Choisis la voix dont tu corriges les paroles.')
+            raise ErreurEdition('Choisissez la voix dont vous corrigez les paroles.')
         if not couplets:
             raise ErreurEdition('Aucun texte à poser.')
         parts = self.root.findall('part')
@@ -1210,7 +1210,7 @@ class Edition:
         if notes[0].find('grace') is not None or not d:
             raise ErreurEdition('Une petite note (appoggiature) ne change pas de voix.')
         if self._silence_seul(evs[k]):
-            raise ErreurEdition('Choisis une note (pas un silence) : un silence se supprime.')
+            raise ErreurEdition('Choisissez une note (pas un silence) : un silence se supprime.')
         staff = notes[0].findtext('staff')
         portee = [w for w, es in voix_m.items() if w != v and es and es[0][2][0].findtext('staff') == staff]
         if voix is None:
@@ -1297,11 +1297,11 @@ class Edition:
             groupe = evs[k:k + n]
             if len(groupe) < n:
                 raise ErreurEdition(f'Il faut {n} notes à la suite dans la mesure, celle-ci comprise : il en manque '
-                                    f'{n - len(groupe)}. Ajoute-les d\'abord.')
+                                    f'{n - len(groupe)}. Ajoutez-les d\'abord.')
             if any(groupee(e) for e in groupe):
                 raise ErreurEdition('Une de ces notes est déjà dans un groupe : défais-le d\'abord.')
             if any(x.find('type') is None for e in groupe for x in e[2]):
-                raise ErreurEdition('Choisis d\'abord la figure de chaque note (croche, noire…).')
+                raise ErreurEdition('Choisissez d\'abord la figure de chaque note (croche, noire…).')
             for e in groupe:
                 for x in e[2]:
                     tm = ET.Element('time-modification')
@@ -1446,14 +1446,14 @@ class Edition:
         import copy
         pi, mi, part, _ = self._mesure(ident)
         if not vers:
-            raise ErreurEdition('Choisis la voix qui reçoit la copie.')
+            raise ErreurEdition('Choisissez la voix qui reçoit la copie.')
         pj, w = int(vers[0]), str(vers[1])
         voix = str(voix)
         parts = self.root.findall('part')
         if not 0 <= pj < len(parts):
             raise ErreurEdition(f'Portée introuvable : {pj + 1}')
         if (pj, w) == (pi, voix):
-            raise ErreurEdition('Choisis une autre voix que celle copiée.')
+            raise ErreurEdition('Choisissez une autre voix que celle copiée.')
         cible = parts[pj]
         ms, mc = part.findall('measure'), cible.findall('measure')
         fin = mi if a is None else max(mi, min(int(a), len(ms) - 1, len(mc) - 1))

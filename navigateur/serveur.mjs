@@ -86,7 +86,7 @@ http.createServer((req, res) => {
   if (SITE && p.startsWith('/api/')) {
     // le Service Worker ne tient pas (encore) la page : jamais de réponse du serveur de fichiers à la place du moteur
     res.writeHead(503, { 'Content-Type': 'application/json', 'Cross-Origin-Resource-Policy': 'same-origin' })
-      .end(JSON.stringify({ detail: "Le moteur du site n'est pas chargé : recharge la page (F5)." }));
+      .end(JSON.stringify({ detail: "Le moteur du site n'est pas chargé : rechargez la page (F5)." }));
     return;
   }
   let f = chemin(req.url);

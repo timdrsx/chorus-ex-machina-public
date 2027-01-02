@@ -33,10 +33,10 @@ RACINE = Path('/travail/projets')
 LECTEUR_SCANS = None  # f(chemin, travail, progres, langues) -> (MusicXML, pages illisibles), comme lecture.omr
 _OMR = [None]  # lecture.omr d'origine (homr seul une fois homr_lecteur installé)
 SANS_SCANS = ("Partition scannée : la lecture des scans n'a pas pu être chargée dans ce navigateur ({cause}). "
-              "Recharge la page et réessaie, ou dépose un PDF exporté par un logiciel de musique, ou un fichier "
+              "Rechargez la page et réessayez, ou déposez un PDF exporté par un logiciel de musique, ou un fichier "
               "MusicXML.")
-SANS_MUSESCORE = ("Fichier MuseScore : le site ne sait pas l'ouvrir. Dans MuseScore, exporte la partition en "
-                  "MusicXML (Fichier > Exporter), puis dépose le fichier exporté.")
+SANS_MUSESCORE = ("Fichier MuseScore : le site ne sait pas l'ouvrir. Dans MuseScore, exportez la partition en "
+                  "MusicXML (Fichier > Exporter), puis déposez le fichier exporté.")
 
 
 def _js():

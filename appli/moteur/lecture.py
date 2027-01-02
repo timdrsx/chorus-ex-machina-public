@@ -111,11 +111,11 @@ def lire(chemin, travail, reprises=True, enchainer=1, progres=None, langues_ocr=
         if ext == '.pdf' and echecs:
             part['alertes'].insert(0, {'mesure': None, 'portee': None, 'texte': 'La lecture exacte de ce PDF '
                                        f'numérique a échoué deux fois ({echecs[0]}) : il a été lu par la '
-                                       'reconnaissance optique, moins sûre. Relance la lecture.'})
+                                       'reconnaissance optique, moins sûre. Relancez la lecture.'})
         for pg in illisibles:
             part['alertes'].insert(0, {'mesure': None, 'portee': None, 'page': pg,
                                        'texte': f'Page {pg} illisible par la reconnaissance optique : ses mesures '
-                                                'manquent. Corrige-la à la main ou rescanne-la.'})
+                                                'manquent. Corrigez-la à la main ou rescannez-la.'})
     else:
         raise ErreurLecture(f'Format non pris en charge : {ext}')
     if enchainer > 1:
@@ -319,8 +319,8 @@ def omr(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True):
         from .garde import PAGES_SCAN_MAX  # garde d'entrée (B6) : un long PDF numérique mal lu ne part pas en OMR
         if total > PAGES_SCAN_MAX:
             raise ErreurLecture(f"Ce PDF n'a pas pu être lu exactement, et la reconnaissance optique de ses {total} "
-                                f'pages prendrait trop longtemps ({PAGES_SCAN_MAX} pages au plus). Garde seulement '
-                                'les pages du chant voulu, ou dépose le fichier MusicXML.')
+                                f'pages prendrait trop longtemps ({PAGES_SCAN_MAX} pages au plus). Gardez seulement '
+                                'les pages du chant voulu, ou déposez le fichier MusicXML.')
     else:
         images, total = iter([lambda: cv2.imdecode(np.fromfile(str(chemin), np.uint8), cv2.IMREAD_GRAYSCALE)]), 1
     livre = pymupdf.open()
@@ -369,7 +369,7 @@ def omr(chemin, travail, progres=None, langues='fra+lat+eng', seconde=True):
             pass
     if not res:
         raise ErreurLecture("La reconnaissance optique n'a rien produit : le scan est peut-être trop pâle, "
-                            "trop petit ou de travers. Essaie un scan à 300 points par pouce, bien droit.")
+                            "trop petit ou de travers. Essayez un scan à 300 points par pouce, bien droit.")
     livre_omr, decalages = res[0].with_suffix('.omr') if len(res) == 1 else None, None
     if len(res) > 1:
         # chant coupé en mouvements par Audiveris (un départ en retrait, un changement d'effectif) : remis en un seul
@@ -461,7 +461,7 @@ def _homr_seul(out, total, progres=None, journal=None):
             journal.note_lue(pg, noms[pg])
     if not lus:
         raise ErreurLecture("La reconnaissance optique n'a rien produit : le scan est peut-être trop pâle, "
-                            "trop petit ou de travers. Essaie un scan à 300 points par pouce, bien droit.")
+                            "trop petit ou de travers. Essayez un scan à 300 points par pouce, bien droit.")
     if progres:
         progres('Dernière étape : assemblage des pages')
     lu = regroupe_parties(_assemble(lus, out / 'homr_seul.musicxml', noms=noms), out / 'lu.musicxml')
@@ -2158,7 +2158,7 @@ def lire_pdf_vectoriel(path):
         alertes.append({'mesure': mm.group(1) if mm else None, 'portee': None, 'texte': w})
     alertes.append({'mesure': None, 'portee': None,
                     'texte': 'Lecture PDF : les reprises ne sont pas développées et seuls les tempos chiffrés '
-                             '(♩ = 90) sont lus ; vérifie le tempo à l’étape 3.'})
+                             '(♩ = 90) sont lus ; vérifiez le tempo à l’étape 3.'})
     noms, tempos = _pdf_noms_tempos(path, len(r['parts']), r['measures'], mesures)
     portees = []
     for k, p in enumerate(r['parts']):

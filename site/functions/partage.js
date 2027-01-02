@@ -11,7 +11,7 @@ export const TAILLE_MAX = 60e6;       // un chant (8 voix, 6 minutes : ~35 Mo)
 export const TOTAL_MAX = 9e9;         // tous les partages en cours
 export const PAR_JOUR = 300;          // dépôts par jour, tout le site, même supprimés ou ratés ensuite (chaque écriture dans R2 compte)
 export const JOURS = 183;             // six mois
-const PLEIN = 'Il n’y a plus de place pour de nouveaux partages en ce moment. Réessaie demain, ou envoie les MP3.';
+const PLEIN = 'Il n’y a plus de place pour de nouveaux partages en ce moment. Réessayez demain, ou envoyez les MP3.';
 const ID = /^[A-Za-z0-9_-]{22}$/, EMPREINTE = /^[0-9a-f]{64}$/;
 const SANS = { 'Cache-Control': 'no-store', 'Cross-Origin-Resource-Policy': 'same-origin', 'X-Content-Type-Options': 'nosniff' };
 
@@ -89,10 +89,10 @@ export async function onRequest({ request, env }) {
     if (!env.PARTAGES || !env.DB) return refuse(503, 'Le partage n’est pas disponible en ce moment.');
     if (request.method === 'POST') return await depose(request, env);
     if (!['GET', 'DELETE'].includes(request.method)) return rend(405, null, { Allow: 'GET, POST, DELETE' });
-    if (!ID.test(id)) return refuse(404, 'Ce lien est incomplet : recopie-le en entier.');
+    if (!ID.test(id)) return refuse(404, 'Ce lien est incomplet : recopiez-le en entier.');
     return await (request.method === 'GET' ? lit : supprime)(request, env, id);
   } catch (e) {
     console.error('partage', request.method, String(e));
-    return refuse(503, 'Le partage n’est pas disponible en ce moment. Réessaie dans quelques minutes.');
+    return refuse(503, 'Le partage n’est pas disponible en ce moment. Réessayez dans quelques minutes.');
   }
 }

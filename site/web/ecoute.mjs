@@ -24,7 +24,7 @@ async function demarre() {
   el.innerHTML = '<div class="carte"><p role="status" id="part-etat">Le chant arrive…</p><div class="barre-prog"><div style="width:0"></div></div></div>';
   try {
     const lien = lisAdresse(location.hash);
-    if (!lien) throw new Error('Ce lien est incomplet : recopie-le en entier, ou demande qu’on te le renvoie.');
+    if (!lien) throw new Error('Ce lien est incomplet : recopiez-le en entier, ou demandez qu’on vous le renvoie.');
     const barre = $('.barre-prog > div', el);
     const { titre, fichiers } = await ouvre(lien, (x) => { barre.style.width = `${(x * 100).toFixed(0)}%`; });
     $('#titre').textContent = document.title = titre;

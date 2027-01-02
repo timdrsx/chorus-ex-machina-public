@@ -119,7 +119,7 @@ try {
   dit(`Lecture d'une traite : ${res.etapes.traite_s} s, ${ref.notes} notes.`);
   res.traite = traite;
   critere('une_seule_progression', !traite.some((x) => /Seconde lecture/.test(x)) && traite.some((x) => /page 3 sur 3/.test(x)));
-  critere('consigne_affichee', traite.some((x) => /Garde cette page à l'écran/.test(x)));
+  critere('consigne_affichee', traite.some((x) => /Gardez cette page à l'écran/.test(x)));
   critere('temps_mesure', traite.some((x) => /d'après la vitesse de cet appareil/.test(x)),
     await page.evaluate(() => localStorage.getItem('chorus-secondes-par-page')));
   await new Promise((ok) => setTimeout(ok, 500));

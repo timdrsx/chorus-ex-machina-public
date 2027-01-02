@@ -644,8 +644,8 @@ class LecteurRepetition {
     $('#rep-passage', this.el).hidden = !enBoucle;
     if (b) { $('#rep-de', this.el).value = b.a; $('#rep-a', this.el).value = b.b; }
     $('#rep-choisir', this.el).setAttribute('aria-pressed', !!this.choisit);
-    $('#rep-aide', this.el).textContent = !this.choisit ? 'Choisis une mesure sur la partition pour partir de là.' + (matchMedia('(pointer: coarse)').matches ? '' : ' Clavier : Espace, ← →, B (boucle), + et − (tempo).')
-      : this.choisit.length ? 'Choisis la dernière mesure du passage.' : 'Choisis la première mesure du passage.';
+    $('#rep-aide', this.el).textContent = !this.choisit ? 'Choisissez une mesure sur la partition pour partir de là.' + (matchMedia('(pointer: coarse)').matches ? '' : ' Clavier : Espace, ← →, B (boucle), + et − (tempo).')
+      : this.choisit.length ? 'Choisissez la dernière mesure du passage.' : 'Choisissez la première mesure du passage.';
     $$('.mesure-boucle', this.el).forEach(x => x.remove());
     if (enBoucle && b) (this.gMesures || []).slice(b.a, b.b + 1).forEach(g => this.cadre(g, 'mesure-boucle'));
   }
@@ -677,7 +677,7 @@ class LecteurRepetition {
       try { await this.moteur.charge((k, n) => { b.textContent = `Chargement des voix… ${k + 1}/${n}`; }); }
       catch (e) {
         b.textContent = '▶ Écouter'; this.veille(false);
-        toast(e.status === undefined ? 'Le son n’a pas pu être préparé. Recharge la page (F5), puis réessaie.' : e.message, true);
+        toast(e.status === undefined ? 'Le son n’a pas pu être préparé. Rechargez la page (F5), puis réessayez.' : e.message, true);
         return;
       } finally { b.disabled = this.prepare = false; }
       if (this.ferme || this.suivi) return this.veille(false);

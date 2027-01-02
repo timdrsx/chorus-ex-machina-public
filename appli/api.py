@@ -47,13 +47,13 @@ LECTURES = {}  # id -> début de la lecture en cours dans ce processus
 _LUES = {}  # id -> Projet que lit une tâche de lance_lecture (la suppression l'arrête)
 _FILE_GENERATIONS = []  # ids, dans l'ordre des demandes : la première est chantée, les autres attendent leur tour
 _verrou_suivi = threading.Lock()  # vérifier puis inscrire dans LECTURES d'un seul geste
-EN_LECTURE = "La partition est déjà en cours de lecture : attends qu'elle soit terminée."
-IMPREVU = "un cas imprévu s'est produit. Réessaie ; si cela recommence, relance l'appli."
+EN_LECTURE = "La partition est déjà en cours de lecture : attendez qu'elle soit terminée."
+IMPREVU = "un cas imprévu s'est produit. Réessayez ; si cela recommence, relancez l'appli."
 INTERROMPUE = ("La lecture a été interrompue (l'appli a été fermée ou relancée pendant la lecture). "
-               "Dépose à nouveau la partition.")
-INSTRUMENTS = ("S'il s'agit d'une partition pour piano ou orgue seul, il n'y a pas de voix à chanter : dépose "
+               "Déposez à nouveau la partition.")
+INSTRUMENTS = ("S'il s'agit d'une partition pour piano ou orgue seul, il n'y a pas de voix à chanter : déposez "
                "plutôt la partition de chœur.")
-INCOMPLETE = "La demande envoyée à l'appli est incomplète. Recharge la page (F5) et réessaie."
+INCOMPLETE = "La demande envoyée à l'appli est incomplète. Rechargez la page (F5) et réessayez."
 
 
 def _fil(f):
@@ -65,7 +65,7 @@ DORT = time.sleep
 REPRISE = False
 REPREND_GENERATION = lambda P: True  # site : faux si la génération coupée a sans doute fait tomber la page (site_web)
 COUPEE = ("La page s'est fermée pendant le chant, sans doute parce que cet appareil manquait de mémoire. Les voix déjà "
-          "terminées sont gardées : relance la génération pour continuer. Chanter une seule voix demande moins de mémoire.")
+          "terminées sont gardées : relancez la génération pour continuer. Chanter une seule voix demande moins de mémoire.")
 
 
 def _taille_dossier(ident, *sous):
@@ -155,9 +155,9 @@ def charge(ident, essais=20):
             if k + 1 < essais:
                 DORT(0.05)
     else:
-        raise Erreur(500, "Le dossier de cette partition est abîmé : dépose la partition à nouveau.")
+        raise Erreur(500, "Le dossier de cette partition est abîmé : déposez la partition à nouveau.")
     raise Erreur(404, "Cette partition n'existe plus : elle a peut-être été supprimée. "
-                      "Retourne à l'accueil pour la déposer à nouveau.")
+                      "Retournez à l'accueil pour la déposer à nouveau.")
 
 
 def _supprimee(P):
@@ -185,9 +185,9 @@ def charge_lu(ident):
     P = charge(ident)
     statut = P.etat.get('statut')
     if statut == 'lecture':
-        raise Erreur(409, "La partition est encore en cours de lecture : attends qu'elle soit terminée.")
+        raise Erreur(409, "La partition est encore en cours de lecture : attendez qu'elle soit terminée.")
     if statut != 'pret':
-        raise Erreur(409, "Cette partition n'a pas pu être lue : dépose-la à nouveau, ou dépose une autre "
+        raise Erreur(409, "Cette partition n'a pas pu être lue : déposez-la à nouveau, ou déposez une autre "
                           "version (MusicXML, PDF).")
     return P
 
@@ -441,14 +441,14 @@ def supprime(ident):
             return {'ok': True}
     enfants = P.enfants()  # les parties (messe…) partent avec la partition entière
     if _occupe(P):
-        raise Erreur(409, 'Un calcul est en cours sur cette partition : attends la fin avant de la supprimer.')
+        raise Erreur(409, 'Un calcul est en cours sur cette partition : attendez la fin avant de la supprimer.')
     try:
         for E in enfants:
             shutil.rmtree(E.dir)
         shutil.rmtree(P.dir)
     except OSError:
         raise Erreur(409, "Cette partition n'a pas pu être supprimée entièrement (un fichier est encore "
-                          "ouvert ailleurs, par exemple une piste en lecture). Réessaie dans un instant.")
+                          "ouvert ailleurs, par exemple une piste en lecture). Réessayez dans un instant.")
     return {'ok': True}
 
 
@@ -467,7 +467,7 @@ def corrige(ident, fichier):
 def structure(ident, structure):
     P = charge_lu(ident)
     if not any(s.get('chante') for s in structure):
-        raise Erreur(400, 'Choisis « Chantée » pour au moins une portée : sinon il n\'y a aucune piste à faire.')
+        raise Erreur(400, 'Choisissez « Chantée » pour au moins une portée : sinon il n\'y a aucune piste à faire.')
     P = relit_si_besoin(P)
     try:
         P.maj_structure(structure)
@@ -483,7 +483,7 @@ def decoupe(ident, liste):
     if P.etat.get('parent'):
         raise Erreur(400, 'Le découpage se fait sur la partition entière, pas dans une de ses parties.')
     if any(TRAVAUX.get(E.id, {}).get('etat') == 'en cours' for E in P.enfants()):
-        raise Erreur(409, 'Des pistes sont en cours de calcul pour une partie : attends la fin.')
+        raise Erreur(409, 'Des pistes sont en cours de calcul pour une partie : attendez la fin.')
     try:
         P.decoupe_main(liste)
     except ValueError as e:
@@ -535,9 +535,9 @@ def edition_op(ident, req):
     P = charge_lu(ident)
     op, cible = req.pop('op', None), req.pop('id', None)
     if not isinstance(cible, str) or not cible:
-        raise Erreur(400, "Choisis d'abord une note ou une mesure dans la partition lue, puis la correction à faire.")
+        raise Erreur(400, "Choisissez d'abord une note ou une mesure dans la partition lue, puis la correction à faire.")
     if not isinstance(op, str) or not hasattr(edition.Edition, f'op_{op}'):
-        raise Erreur(400, "Cette correction n'existe pas. Recharge la page (F5) et choisis-la dans la palette.")
+        raise Erreur(400, "Cette correction n'existe pas. Rechargez la page (F5) et choisissez-la dans la palette.")
     try:
         E, res = P.edite(op, cible, **req)
     except edition.ErreurEdition as e:
@@ -546,7 +546,7 @@ def edition_op(ident, req):
         # réglage inattendu ou élément introuvable : Edition.applique a déjà remis la partition comme avant
         traceback.print_exception(e)
         raise Erreur(400, "Cette correction n'a pas pu être appliquée à cet endroit : la partition n'a pas "
-                          "changé. Sélectionne à nouveau la note ou la mesure, puis réessaie.")
+                          "changé. Sélectionnez à nouveau la note ou la mesure, puis réessayez.")
     return en_json({'resultat': res, **E.index()})
 
 
@@ -643,9 +643,9 @@ def apercu(ident, req):
 def generer(ident):
     P = charge_lu(ident)
     if TRAVAUX.get(ident, {}).get('etat') == 'en cours':
-        raise Erreur(409, 'Les pistes sont déjà en cours de génération : attends la fin.')
+        raise Erreur(409, 'Les pistes sont déjà en cours de génération : attendez la fin.')
     if not P.lignes():
-        raise Erreur(400, "Aucune piste à générer : à l'étape 2, coche au moins une portée à chanter.")
+        raise Erreur(400, "Aucune piste à générer : à l'étape 2, cochez au moins une portée à chanter.")
     _lance_generation(P)
     return {'ok': True}
 
@@ -876,7 +876,7 @@ def purge_pistes(ident):
     """Efface les pistes et les lignes chantées gardées (elles se recalculent) de la partition et de ses parties."""
     P = charge(ident)
     if _occupe(P):
-        raise Erreur(409, 'Un calcul est en cours sur cette partition : attends la fin.')
+        raise Erreur(409, 'Un calcul est en cours sur cette partition : attendez la fin.')
     avant = sum(TAILLE(x) for x in _famille(P))
     for x in _famille(P):
         Q = Projet(x)
@@ -910,7 +910,7 @@ def exporte(ident):
     P = charge(ident)
     racine = Projet(P.etat.get('parent')) if P.etat.get('parent') else P
     if racine.id in LECTURES:
-        raise Erreur(409, "La partition est encore en cours de lecture : attends qu'elle soit terminée.")
+        raise Erreur(409, "La partition est encore en cours de lecture : attendez qu'elle soit terminée.")
     buf = io.BytesIO()
     membres = []
     with zipfile.ZipFile(buf, 'w', zipfile.ZIP_DEFLATED) as z:
@@ -956,7 +956,7 @@ def _lit_archive_projet(data):
     if man.get('format') != FORMAT_PROJET or 'partition' not in fichiers or 'etat.json' not in fichiers['partition']:
         raise refus
     if int(man.get('version', 0)) > VERSION_PROJET:
-        raise Erreur(400, "Ce projet vient d'une version plus récente de Chorus ex machina : mets l'appli à jour "
+        raise Erreur(400, "Ce projet vient d'une version plus récente de Chorus ex machina : mettez l'appli à jour "
                           "pour l'ouvrir.")
     return fichiers
 
@@ -981,7 +981,7 @@ def ouvre(fichier):
     if ext in ('.mscz', '.mscx') and '.mscz' not in FORMATS and not e0.get('lu_depuis') \
             and 'export_musescore.musicxml' not in fichiers['partition']:
         raise Erreur(400, "Ce projet a été fait à partir d'un fichier MuseScore, que le site ne sait pas lire : "
-                          "exporte la partition en MusicXML depuis MuseScore et dépose-la.")
+                          "exportez la partition en MusicXML depuis MuseScore et déposez-la.")
     P = Projet.creer(e0.get('fichier') or f'partition{ext}', src)
     for role, fs in fichiers.items():
         if role == 'partition':

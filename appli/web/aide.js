@@ -6,23 +6,23 @@ const AIDE_SITE = () => !!window.CHORUS_SITE;
 
 const ETAPES_AIDE = {
   1: { titre: 'Comment ça marche ?', points: () => [
-    '<b>Choisis ta partition</b> avec le bouton rouge « Choisir un fichier ». L’appli la lit toute seule.',
-    '<b>Vérifie</b> les quelques mesures dont l’appli doute, s’il y en a.',
-    '<b>Crée les pistes</b> : tout est déjà réglé, un bouton suffit.',
-    `<b>Écoute</b>${AIDE_SITE() ? ', télécharge ou envoie un lien à ton chœur.' : ' et télécharge.'}`] },
+    '<b>Choisissez votre partition</b> avec le bouton rouge « Choisir un fichier ». L’appli la lit toute seule.',
+    '<b>Vérifiez</b> les quelques mesures dont l’appli doute, s’il y en a.',
+    '<b>Créez les pistes</b> : tout est déjà réglé, un bouton suffit.',
+    `<b>Écoutez</b>${AIDE_SITE() ? ', téléchargez ou envoyez un lien à votre chœur.' : ' et téléchargez.'}`] },
   2: { titre: 'Étape 2 sur 4 : vérifier. Que faire ici ?', points: () => [
-    '<b>Regarde le cadre de couleur juste dessous.</b> Vert : il n’y a rien à relire. Orange : l’appli n’est pas sûre de quelques mesures.',
-    '<b>S’il est orange</b>, appuie sur son bouton « Relire ». Compare la mesure à ta partition : si c’est pareil, appuie sur « ✓ Juste » ; sinon, choisis la note fausse et corrige-la.',
-    `<b>Ensuite</b>, appuie sur « ${SUITE_VOIX} » pour passer à la suite. Tu pourras revenir corriger quand tu veux.`] },
+    '<b>Regardez le cadre de couleur juste dessous.</b> Vert : il n’y a rien à relire. Orange : l’appli n’est pas sûre de quelques mesures.',
+    '<b>S’il est orange</b>, appuyez sur son bouton « Relire ». Comparez la mesure à votre partition : si c’est pareil, appuyez sur « ✓ Juste » ; sinon, choisissez la note fausse et corrigez-la.',
+    `<b>Ensuite</b>, appuyez sur « ${SUITE_VOIX} » pour passer à la suite. Vous pourrez revenir corriger quand vous voulez.`] },
   3: { titre: 'Étape 3 sur 4 : les voix. Que faire ici ?', points: () => [
-    '<b>Tout est déjà réglé.</b> Tu peux appuyer tout de suite sur « Créer les pistes », en bas de la page.',
-    '<b>Pour entendre une voix avant</b>, appuie sur « ▶ Extrait » à côté de son nom.',
-    '<b>Chant trop rapide, mal prononcé ?</b> Ouvre la rubrique qui porte ce nom (Tempo, Prononciation…). Sinon, laisse-les fermées.'] },
+    '<b>Tout est déjà réglé.</b> Vous pouvez appuyer tout de suite sur « Créer les pistes », en bas de la page.',
+    '<b>Pour entendre une voix avant</b>, appuyez sur « ▶ Extrait » à côté de son nom.',
+    '<b>Chant trop rapide, mal prononcé ?</b> Ouvrez la rubrique qui porte ce nom (Tempo, Prononciation…). Sinon, laissez-les fermées.'] },
   4: { titre: 'Étape 4 sur 4 : écouter. Que faire ici ?', points: () => [
-    '<b>Pendant que les pistes se créent</b>, laisse cette page ouverte. Le temps restant est affiché.',
-    '<b>Pour répéter</b> : choisis ta voix dans « Ma voix », puis appuie sur « ▶ Écouter ». La partition suit le chant.',
-    ...(AIDE_SITE() ? ['<b>Pour ton chœur</b> : appuie sur « Créer le lien », puis colle ce lien dans un message. Les choristes n’ont rien à installer.'] : []),
-    '<b>Pour garder les fichiers</b> : appuie sur « Télécharger ». Ils arrivent dans le dossier « Téléchargements » de ton appareil.'] },
+    '<b>Pendant que les pistes se créent</b>, laissez cette page ouverte. Le temps restant est affiché.',
+    '<b>Pour répéter</b> : choisissez votre voix dans « Ma voix », puis appuyez sur « ▶ Écouter ». La partition suit le chant.',
+    ...(AIDE_SITE() ? ['<b>Pour votre chœur</b> : appuyez sur « Créer le lien », puis collez ce lien dans un message. Les choristes n’ont rien à installer.'] : []),
+    '<b>Pour garder les fichiers</b> : appuyez sur « Télécharger ». Ils arrivent dans le dossier « Téléchargements » de votre appareil.'] },
 };
 const SUITE_VOIX = 'Continuer : les voix →';
 
@@ -41,29 +41,29 @@ document.addEventListener('click', e => {
 
 const QUESTIONS = [
   ['fichier', 'Quel fichier choisir ?', () => `
-    <p><b>Le plus simple : le PDF de ta partition</b>, celui que tu as reçu par courriel ou téléchargé. L’appli te dira s’il lui convient.</p>
+    <p><b>Le plus simple : le PDF de votre partition</b>, celui que vous avez reçu par courriel ou téléchargé. L’appli vous dira s’il lui convient.</p>
     <ul><li><b>PDF fait avec un logiciel de musique</b> (les notes y sont parfaitement nettes, même en zoomant) : très bien lu.</li>
-    <li><b>Scan ou photo d’une partition en papier</b> : lu aussi, avec plus d’erreurs à corriger. Pose la feuille bien à plat, en pleine lumière, et cadre une page entière par photo.</li>
-    <li><b>Fichier MusicXML</b>${AIDE_SITE() ? '' : ' ou <b>MuseScore</b>'} : le mieux de tous, si la personne qui a écrit la partition peut te l’envoyer.</li></ul>
+    <li><b>Scan ou photo d’une partition en papier</b> : lu aussi, avec plus d’erreurs à corriger. Posez la feuille bien à plat, en pleine lumière, et cadrez une page entière par photo.</li>
+    <li><b>Fichier MusicXML</b>${AIDE_SITE() ? '' : ' ou <b>MuseScore</b>'} : le mieux de tous, si la personne qui a écrit la partition peut vous l’envoyer.</li></ul>
     <p>Une partition manuscrite ou des paroles sans notes ne peuvent pas être lues.</p>`],
   ['trouver', 'Je ne retrouve pas mon fichier', () => `
-    <p>Après « Choisir un fichier », une fenêtre montre les dossiers de ton appareil. Un fichier venu d’internet ou d’un courriel est presque toujours dans
-    <b>Téléchargements</b>. S’il est encore dans un courriel, ouvre ce courriel, télécharge la pièce jointe, puis reviens ici.</p>`],
+    <p>Après « Choisir un fichier », une fenêtre montre les dossiers de votre appareil. Un fichier venu d’internet ou d’un courriel est presque toujours dans
+    <b>Téléchargements</b>. S’il est encore dans un courriel, ouvrez ce courriel, téléchargez la pièce jointe, puis revenez ici.</p>`],
   ['corriger', 'Comment corriger une note ou une parole ?', () => `
-    <p>À l’étape « Vérification », appuie sur la note : elle devient bleue et les outils s’ouvrent. Tu peux alors la monter, la descendre, changer sa durée, la supprimer ou réécrire sa syllabe.</p>
+    <p>À l’étape « Vérification », appuyez sur la note : elle devient bleue et les outils s’ouvrent. Vous pouvez alors la monter, la descendre, changer sa durée, la supprimer ou réécrire sa syllabe.</p>
     <p>Une erreur ? « ↶ Annuler » revient en arrière. Tout est enregistré au fur et à mesure : il n’y a pas de bouton pour enregistrer.</p>`],
   ['attente', 'C’est long, est-ce normal ?', () => `
-    <p>Oui. Ton appareil fait tout le travail lui-même : selon sa puissance et la longueur du chant, il faut de quelques minutes à une heure. La durée est annoncée avant de commencer.</p>
-    <p>${AIDE_SITE() ? 'Laisse la page ouverte et l’appareil branché. ' : ''}Pour aller plus vite, à l’étape « Réglages », ouvre « Chant » et choisis une seule voix à chanter : les autres seront jouées au piano.</p>`],
+    <p>Oui. Votre appareil fait tout le travail lui-même : selon sa puissance et la longueur du chant, il faut de quelques minutes à une heure. La durée est annoncée avant de commencer.</p>
+    <p>${AIDE_SITE() ? 'Laissez la page ouverte et l’appareil branché. ' : ''}Pour aller plus vite, à l’étape « Réglages », ouvrez « Chant » et choisissez une seule voix à chanter : les autres seront jouées au piano.</p>`],
   ['telechargement', 'Où sont les pistes que j’ai téléchargées ?', () => `
-    <p>Dans le dossier <b>Téléchargements</b> de ton appareil. Un fichier « .mp3 » s’ouvre comme n’importe quelle musique. Le fichier « .zip » contient toutes les pistes : sur un ordinateur, appuie deux fois dessus pour l’ouvrir.</p>`],
+    <p>Dans le dossier <b>Téléchargements</b> de votre appareil. Un fichier « .mp3 » s’ouvre comme n’importe quelle musique. Le fichier « .zip » contient toutes les pistes : sur un ordinateur, appuyez deux fois dessus pour l’ouvrir.</p>`],
   ['garder', 'Est-ce que mon travail est gardé ?', () => `
-    <p>Oui, ${AIDE_SITE() ? 'dans ce navigateur, sur cet appareil seulement' : 'sur cet ordinateur'}. Tu retrouves tes chants en bas de la page d’accueil.${AIDE_SITE()
-      ? ' Si tu effaces les données du navigateur, ils disparaissent : pour mettre un chant à l’abri, ou le reprendre sur un autre appareil, utilise « Enregistrer le projet » à l’étape « Vérification ».' : ''}</p>`],
+    <p>Oui, ${AIDE_SITE() ? 'dans ce navigateur, sur cet appareil seulement' : 'sur cet ordinateur'}. Vous retrouvez vos chants en bas de la page d’accueil.${AIDE_SITE()
+      ? ' Si vous effacez les données du navigateur, ils disparaissent : pour mettre un chant à l’abri, ou le reprendre sur un autre appareil, utilisez « Enregistrer le projet » à l’étape « Vérification ».' : ''}</p>`],
   ['probleme', 'Quelque chose ne marche pas', () => `
-    <p>${AIDE_SITE() ? 'Recharge la page : tes chants sont gardés. Utilise de préférence <b>Chrome</b> ou <b>Edge</b>, à jour, sur un ordinateur, et pas en navigation privée.'
-      : 'Recharge la page. Si cela recommence, ferme l’appli et relance-la : tes chants sont gardés.'}</p>
-    ${AIDE_SITE() ? '<p>Si cela continue, signale-le par le lien « Contact », tout en bas de la page, en disant ce que tu faisais et le message affiché.</p>' : ''}`],
+    <p>${AIDE_SITE() ? 'Rechargez la page : vos chants sont gardés. Utilisez de préférence <b>Chrome</b> ou <b>Edge</b>, à jour, sur un ordinateur, et pas en navigation privée.'
+      : 'Rechargez la page. Si cela recommence, fermez l’appli et relancez-la : vos chants sont gardés.'}</p>
+    ${AIDE_SITE() ? '<p>Si cela continue, signalez-le par le lien « Contact », tout en bas de la page, en disant ce que vous faisiez et le message affiché.</p>' : ''}`],
 ];
 
 // question : celle à ouvrir d'office (bouton « Quel fichier choisir ? » d'un message d'erreur…)

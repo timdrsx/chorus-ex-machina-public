@@ -13,8 +13,8 @@
   window.CHORUS_SITE = {
     formats: '.pdf,.musicxml,.xml,.mxl,.png,.jpg,.jpeg,.tif,.tiff',
     formatsCorrige: '.musicxml,.xml,.mxl',
-    conseilFormats: 'Le PDF de ta partition, le plus souvent. Un scan, une photo ou un fichier MusicXML vont aussi.',
-    calculLocal: 'Ta partition reste sur ton appareil : elle n\'en sort que si tu crées un lien pour la partager.',
+    conseilFormats: 'Le PDF de votre partition, le plus souvent. Un scan, une photo ou un fichier MusicXML vont aussi.',
+    calculLocal: 'Votre partition reste sur votre appareil : elle n\'en sort que si vous créez un lien pour la partager.',
     // lecture d'un scan dans la page (homr en WASM, chantier 07h) : ~42 s par page sur un portable ordinaire ;
     // valeur de départ, remplacée par la vitesse mesurée sur l'appareil (appli/web/attente.js)
     secondesParPage: 45,
@@ -93,7 +93,7 @@
       navigator.locks.request('chorus-moteur', { ifAvailable: true }, (verrou) => {
         if (!verrou) {
           rejettePret(new Error('Chorus ex machina est déjà ouvert dans un autre onglet de ce navigateur : '
-            + 'ferme cet onglet et continue dans l\'autre.'));
+            + 'fermez cet onglet et continuez dans l\'autre.'));
           ok();
           return undefined;
         }
@@ -133,7 +133,7 @@
     attente.clear();
     for (const { m, ok } of restes) {
       if (m.methode === 'GET') moteurPret.then(() => auMoteur(m)).then(ok, (e) => ok(enPanne(e)));
-      else ok(m.type === 'api' ? enPanne(new Error('Le moteur du site redémarrait : réessaie.')) : {});
+      else ok(m.type === 'api' ? enPanne(new Error('Le moteur du site redémarrait : réessayez.')) : {});
     }
     await new Promise((ok) => setTimeout(ok, 3000));  // Safari rend la mémoire de l'ancien avec retard
     lanceWorker(chant);

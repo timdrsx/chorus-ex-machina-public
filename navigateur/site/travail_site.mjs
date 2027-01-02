@@ -35,7 +35,7 @@ async function renouvelle(chant) {
 }
 // Python arrêté net (erreur fatale de Pyodide : plus aucun appel n'aboutit) : la page le dit au lieu d'attendre sans fin
 let mort = null;
-const ARRET = "Le moteur du site s'est arrêté. Recharge la page : ce qui était déjà fait est gardé.";
+const ARRET = "Le moteur du site s'est arrêté. Rechargez la page : ce qui était déjà fait est gardé.";
 function verifieMort(e) {
   if (mort || !e?.pyodide_fatal_error) return;
   mort = e;
@@ -144,8 +144,8 @@ async function requete(m) {
   // après une génération en échec, ou pendant qu'elle tourne, ce moteur ne sait pas lire de partition
   if (CHANT && m.nom != null) {
     return { statut: 409, entetes: { 'content-type': 'application/json' }, corps: new TextEncoder().encode(JSON.stringify({ detail: taches.size
-      ? 'Des pistes sont en cours de génération : attends la fin pour déposer une autre partition.'
-      : 'Recharge la page, puis dépose à nouveau la partition.' })) };
+      ? 'Des pistes sont en cours de génération : attendez la fin pour déposer une autre partition.'
+      : 'Rechargez la page, puis déposez à nouveau la partition.' })) };
   }
   let brut = null;
   let nom = null;
@@ -215,7 +215,7 @@ onmessage = async ({ data: m }) => {
   } catch (e) {
     console.error(e);
     verifieMort(e);
-    rep = erreurMoteur("Le moteur du site a rencontré un problème inattendu. Recharge la page (F5) ; si cela recommence, signale-le.", e);
+    rep = erreurMoteur("Le moteur du site a rencontré un problème inattendu. Rechargez la page (F5) ; si cela recommence, signalez-le.", e);
   }
   if (!enCours.has(m.id)) return;  // déjà répondu : Python s'est arrêté pendant la requête
   enCours.delete(m.id);

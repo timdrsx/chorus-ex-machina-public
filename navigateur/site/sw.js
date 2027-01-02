@@ -2,7 +2,7 @@
 // à la page qui l'a faite (api.js), qui la confie au moteur (Worker travail_site.mjs) ; rien ne part sur le réseau.
 // Ainsi app.js garde ses adresses /api/… telles quelles, comme avec l'appli locale.
 // (La mise en cache du site et des modèles pour le hors-ligne viendra ici avec le chantier 07c.)
-const INDISPONIBLE = "Le moteur du site n'est pas chargé : recharge la page (F5).";
+const INDISPONIBLE = "Le moteur du site n'est pas chargé : rechargez la page (F5).";
 
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));

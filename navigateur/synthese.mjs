@@ -575,7 +575,7 @@ JOURNAL = json.dumps(RES['journal'], ensure_ascii=False)
 export async function lisPartition(py, nom, octets) {
   const ext = nom.toLowerCase().split('.').pop();
   if (['mscz', 'mscx'].includes(ext)) {
-    throw new Error("Fichier MuseScore : exporte-le en MusicXML depuis MuseScore (Fichier > Exporter), ou lis-le avec l'appli locale.");
+    throw new Error("Fichier MuseScore : exportez-le en MusicXML depuis MuseScore (Fichier > Exporter), ou lisez-le avec l'appli locale.");
   }
   const image = ['png', 'jpg', 'jpeg', 'tif', 'tiff', 'bmp'].includes(ext);
   if (!['pdf', 'musicxml', 'xml', 'mxl'].includes(ext) && !(image && globalThis.chorusHomr)) {
@@ -591,7 +591,7 @@ from pathlib import Path
 from moteur import lecture
 def _scan(*a, **k):
     raise lecture.ErreurLecture("Partition scannée : la reconnaissance des scans (Audiveris) ne tourne pas dans "
-                                "un navigateur. Lis-la avec l'appli Chorus ex machina sur ton ordinateur.")
+                                "un navigateur. Lisez-la avec l'appli Chorus ex machina sur votre ordinateur.")
 if not SCANS:
     lecture.omr = _scan
 projet.Projet.pages = lambda self: None  # images des pages : inutiles ici

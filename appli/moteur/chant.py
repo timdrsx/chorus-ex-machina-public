@@ -327,7 +327,7 @@ def phrases(evts, tmap, transpose, syllabes):
 
 # version du placement des phonèmes : entre dans la clé du cache des lignes (projet.taches), pour que les lignes
 # chantées avec un ancien placement soient rechantées
-VERSION_PLAN = 4
+VERSION_PLAN = 6
 REPRISE = 0.08  # durée (s) de la fermeture qui sépare une note répétée sans syllabe de la précédente (chantier L)
 VOYELLE_GARDEE = 0.45  # part de sa durée qu'une voyelle garde quand les consonnes voisines la grignotent
 
@@ -400,6 +400,10 @@ AVANT_GLISSANTE = 0.09  # s : consonne qui la précède, avant le temps (toujour
 SIFFLANTES = {'s', 'sh', 'f'}  # sourdes tenues : trop brèves, la voix les chante presque muettes (« na-tion », « pas-sions »)
 AVANT_GLISSANTE_SIFFLANTE = 0.14  # s : l'une d'elles devant une semi-voyelle, aussi forte alors que les autres « s »
 PLACE_SIFFLANTE = 0.7   # part au plus de la voyelle d'avant qu'elle prend alors
+OCCLUSIVES_Y = {'fr/d', 'fr/b'}  # devant « y » sur une note grave, la voix les ferme mal : « ra-yant » (« ra-diant », rapport 40)
+FERMETURE_Y = 0.045     # s : bouche fermée ('cl') avant l'une d'elles ; 60 ms et un « i » à la place du « y » sonnaient forcés
+OCCLUSIVE_Y = 0.08      # s : la consonne elle-même ; le « y » garde sa durée ordinaire
+GRAVE_Y = 53            # midi (fa3) : essayé et écouté à la basse seulement
 NOTE_COURTE = 0.4
 NOTE_LONGUE = 1.0
 
@@ -419,7 +423,7 @@ def groupes(notes):
     for n in notes:
         if n['ph'] or not groups:
             ph = n['ph'] or (['it/a'], 0, {'it/a'})
-            groups.append({'t0': n['t0'], 't1': n['t1'], 'ph': ph})
+            groups.append({'t0': n['t0'], 't1': n['t1'], 'ph': ph, 'midi': n.get('midi')})
         elif prec is not None and n['midi'] == prec['midi']:
             # note répétée sans syllabe (lignes.py ne colle que les notes liées) : nouvelle attaque sur la voyelle de
             # la syllabe en cours, dont les consonnes finales passent à la dernière note
@@ -450,6 +454,8 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
     deux : la semi-voyelle commence sur le temps, comme une voyelle, et laisse la place d'avant à la consonne ;
     p['glissantes'] = 'avant' : l'ancien plan, où les deux se serraient avant le temps (46 ms chacune après une double
     croche : « ten-ta-tchon »).
+    « d » ou « b » + « y » (« ra-diant », « Dieu », rapport 40) sur une note grave, dans la phrase, quand la place suffit :
+    une brève fermeture avant la consonne, un peu plus longue, tout avant le temps.
     p : réglages de la voix (chantier voix 4) ; p['finales'] = 'note' : consonnes finales plus longues sur les notes
     longues (_selon_note) ; p['attaques'] = 'note' : consonnes d'attaque plus longues après une voyelle tenue ;
     p['souffle_ecart'] : silence (s) entre la fin de la respiration et la première consonne (SOUFFLE_AVANT_ATTAQUE).
@@ -479,6 +485,11 @@ def plan_phonemes(notes, gap, respirer, avant=None, durees=None, p=None):
             if seq and len(onset) == 2 and onset[0].split('/')[-1] in SIFFLANTES:
                 fixe[0] = min(AVANT_GLISSANTE_SIFFLANTE, PLACE_SIFFLANTE * (ve - vs))
             fixe.append(glisse)
+        elif (seq and durees is None and p.get('glissantes') != 'avant' and len(onset) == 2 and onset[0] in OCCLUSIVES_Y
+                and onset[1] == 'fr/y' and g.get('midi') is not None and g['midi'] <= GRAVE_Y
+                and room >= FERMETURE_Y + OCCLUSIVE_Y + base):
+            onset = ['cl', *onset]
+            fixe = [FERMETURE_Y, OCCLUSIVE_Y, base]
         else:
             fixe = [min(base, room / max(len(onset), 1))] * len(onset)
         if durees is not None and onset and sum(durees[gi][0]) > 0:

@@ -86,6 +86,24 @@ def test_plan_semi_voyelle_sur_le_temps_apres_une_note_breve():
     assert plan(0.8) == plan(0.8, glissantes='avant')
 
 
+def test_plan_d_ou_b_devant_y_sur_une_note_grave():
+    # « ra-diant » à la basse : le « d » s'entendait mal ; brève fermeture, « d » un peu plus long, « y » gardé (rapport 40)
+    def plan(avant=0.667, consonne='fr/d', midi=50, **p):
+        notes = [{'t0': 1.0, 't1': 1.0 + avant, 'midi': 45, 'ph': (['fr/r', 'fr/ah'], 1, {'fr/ah'})},
+                 {'t0': 1.0 + avant, 't1': 3.0, 'midi': midi, 'ph': ([consonne, 'fr/y', 'fr/en'], 2, {'fr/en'})}]
+        return chant.plan_phonemes(notes, gap=1.0, respirer=False, p=p)
+    for c in ('fr/d', 'fr/b'):
+        q = {ph: (a, b) for ph, a, b in plan(consonne=c)}
+        assert q['cl'] == pytest.approx((1.472, 1.517)) and q[c] == pytest.approx((1.517, 1.597))
+        assert q['fr/y'] == pytest.approx((1.597, 1.667)) and q['fr/en'] == pytest.approx((1.667, 3.0))
+        assert q['fr/ah'] == pytest.approx((1.0, 1.472))  # la voyelle d'avant laisse la place
+    # note plus haute, autre consonne, place insuffisante, début de phrase : rien ne change
+    for cas in ({'midi': 54}, {'consonne': 'fr/s'}, {'avant': 0.4}):
+        assert plan(**cas) == plan(**cas, glissantes='avant')
+    seule = [{'t0': 1.0, 't1': 2.0, 'midi': 50, 'ph': (['fr/d', 'fr/y', 'fr/oe'], 2, {'fr/oe'})}]
+    assert [ph for ph, _, _ in chant.plan_phonemes(seule, gap=1.0, respirer=False)] == ['fr/d', 'fr/y', 'fr/oe']
+
+
 def test_plan_consonnes_finales_chantees_en_debit_rapide():
     # croches à 138 : « Have you heard that they're » ; chaque finale (v, d, t) est suivie d'une attaque consonantique
     # qui démarre avant la fin de la note : la finale doit être avancée, pas réduite à rien (bug « Ha you hear tha »)
